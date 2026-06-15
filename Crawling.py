@@ -13,7 +13,7 @@ import asyncio
 from playwright.async_api import async_playwright
 
 URL = "https://news.kbs.co.kr/news/pc/view/view.do?ncd=8585495&ref=A"
-
+# 엘레레 테스트용
 # 사이트 구조가 바뀌어도 깨지지 않도록 후보 셀렉터를 여러 개 시도한다.
 # 가장 확실한 건 보통 og: 메타태그라서 폴백으로 함께 사용.
 TITLE_SELECTORS = [
@@ -110,3 +110,7 @@ async def main():
 
 if __name__ == "__main__":
     asyncio.run(main())
+
+    # hello world 출력하기
+    print("Hello, World!")
+    
