@@ -1,7 +1,8 @@
 """캡처한 채용공고 이미지에서 한글 텍스트를 추출한다.
 
 사용:
-    python ocr_engine.py       # Captures 의 이미지를 전부 처리하고 지운다
+    python AI/ocr_engine.py    # Captures 의 이미지를 전부 처리하고 지운다
+                               # 결과는 프로젝트 루트의 results.txt 에 쌓인다
 
     from ocr_engine import process_all
     process_all()
@@ -15,8 +16,10 @@ from pathlib import Path
 import cv2
 from paddleocr import PaddleOCR
 
-CAPTURE_DIR = Path(__file__).parent / "Captures"
-RESULT_FILE = Path(__file__).parent / "results.txt"
+# 이 파일은 AI/ 안에 있고 데이터는 프로젝트 루트에 둔다
+BASE = Path(__file__).resolve().parent.parent
+CAPTURE_DIR = BASE / "Captures"
+RESULT_FILE = BASE / "results.txt"
 
 ocr = PaddleOCR(
     lang="korean",

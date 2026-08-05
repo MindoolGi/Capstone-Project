@@ -6,12 +6,12 @@
 준비:
     pip install google-genai python-dotenv
 
-    .env 파일에 API 키를 넣는다:
+    프로젝트 루트(AI 폴더 바깥)의 .env 파일에 API 키를 넣는다:
         GEMINI_API_KEY=여기에_키
-        GEMINI_MODEL=gemini-2.5-flash   # 선택, 기본값과 동일
+        GEMINI_MODEL=gemini-3.1-flash-lite   # 선택, 기본값과 동일
 
 사용:
-    python analysis.py
+    python AI/analysis.py      # 루트의 results.txt 를 읽어 analysis.md 에 쓴다
 
     from analysis import analyze_all
     analyze_all()
@@ -25,7 +25,8 @@ from dotenv import load_dotenv
 from google import genai
 from google.genai import types
 
-BASE = Path(__file__).parent
+# 이 파일은 AI/ 안에 있고 데이터(.env 포함)는 프로젝트 루트에 둔다
+BASE = Path(__file__).resolve().parent.parent
 RESULT_FILE = BASE / "results.txt"
 ANALYSIS_FILE = BASE / "analysis.md"
 

@@ -5,7 +5,8 @@
     playwright install chromium
 
 사용:
-    python capture.py          # 실행 후 공고 주소를 붙여넣는다
+    python AI/capture.py       # 실행 후 공고 주소를 붙여넣는다
+                               # 캡처는 프로젝트 루트의 Captures/ 에 저장된다
 
     from capture import capture
     path = capture("https://www.jobkorea.co.kr/Recruit/GI_Read/49654227")
@@ -19,8 +20,10 @@ from pathlib import Path
 
 from playwright.async_api import async_playwright
 
-# 어느 디렉터리에서 실행하든 프로젝트 폴더의 Captures 에 저장되도록 스크립트 기준으로 잡는다
-CAPTURE_DIR = Path(__file__).parent / "Captures"
+# 이 파일은 AI/ 안에 있고 데이터는 프로젝트 루트에 둔다.
+# 어느 디렉터리에서 실행하든 같은 곳을 보도록 스크립트 위치 기준으로 잡는다.
+BASE = Path(__file__).resolve().parent.parent
+CAPTURE_DIR = BASE / "Captures"
 UA = ("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
       "(KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36")
 
