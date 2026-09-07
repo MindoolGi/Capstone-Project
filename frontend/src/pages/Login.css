@@ -15,9 +15,9 @@
   max-width: calc(100% - 32px);
   min-height: 720px;
   padding: 130px 175px 60px;
-  background: #fbfbea;
+  background: var(--panel-cream);
   border-radius: 26px;
-  box-shadow: 0 10px 40px rgba(0, 0, 0, 0.08);
+  box-shadow: var(--shadow-panel);
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -27,13 +27,13 @@
   margin: 0 0 16px;
   font-size: 28px;
   font-weight: 700;
-  color: #111;
+  color: var(--text-strong);
 }
 
 .login-subtitle {
   margin: 0 0 44px;
   font-size: 14px;
-  color: #6b6b6b;
+  color: var(--text-faint);
 }
 
 .field {
@@ -48,15 +48,15 @@
   padding: 0 44px 0 18px;
   border: none;
   border-radius: 10px;
-  background: #eef0f3;
+  background: var(--surface-sunken);
   font-family: inherit;
   font-size: 14px;
-  color: #111;
+  color: var(--text-strong);
   outline: none;
 }
 
 .field input::placeholder {
-  color: #8a8f98;
+  color: var(--text-placeholder);
 }
 
 .field input:focus {
@@ -85,7 +85,8 @@
   height: 96px;
   border: none;
   border-radius: 50%;
-  background: #e6d5fb;
+  background: var(--accent);
+  color: var(--text-strong);
   cursor: pointer;
   display: flex;
   align-items: center;
@@ -94,7 +95,7 @@
 }
 
 .submit-button:hover {
-  background: #dbc4fa;
+  background: var(--accent-hover);
 }
 
 .links {
@@ -108,7 +109,7 @@
 
 .links a {
   font-size: 14px;
-  color: #333;
+  color: var(--text-soft);
   text-decoration: none;
 }
 

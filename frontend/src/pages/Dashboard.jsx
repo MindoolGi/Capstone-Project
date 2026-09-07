@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import MyPage from './MyPage.jsx'
 import './Dashboard.css'
 
@@ -45,6 +45,12 @@ export default function Dashboard() {
   const [question, setQuestion] = useState('')
   const [answer, setAnswer] = useState('')
   const [checked, setChecked] = useState(() => TODOS.map(() => true))
+  const [theme, setTheme] = useState(() => localStorage.getItem('theme') || 'light')
+
+  useEffect(() => {
+    document.documentElement.dataset.theme = theme
+    localStorage.setItem('theme', theme)
+  }, [theme])
 
   const handleAsk = (e) => {
     e.preventDefault()
@@ -100,6 +106,16 @@ export default function Dashboard() {
             </div>
           ))}
         </dl>
+
+        <button
+          type="button"
+          className="theme-toggle"
+          onClick={() => setTheme((prev) => (prev === 'dark' ? 'light' : 'dark'))}
+          aria-pressed={theme === 'dark'}
+        >
+          {theme === 'dark' ? <SunIcon /> : <MoonIcon />}
+          {theme === 'dark' ? '라이트 모드' : '다크 모드'}
+        </button>
       </aside>
 
       <main className="center">
@@ -238,7 +254,7 @@ function Donut({ value }) {
         cy="60"
         r="32"
         fill="none"
-        stroke="#fff"
+        stroke="var(--panel-bg)"
         strokeWidth="3"
         strokeDasharray="2 6"
         strokeLinecap="round"
@@ -252,10 +268,37 @@ function ArrowIcon() {
     <svg width="30" height="30" viewBox="0 0 24 24" fill="none" aria-hidden="true">
       <path
         d="M4 12h14M13 6l6 6-6 6"
-        stroke="#111"
+        stroke="currentColor"
         strokeWidth="2.6"
         strokeLinecap="round"
         strokeLinejoin="round"
+      />
+    </svg>
+  )
+}
+
+function MoonIcon() {
+  return (
+    <svg width="17" height="17" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+      <path
+        d="M21 13.2A9 9 0 0 1 10.8 3a9 9 0 1 0 10.2 10.2Z"
+        stroke="currentColor"
+        strokeWidth="1.8"
+        strokeLinejoin="round"
+      />
+    </svg>
+  )
+}
+
+function SunIcon() {
+  return (
+    <svg width="17" height="17" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+      <circle cx="12" cy="12" r="4.2" stroke="currentColor" strokeWidth="1.8" />
+      <path
+        d="M12 2v2.4M12 19.6V22M22 12h-2.4M4.4 12H2M19.1 4.9l-1.7 1.7M6.6 17.4l-1.7 1.7M19.1 19.1l-1.7-1.7M6.6 6.6 4.9 4.9"
+        stroke="currentColor"
+        strokeWidth="1.8"
+        strokeLinecap="round"
       />
     </svg>
   )

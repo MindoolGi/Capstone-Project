@@ -1,7 +1,9 @@
 import { useState } from 'react'
+import Resume from './Resume.jsx'
 import './MyPage.css'
 
 export default function MyPage() {
+  const [resumeOpen, setResumeOpen] = useState(false)
   const [avatar, setAvatar] = useState(null)
   const [modalOpen, setModalOpen] = useState(false)
   const [preview, setPreview] = useState(null)
@@ -74,65 +76,75 @@ export default function MyPage() {
     <section className="panel cream mypage">
       <h2 className="mypage-title">MYPAGE</h2>
 
-      <div className="mypage-row">
-        <CameraIcon />
-        <div className="mypage-body">
-          <span className="mypage-label">프로필 사진</span>
-        </div>
-        <button
-          type="button"
-          className="mypage-avatar"
-          style={avatar ? { backgroundImage: `url(${avatar})` } : undefined}
-          onClick={openModal}
-          aria-label="프로필 사진 변경"
-        />
-      </div>
+      {resumeOpen ? (
+        <Resume onUpload={handleUpload} onBack={() => setResumeOpen(false)} />
+      ) : (
+        <>
+          <div className="mypage-row">
+            <CameraIcon />
+            <div className="mypage-body">
+              <span className="mypage-label">프로필 사진</span>
+            </div>
+            <button
+              type="button"
+              className="mypage-avatar"
+              style={avatar ? { backgroundImage: `url(${avatar})` } : undefined}
+              onClick={openModal}
+              aria-label="프로필 사진 변경"
+            />
+          </div>
 
-      <button type="button" className="mypage-row mypage-row-button" onClick={openNameModal}>
-        <IdCardIcon />
-        <div className="mypage-body">
-          <span className="mypage-label">이름</span>
-          <span className="mypage-value">
-            {name.first} {name.last}
-          </span>
-        </div>
-      </button>
+          <button type="button" className="mypage-row mypage-row-button" onClick={openNameModal}>
+            <IdCardIcon />
+            <div className="mypage-body">
+              <span className="mypage-label">이름</span>
+              <span className="mypage-value">
+                {name.first} {name.last}
+              </span>
+            </div>
+          </button>
 
-      <button type="button" className="mypage-row mypage-row-button" onClick={openEmailModal}>
-        <MailIcon />
-        <div className="mypage-body">
-          <span className="mypage-label">이메일</span>
-          <span className="mypage-value">{email}</span>
-        </div>
-      </button>
+          <button type="button" className="mypage-row mypage-row-button" onClick={openEmailModal}>
+            <MailIcon />
+            <div className="mypage-body">
+              <span className="mypage-label">이메일</span>
+              <span className="mypage-value">{email}</span>
+            </div>
+          </button>
 
-      <button type="button" className="mypage-row mypage-row-button" onClick={openBirthModal}>
-        <CakeIcon />
-        <div className="mypage-body">
-          <span className="mypage-label">생년월일</span>
-          <span className="mypage-value">
-            {birth.year}년 {birth.month}월 {birth.day}일
-          </span>
-        </div>
-      </button>
+          <button type="button" className="mypage-row mypage-row-button" onClick={openBirthModal}>
+            <CakeIcon />
+            <div className="mypage-body">
+              <span className="mypage-label">생년월일</span>
+              <span className="mypage-value">
+                {birth.year}년 {birth.month}월 {birth.day}일
+              </span>
+            </div>
+          </button>
 
-      <div className="mypage-row">
-        <LockIcon />
-        <div className="mypage-body">
-          <span className="mypage-label">Future Drive 비밀번호</span>
-        </div>
-      </div>
+          <div className="mypage-row">
+            <LockIcon />
+            <div className="mypage-body">
+              <span className="mypage-label">Future Drive 비밀번호</span>
+            </div>
+          </div>
 
-      <div className="mypage-row">
-        <ResumeIcon />
-        <div className="mypage-body">
-          <span className="mypage-label">이력서 수정 및 제출</span>
-        </div>
-        <label className="upload-button">
-          UPLOAD FILE (PDF ONLY)
-          <input type="file" accept="application/pdf" onChange={handleUpload} />
-        </label>
-      </div>
+          <div className="mypage-row">
+            <ResumeIcon />
+            <button
+              type="button"
+              className="mypage-body mypage-body-button"
+              onClick={() => setResumeOpen(true)}
+            >
+              <span className="mypage-label">이력서 수정 및 제출</span>
+            </button>
+            <label className="upload-button">
+              UPLOAD FILE (PDF ONLY)
+              <input type="file" accept="application/pdf" onChange={handleUpload} />
+            </label>
+          </div>
+        </>
+      )}
 
       {modalOpen && (
         <div className="avatar-modal-backdrop" onClick={() => setModalOpen(false)}>
@@ -299,7 +311,7 @@ const iconProps = {
   height: 54,
   viewBox: '0 0 48 48',
   fill: 'none',
-  stroke: '#111',
+  stroke: 'currentColor',
   strokeWidth: 2.2,
   strokeLinecap: 'round',
   strokeLinejoin: 'round',

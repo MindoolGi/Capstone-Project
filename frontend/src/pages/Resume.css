@@ -1,0 +1,141 @@
+.resume {
+  padding: 26px 30px 40px;
+  border-radius: 18px;
+  background: var(--surface-muted);
+}
+
+.resume-head {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 28px;
+}
+
+.resume-head-icon {
+  flex: none;
+}
+
+.resume-head-title {
+  flex: 1;
+  margin: 0 0 0 8px;
+  font-size: 22px;
+  font-weight: 400;
+}
+
+.resume-button {
+  flex: none;
+  padding: 8px 16px;
+  border: none;
+  border-radius: 14px;
+  background: var(--surface-raised);
+  font-size: 12px;
+  color: var(--text-soft);
+  cursor: pointer;
+}
+
+.resume-button:hover {
+  background: var(--accent-soft-hover);
+}
+
+.resume-button.primary {
+  background: var(--text-strong);
+  color: var(--text-inverse);
+}
+
+.resume-section {
+  display: grid;
+  grid-template-columns: 190px 160px minmax(0, 1fr) 34px;
+  margin-bottom: 26px;
+}
+
+.resume-cell {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 4px;
+  min-width: 0;
+  min-height: 50px;
+  padding: 10px 20px 10px 0;
+  border-bottom: 1px solid var(--border-strong);
+  font-size: 14px;
+  color: var(--text-strong);
+}
+
+.resume-label-cell {
+  justify-content: flex-start;
+  gap: 2px;
+}
+
+.resume-section-en {
+  color: var(--text-muted);
+}
+
+.resume-action-cell {
+  align-items: center;
+  padding-right: 0;
+}
+
+.resume-add-cell {
+  grid-column: 2 / -1;
+  align-items: flex-start;
+  justify-content: flex-start;
+}
+
+.resume-empty-cell {
+  min-height: 96px;
+}
+
+.resume-add-button {
+  padding: 6px 16px;
+  border: 1px dashed var(--border-dashed);
+  border-radius: 10px;
+  background: var(--surface-raised);
+  font-size: 13px;
+  color: var(--text-soft);
+  cursor: pointer;
+}
+
+.resume-add-button:hover {
+  border-color: var(--text-strong);
+  background: var(--accent-soft-hover);
+}
+
+.resume-remove-button {
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: none;
+  border-radius: 50%;
+  background: var(--surface-raised);
+  font-size: 15px;
+  line-height: 1;
+  color: var(--text-muted);
+  cursor: pointer;
+}
+
+.resume-remove-button:hover {
+  background: #d92b2b;
+  color: #fff;
+}
+
+.resume-period-sub,
+.resume-note {
+  color: var(--text-faint);
+}
+
+.resume-input {
+  box-sizing: border-box;
+  width: 100%;
+  height: 30px;
+  padding: 5px 8px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface-raised);
+  font: inherit;
+  color: var(--text-strong);
+}
+
+.resume-input:focus {
+  outline: none;
+  border-color: var(--text-strong);
+}
