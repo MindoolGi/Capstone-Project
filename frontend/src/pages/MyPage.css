@@ -1,0 +1,175 @@
+.mypage {
+  padding: 32px 36px 60px;
+}
+
+.mypage-title {
+  margin: 0 0 32px;
+  text-align: center;
+  font-size: 40px;
+  font-weight: 400;
+  letter-spacing: 1px;
+}
+
+.mypage-row {
+  display: flex;
+  align-items: center;
+  gap: 26px;
+  min-height: 88px;
+  margin-bottom: 18px;
+  padding: 14px 26px;
+  border-radius: 14px;
+  background: #f2f2f2;
+}
+
+.mypage-row-button {
+  width: 100%;
+  border: none;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.mypage-icon {
+  flex: none;
+}
+
+.mypage-body {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.mypage-label {
+  font-size: 17px;
+  color: #111;
+}
+
+.mypage-value {
+  font-size: 16px;
+  color: #333;
+}
+
+.mypage-avatar {
+  flex: none;
+  width: 66px;
+  height: 66px;
+  padding: 0;
+  border: none;
+  border-radius: 50%;
+  background: #f4c9c9 url('/avatar.png') center / cover no-repeat;
+  cursor: pointer;
+}
+
+.avatar-modal-backdrop {
+  position: fixed;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(0, 0, 0, 0.4);
+  z-index: 100;
+}
+
+.avatar-modal {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 18px;
+  padding: 28px 32px;
+  border-radius: 18px;
+  background: #fff;
+}
+
+.avatar-modal-title {
+  margin: 0;
+  font-size: 20px;
+  font-weight: 400;
+}
+
+.avatar-modal-preview {
+  width: 140px;
+  height: 140px;
+  border-radius: 50%;
+  background: #f2f2f2 center / cover no-repeat;
+}
+
+.name-modal-fields {
+  display: flex;
+  gap: 14px;
+}
+
+.name-field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  font-size: 14px;
+  color: #333;
+}
+
+.name-field input {
+  width: 150px;
+  padding: 10px 12px;
+  border: 1px solid #ddd;
+  border-radius: 10px;
+  font-size: 15px;
+  color: #111;
+}
+
+.name-field input.email-input {
+  width: 314px;
+}
+
+.name-field input.birth-input {
+  width: 95px;
+}
+
+.name-field input:focus {
+  outline: none;
+  border-color: #111;
+}
+
+.avatar-modal-actions {
+  display: flex;
+  gap: 10px;
+}
+
+.avatar-modal-actions button {
+  padding: 8px 20px;
+  border: none;
+  border-radius: 14px;
+  background: #f2f2f2;
+  font-size: 13px;
+  color: #333;
+  cursor: pointer;
+}
+
+.avatar-modal-actions button.primary {
+  background: #111;
+  color: #fff;
+}
+
+.avatar-modal-actions button:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
+.upload-button {
+  flex: none;
+  padding: 8px 16px;
+  border-radius: 14px;
+  background: #fff;
+  font-size: 12px;
+  letter-spacing: 0.4px;
+  color: #333;
+  cursor: pointer;
+}
+
+.upload-button:hover {
+  background: #f7f5ff;
+}
+
+.upload-button input {
+  display: none;
+}

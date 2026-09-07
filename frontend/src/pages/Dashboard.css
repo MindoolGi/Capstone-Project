@@ -1,0 +1,381 @@
+.dashboard {
+  min-height: 100%;
+  padding: 28px;
+  display: grid;
+  grid-template-columns: 420px minmax(0, 1fr) 400px;
+  gap: 36px;
+  align-items: start;
+  background: #f0f0f0;
+}
+
+.panel {
+  background: #fff;
+  border-radius: 18px;
+  padding: 32px;
+}
+
+.panel.cream {
+  background: #fbfbea;
+}
+
+/* ── 왼쪽 패널 ───────────────────────────────── */
+.side-left {
+  padding: 32px 36px 48px;
+}
+
+.brand-row {
+  display: flex;
+  align-items: center;
+  gap: 24px;
+  margin-bottom: 56px;
+  padding: 0;
+  border: none;
+  background: none;
+  text-align: left;
+  cursor: pointer;
+  font-family: inherit;
+}
+
+.brand-logo {
+  flex: none;
+  width: 180px;
+  height: 180px;
+  border-radius: 50%;
+  background: #f4f4f4 url('/logo.png') center / cover no-repeat;
+}
+
+.brand-name {
+  margin: 0 0 24px;
+  font-size: 24px;
+  font-weight: 500;
+}
+
+.brand-tagline {
+  margin: 0;
+  font-size: 15px;
+  color: #444;
+}
+
+.section-label {
+  margin: 0 0 12px;
+  font-size: 16px;
+  font-weight: 400;
+  color: #111;
+}
+
+.menu {
+  margin: 0 0 48px;
+  padding-left: 22px;
+  list-style: disc;
+}
+
+.menu > li {
+  margin-bottom: 22px;
+}
+
+.menu ul {
+  margin: 10px 0 0;
+  padding-left: 22px;
+  list-style: circle;
+}
+
+.menu ul li {
+  margin-bottom: 8px;
+}
+
+.menu a,
+.menu button {
+  padding: 0;
+  border: none;
+  background: none;
+  font-family: inherit;
+  font-size: 15px;
+  color: #222;
+  text-decoration: none;
+  cursor: pointer;
+}
+
+.menu a:hover,
+.menu button:hover {
+  text-decoration: underline;
+}
+
+.menu button.active {
+  font-weight: 700;
+}
+
+.contact {
+  margin: 0;
+}
+
+.contact-row {
+  display: flex;
+  margin-bottom: 20px;
+}
+
+.contact-row dt {
+  width: 125px;
+  flex: none;
+  font-size: 15px;
+  color: #777;
+}
+
+.contact-row dd {
+  margin: 0;
+  font-size: 15px;
+  color: #222;
+}
+
+/* ── 가운데 ─────────────────────────────────── */
+.center {
+  display: flex;
+  flex-direction: column;
+  gap: 36px;
+}
+
+.welcome {
+  padding: 28px 32px 32px;
+}
+
+.welcome-title {
+  margin: 0 0 8px;
+  text-align: center;
+  font-size: 22px;
+  font-weight: 500;
+  letter-spacing: 1px;
+}
+
+.welcome-subtitle {
+  margin: 0 0 22px;
+  text-align: center;
+  font-size: 14px;
+  color: #333;
+}
+
+.answer-area {
+  height: 420px;
+  padding: 22px 26px;
+  border-radius: 14px;
+  background: #f0f0f0;
+  font-size: 15px;
+  line-height: 1.6;
+  overflow-y: auto;
+  white-space: pre-wrap;
+}
+
+.answer-placeholder {
+  color: #8a8f98;
+}
+
+.ask-row {
+  margin-top: 22px;
+  display: flex;
+  align-items: center;
+  gap: 16px;
+}
+
+.ask-row input {
+  flex: 1;
+  height: 44px;
+  padding: 0 20px;
+  border: none;
+  border-radius: 22px;
+  background: #f0eef7;
+  font-family: inherit;
+  font-size: 14px;
+  outline: none;
+}
+
+.ask-row input::placeholder {
+  color: #8a8f98;
+}
+
+.ask-button {
+  flex: none;
+  width: 105px;
+  height: 44px;
+  border: none;
+  border-radius: 22px;
+  background: #e6d5fb;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  transition: background 0.15s ease;
+}
+
+.ask-button:hover {
+  background: #dbc4fa;
+}
+
+.todo {
+  padding: 32px 44px 44px;
+}
+
+.todo-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+}
+
+.todo-title {
+  margin: 0;
+  font-size: 22px;
+  font-weight: 500;
+  letter-spacing: 0.5px;
+}
+
+.more-button {
+  padding: 7px 16px;
+  border: none;
+  border-radius: 14px;
+  background: #f0eef7;
+  font-family: inherit;
+  font-size: 13px;
+  color: #333;
+  cursor: pointer;
+}
+
+.more-button:hover {
+  background: #e6e1f5;
+}
+
+.todo-subtitle {
+  margin: 10px 0 34px;
+  font-size: 14px;
+  color: #333;
+}
+
+.todo-list {
+  margin: 0;
+  padding: 0 0 0 20px;
+  list-style: none;
+}
+
+.todo-list li {
+  margin-bottom: 24px;
+}
+
+.todo-list label {
+  display: flex;
+  align-items: flex-start;
+  gap: 20px;
+  font-size: 14px;
+  line-height: 1.5;
+  cursor: pointer;
+}
+
+.todo-list input[type='checkbox'] {
+  flex: none;
+  width: 17px;
+  height: 17px;
+  accent-color: #a78bfa;
+  cursor: pointer;
+}
+
+/* ── 오른쪽 패널 ─────────────────────────────── */
+.side-right {
+  padding: 32px 36px 44px;
+}
+
+.profile-row {
+  display: flex;
+  gap: 22px;
+  margin-bottom: 40px;
+}
+
+.profile-avatar {
+  flex: none;
+  width: 96px;
+  height: 96px;
+  border-radius: 50%;
+  background: #f4c9c9 url('/avatar.png') center / cover no-repeat;
+}
+
+.profile-name {
+  margin: 0 0 12px;
+  font-size: 21px;
+  font-weight: 500;
+}
+
+.profile-desc {
+  margin: 0;
+  font-size: 14px;
+  line-height: 1.65;
+  color: #222;
+}
+
+.side-right .section-label {
+  margin-bottom: 16px;
+}
+
+.career {
+  margin: 0 0 36px;
+  padding-left: 24px;
+  list-style: disc;
+  font-size: 14px;
+}
+
+.career li {
+  margin-bottom: 10px;
+}
+
+.project {
+  display: flex;
+  gap: 20px;
+  margin-bottom: 28px;
+}
+
+.project-period {
+  width: 92px;
+  flex: none;
+  font-size: 13px;
+  color: #555;
+}
+
+.project-body h4 {
+  margin: 0 0 8px;
+  font-size: 15px;
+  font-weight: 500;
+}
+
+.project-body p {
+  margin: 0;
+  font-size: 14px;
+  line-height: 1.6;
+  color: #333;
+}
+
+.project-body .career {
+  margin: 8px 0 0;
+}
+
+.project-thumb {
+  margin-top: 16px;
+  width: 100%;
+  height: 96px;
+  border-radius: 6px;
+  background: #ececec url('/project-thumb.png') center / cover no-repeat;
+}
+
+.achievement {
+  margin-top: 24px;
+  display: flex;
+  align-items: center;
+  gap: 28px;
+}
+
+.donut {
+  flex: none;
+}
+
+.achievement-label {
+  font-size: 15px;
+  color: #111;
+}
+
+@media (max-width: 1400px) {
+  .dashboard {
+    grid-template-columns: 1fr;
+  }
+}
