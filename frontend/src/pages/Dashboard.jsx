@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import MyPage from './MyPage.jsx'
 import './Dashboard.css'
 
@@ -40,12 +40,17 @@ const PROJECTS = [
 
 const ACHIEVEMENT_RATE = 75
 
+const DEFAULT_BIO = '백엔드개발자를 꿈꾸는 강남대학교 ICT융합공학부 소프트웨어전공 학생입니다'
+
 export default function Dashboard() {
   const [view, setView] = useState('home')
   const [question, setQuestion] = useState('')
-  const [answer, setAnswer] = useState('')
+  const [messages, setMessages] = useState([])
   const [checked, setChecked] = useState(() => TODOS.map(() => true))
   const [theme, setTheme] = useState(() => localStorage.getItem('theme') || 'light')
+  const [bio, setBio] = useState(DEFAULT_BIO)
+  const [bioEditing, setBioEditing] = useState(false)
+  const [bioDraft, setBioDraft] = useState('')
 
   useEffect(() => {
     document.documentElement.dataset.theme = theme
@@ -54,13 +59,31 @@ export default function Dashboard() {
 
   const handleAsk = (e) => {
     e.preventDefault()
-    // TODO: LLM API 연동
-    setAnswer(question)
+    const text = question.trim()
+    if (!text) return
+
+    // TODO: LLM API 연동 — 지금은 입력을 그대로 되돌려주는 임시 응답
+    setMessages((prev) => [
+      ...prev,
+      { role: 'user', text },
+      { role: 'ai', text },
+    ])
     setQuestion('')
   }
 
   const toggle = (index) =>
     setChecked((prev) => prev.map((v, i) => (i === index ? !v : v)))
+
+  const openBioEditor = () => {
+    setBioDraft(bio)
+    setBioEditing(true)
+  }
+
+  const handleBioSave = () => {
+    // TODO: 자기소개 변경 API 연동
+    setBio(bioDraft.trim())
+    setBioEditing(false)
+  }
 
   return (
     <div className="dashboard">
@@ -125,7 +148,7 @@ export default function Dashboard() {
           <Home
             question={question}
             setQuestion={setQuestion}
-            answer={answer}
+            messages={messages}
             onAsk={handleAsk}
             checked={checked}
             onToggle={toggle}
@@ -138,9 +161,38 @@ export default function Dashboard() {
           <div className="profile-avatar" />
           <div>
             <h2 className="profile-name">MINSOO JUNG</h2>
-            <p className="profile-desc">
-              백엔드개발자를 꿈꾸는 강남대학교 ICT융합공학부 소프트웨어전공 학생입니다
-            </p>
+            {bioEditing ? (
+              <div className="bio-editor">
+                <textarea
+                  value={bioDraft}
+                  onChange={(e) => setBioDraft(e.target.value)}
+                  rows={4}
+                  autoFocus
+                />
+                <div className="bio-actions">
+                  <button type="button" onClick={() => setBioEditing(false)}>
+                    취소
+                  </button>
+                  <button
+                    type="button"
+                    className="primary"
+                    onClick={handleBioSave}
+                    disabled={!bioDraft.trim()}
+                  >
+                    저장
+                  </button>
+                </div>
+              </div>
+            ) : (
+              <button
+                type="button"
+                className="profile-desc"
+                onClick={openBioEditor}
+                title="자기소개 수정"
+              >
+                {bio}
+              </button>
+            )}
           </div>
         </div>
 
@@ -183,7 +235,29 @@ export default function Dashboard() {
   )
 }
 
-function Home({ question, setQuestion, answer, onAsk, checked, onToggle }) {
+function Home({ question, setQuestion, messages, onAsk, checked, onToggle }) {
+  const chatEndRef = useRef(null)
+  const inputRef = useRef(null)
+
+  useEffect(() => {
+    chatEndRef.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' })
+  }, [messages])
+
+  // 입력 줄 수에 맞춰 높이 조절
+  useEffect(() => {
+    const el = inputRef.current
+    if (!el) return
+    el.style.height = 'auto'
+    el.style.height = `${el.scrollHeight}px`
+  }, [question])
+
+  const handleKeyDown = (e) => {
+    // 한글 조합 중의 Enter는 글자 확정용이므로 전송하지 않는다
+    if (e.key !== 'Enter' || e.shiftKey || e.nativeEvent.isComposing) return
+    e.preventDefault()
+    onAsk(e)
+  }
+
   return (
     <>
       <section className="panel cream welcome">
@@ -191,15 +265,26 @@ function Home({ question, setQuestion, answer, onAsk, checked, onToggle }) {
         <p className="welcome-subtitle">무엇이든 물어보세요!</p>
 
         <div className="answer-area">
-          {answer ? answer : <span className="answer-placeholder">궁금한게 있으면 얼마든지 물어보라구!</span>}
+          {messages.length === 0 ? (
+            <span className="answer-placeholder">궁금한게 있으면 얼마든지 물어보라구!</span>
+          ) : (
+            messages.map((message, i) => (
+              <div className={`chat-row ${message.role}`} key={i}>
+                <p className="chat-bubble">{message.text}</p>
+              </div>
+            ))
+          )}
+          <div ref={chatEndRef} />
         </div>
 
         <form className="ask-row" onSubmit={onAsk}>
-          <input
-            type="text"
+          <textarea
+            ref={inputRef}
+            rows={1}
             placeholder="무엇이 궁금하신가요?"
             value={question}
             onChange={(e) => setQuestion(e.target.value)}
+            onKeyDown={handleKeyDown}
           />
           <button type="submit" className="ask-button" aria-label="질문 보내기">
             <ArrowIcon />
