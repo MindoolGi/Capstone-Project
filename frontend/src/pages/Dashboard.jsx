@@ -1,11 +1,17 @@
 import { useEffect, useRef, useState } from 'react'
 import MyPage from './MyPage.jsx'
+import useFitScale from '../useFitScale.js'
 import './Dashboard.css'
+
+// 이 폭에서 보이는 모습이 기준이 된다. 화면이 이보다 좁으면 배치를 바꾸는 대신
+// 가운데 열 비율까지 포함해 전체를 그대로 축소한다.
+const DESIGN_WIDTH = 1600
 
 const MENU = [
   { label: '내 정보', view: 'mypage', items: ['경력 수정', '이력서 업로드', '간단 요약'] },
   { label: '취업 로드맵', items: ['목표기업 설정', '비교분석', '추천학습'] },
   { label: 'TO-DO LIST', items: [] },
+  { label: '캘린더', items: [] },
 ]
 
 const CONTACT = [
@@ -40,7 +46,7 @@ const PROJECTS = [
 
 const ACHIEVEMENT_RATE = 75
 
-const DEFAULT_BIO = '백엔드개발자를 꿈꾸는 강남대학교 ICT융합공학부 소프트웨어전공 학생입니다'
+const DEFAULT_BIO = '이곳에 간략한 자기소개를 작성해주세요'
 
 export default function Dashboard() {
   const [view, setView] = useState('home')
@@ -51,6 +57,8 @@ export default function Dashboard() {
   const [bio, setBio] = useState(DEFAULT_BIO)
   const [bioEditing, setBioEditing] = useState(false)
   const [bioDraft, setBioDraft] = useState('')
+
+  useFitScale(DESIGN_WIDTH)
 
   useEffect(() => {
     document.documentElement.dataset.theme = theme

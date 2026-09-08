@@ -1,10 +1,16 @@
 import { useState } from 'react'
+import useFitScale from '../useFitScale.js'
 import './Login.css'
+
+// 로그인 카드(650px)와 좌우 여백이 원본 크기로 들어가는 최소 폭
+const DESIGN_WIDTH = 700
 
 export default function Login({ onSuccess }) {
   const [username, setUsername] = useState('')
   const [password, setPassword] = useState('')
   const [showPassword, setShowPassword] = useState(false)
+
+  useFitScale(DESIGN_WIDTH)
 
   const handleSubmit = (e) => {
     e.preventDefault()

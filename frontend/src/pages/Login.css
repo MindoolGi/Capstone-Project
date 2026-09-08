@@ -1,5 +1,6 @@
 .login-page {
-  min-height: 100%;
+  zoom: var(--ui-scale, 1);
+  min-height: var(--ui-viewport-h, 100vh);
   padding: 40px 0 60px;
   display: flex;
   flex-direction: column;

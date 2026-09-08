@@ -1,5 +1,8 @@
 .dashboard {
-  min-height: 100%;
+  /* 좁은 해상도에서는 배치를 바꾸는 대신 화면 전체를 통째로 축소한다.
+     배율은 useFitScale 이 --ui-scale 로 내려준다. */
+  zoom: var(--ui-scale, 1);
+  min-height: var(--ui-viewport-h, 100vh);
   padding: 28px;
   display: grid;
   grid-template-columns: 420px minmax(0, 1fr) 400px;
@@ -540,7 +543,9 @@
   color: var(--text-strong);
 }
 
-@media (max-width: 1400px) {
+/* 축소 하한(1600 x --ui-scale 0.6 = 960px)보다 좁으면 더 줄여도 읽을 수 없으므로 세로로 쌓는다.
+   미디어 쿼리는 zoom 과 무관하게 실제 뷰포트 폭으로 판정된다. */
+@media (max-width: 960px) {
   .dashboard {
     grid-template-columns: 1fr;
   }
