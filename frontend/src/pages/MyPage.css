@@ -145,6 +145,20 @@
   border-color: var(--text-strong);
 }
 
+.modal-error {
+  margin: 0;
+  font-size: 13px;
+  color: #d64545;
+  text-align: center;
+}
+
+.modal-note {
+  margin: 0;
+  font-size: 13px;
+  color: var(--text-soft);
+  text-align: center;
+}
+
 .avatar-modal-actions {
   display: flex;
   gap: 10px;

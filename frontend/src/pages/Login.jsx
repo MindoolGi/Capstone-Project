@@ -6,7 +6,7 @@ import './Login.css'
 // 로그인 카드(650px)와 좌우 여백이 원본 크기로 들어가는 최소 폭
 const DESIGN_WIDTH = 700
 
-export default function Login({ onSuccess }) {
+export default function Login({ onSuccess, onGoToSignup }) {
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
   const [showPassword, setShowPassword] = useState(false)
@@ -21,7 +21,7 @@ export default function Login({ onSuccess }) {
     setLoading(true)
 
     const { error: signInError } = await supabase.auth.signInWithPassword({
-      email,
+      email: email.trim(),
       password,
     })
 
@@ -77,7 +77,15 @@ export default function Login({ onSuccess }) {
         </button>
 
         <div className="links">
-          <a href="#signup">회원가입</a>
+          <a
+            href="#signup"
+            onClick={(e) => {
+              e.preventDefault()
+              onGoToSignup()
+            }}
+          >
+            회원가입
+          </a>
           <a href="#find">아이디 / 비밀번호 찾기</a>
         </div>
       </form>

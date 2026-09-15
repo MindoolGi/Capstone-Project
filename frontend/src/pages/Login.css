@@ -88,6 +88,14 @@
   text-align: center;
 }
 
+.login-info {
+  width: 100%;
+  margin: 4px 0 0;
+  font-size: 13px;
+  color: #2f9e58;
+  text-align: center;
+}
+
 .submit-button {
   margin-top: 42px;
   width: 96px;

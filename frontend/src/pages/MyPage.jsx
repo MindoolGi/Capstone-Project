@@ -1,74 +1,182 @@
 import { useState } from 'react'
 import Resume from './Resume.jsx'
+import { supabase } from '../supabaseClient.js'
 import './MyPage.css'
 
-export default function MyPage() {
+export default function MyPage({ profile, onUpdateProfile, onRefreshProfile }) {
   const [resumeOpen, setResumeOpen] = useState(false)
-  const [avatar, setAvatar] = useState(null)
-  const [modalOpen, setModalOpen] = useState(false)
+
+  const [avatarModalOpen, setAvatarModalOpen] = useState(false)
+  const [avatarFile, setAvatarFile] = useState(null)
   const [preview, setPreview] = useState(null)
-  const [name, setName] = useState({ first: 'MINSOO', last: 'JUNG' })
+  const [avatarSaving, setAvatarSaving] = useState(false)
+  const [avatarError, setAvatarError] = useState('')
+
   const [nameModalOpen, setNameModalOpen] = useState(false)
   const [nameDraft, setNameDraft] = useState({ first: '', last: '' })
-  const [email, setEmail] = useState('minverlasting@gmail.com')
+  const [nameSaving, setNameSaving] = useState(false)
+  const [nameError, setNameError] = useState('')
+
   const [emailModalOpen, setEmailModalOpen] = useState(false)
+  const [emailStep, setEmailStep] = useState('form') // 'form' | 'verify'
   const [emailDraft, setEmailDraft] = useState('')
-  const [birth, setBirth] = useState({ year: '2000', month: '11', day: '17' })
+  const [emailOtp, setEmailOtp] = useState('')
+  const [emailSaving, setEmailSaving] = useState(false)
+  const [emailError, setEmailError] = useState('')
+
   const [birthModalOpen, setBirthModalOpen] = useState(false)
   const [birthDraft, setBirthDraft] = useState({ year: '', month: '', day: '' })
+  const [birthSaving, setBirthSaving] = useState(false)
+  const [birthError, setBirthError] = useState('')
 
   const handleUpload = (e) => {
     // TODO: 이력서 업로드 API 연동
     console.log(e.target.files[0])
   }
 
-  const openModal = () => {
-    setPreview(avatar)
-    setModalOpen(true)
+  const openAvatarModal = () => {
+    setPreview(profile.avatarUrl)
+    setAvatarFile(null)
+    setAvatarError('')
+    setAvatarModalOpen(true)
   }
 
   const handleAvatarPick = (e) => {
     const file = e.target.files[0]
     if (!file) return
+
+    setAvatarFile(file)
     setPreview(URL.createObjectURL(file))
   }
 
-  const handleSave = () => {
-    // TODO: 프로필 사진 업로드 API 연동
-    setAvatar(preview)
-    setModalOpen(false)
+  const handleAvatarSave = async () => {
+    setAvatarSaving(true)
+    setAvatarError('')
+
+    const path = `${profile.id}/avatar`
+
+    const { error: uploadError } = await supabase.storage
+      .from('avatars')
+      .upload(path, avatarFile, { upsert: true, contentType: avatarFile.type })
+
+    if (uploadError) {
+      setAvatarSaving(false)
+      setAvatarError(uploadError.message)
+      return
+    }
+
+    const { data: urlData } = supabase.storage.from('avatars').getPublicUrl(path)
+    // 같은 경로에 덮어쓰므로 브라우저 캐시를 피하려면 버전 파라미터가 필요하다.
+    const message = await onUpdateProfile({ avatar_url: `${urlData.publicUrl}?v=${Date.now()}` })
+
+    setAvatarSaving(false)
+
+    if (message) {
+      setAvatarError(message)
+      return
+    }
+
+    setAvatarModalOpen(false)
   }
 
   const openNameModal = () => {
-    setNameDraft(name)
+    setNameDraft({ first: profile.firstName, last: profile.lastName })
+    setNameError('')
     setNameModalOpen(true)
   }
 
-  const handleNameSave = () => {
-    // TODO: 이름 변경 API 연동
-    setName({ first: nameDraft.first.trim(), last: nameDraft.last.trim() })
+  const handleNameSave = async () => {
+    const first = nameDraft.first.trim()
+    const last = nameDraft.last.trim()
+
+    setNameSaving(true)
+    setNameError('')
+
+    const message = await onUpdateProfile({
+      first_name: first,
+      last_name: last,
+      display_name: `${last}${first}`,
+    })
+
+    setNameSaving(false)
+
+    if (message) {
+      setNameError(message)
+      return
+    }
+
     setNameModalOpen(false)
   }
 
   const openEmailModal = () => {
-    setEmailDraft(email)
+    setEmailDraft(profile.email)
+    setEmailOtp('')
+    setEmailStep('form')
+    setEmailError('')
     setEmailModalOpen(true)
   }
 
-  const handleEmailSave = () => {
-    // TODO: 이메일 변경 API 연동
-    setEmail(emailDraft.trim())
+  const handleEmailSave = async () => {
+    setEmailSaving(true)
+    setEmailError('')
+
+    const { error } = await supabase.auth.updateUser({ email: emailDraft.trim() })
+
+    setEmailSaving(false)
+
+    if (error) {
+      setEmailError(error.message)
+      return
+    }
+
+    // 새 주소로 인증번호가 발송되고, 확인해야 실제로 변경된다.
+    setEmailStep('verify')
+  }
+
+  const handleEmailVerify = async () => {
+    setEmailSaving(true)
+    setEmailError('')
+
+    const { error } = await supabase.auth.verifyOtp({
+      email: emailDraft.trim(),
+      token: emailOtp.trim(),
+      type: 'email_change',
+    })
+
+    setEmailSaving(false)
+
+    if (error) {
+      setEmailError(error.message)
+      return
+    }
+
+    await onRefreshProfile()
     setEmailModalOpen(false)
   }
 
   const openBirthModal = () => {
-    setBirthDraft(birth)
+    setBirthDraft(profile.birth)
+    setBirthError('')
     setBirthModalOpen(true)
   }
 
-  const handleBirthSave = () => {
-    // TODO: 생년월일 변경 API 연동
-    setBirth(birthDraft)
+  const handleBirthSave = async () => {
+    const { year, month, day } = birthDraft
+
+    setBirthSaving(true)
+    setBirthError('')
+
+    const message = await onUpdateProfile({
+      birth: `${year.trim()}-${month.trim()}-${day.trim()}`,
+    })
+
+    setBirthSaving(false)
+
+    if (message) {
+      setBirthError(message)
+      return
+    }
+
     setBirthModalOpen(false)
   }
 
@@ -88,8 +196,8 @@ export default function MyPage() {
             <button
               type="button"
               className="mypage-avatar"
-              style={avatar ? { backgroundImage: `url(${avatar})` } : undefined}
-              onClick={openModal}
+              style={profile.avatarUrl ? { backgroundImage: `url(${profile.avatarUrl})` } : undefined}
+              onClick={openAvatarModal}
               aria-label="프로필 사진 변경"
             />
           </div>
@@ -99,7 +207,8 @@ export default function MyPage() {
             <div className="mypage-body">
               <span className="mypage-label">이름</span>
               <span className="mypage-value">
-                {name.first} {name.last}
+                {profile.lastName}
+                {profile.firstName}
               </span>
             </div>
           </button>
@@ -108,7 +217,7 @@ export default function MyPage() {
             <MailIcon />
             <div className="mypage-body">
               <span className="mypage-label">이메일</span>
-              <span className="mypage-value">{email}</span>
+              <span className="mypage-value">{profile.email}</span>
             </div>
           </button>
 
@@ -117,7 +226,7 @@ export default function MyPage() {
             <div className="mypage-body">
               <span className="mypage-label">생년월일</span>
               <span className="mypage-value">
-                {birth.year}년 {birth.month}월 {birth.day}일
+                {profile.birth.year && `${profile.birth.year}년 ${profile.birth.month}월 ${profile.birth.day}일`}
               </span>
             </div>
           </button>
@@ -146,8 +255,8 @@ export default function MyPage() {
         </>
       )}
 
-      {modalOpen && (
-        <div className="avatar-modal-backdrop" onClick={() => setModalOpen(false)}>
+      {avatarModalOpen && (
+        <div className="avatar-modal-backdrop" onClick={() => setAvatarModalOpen(false)}>
           <div className="avatar-modal" onClick={(e) => e.stopPropagation()}>
             <h3 className="avatar-modal-title">프로필 사진 변경</h3>
 
@@ -161,11 +270,18 @@ export default function MyPage() {
               <input type="file" accept="image/*" onChange={handleAvatarPick} />
             </label>
 
+            {avatarError && <p className="modal-error">{avatarError}</p>}
+
             <div className="avatar-modal-actions">
-              <button type="button" onClick={() => setModalOpen(false)}>
+              <button type="button" onClick={() => setAvatarModalOpen(false)}>
                 취소
               </button>
-              <button type="button" className="primary" onClick={handleSave} disabled={!preview}>
+              <button
+                type="button"
+                className="primary"
+                onClick={handleAvatarSave}
+                disabled={avatarSaving || !avatarFile}
+              >
                 저장
               </button>
             </div>
@@ -197,6 +313,8 @@ export default function MyPage() {
               </label>
             </div>
 
+            {nameError && <p className="modal-error">{nameError}</p>}
+
             <div className="avatar-modal-actions">
               <button type="button" onClick={() => setNameModalOpen(false)}>
                 취소
@@ -205,7 +323,7 @@ export default function MyPage() {
                 type="button"
                 className="primary"
                 onClick={handleNameSave}
-                disabled={!nameDraft.first.trim() || !nameDraft.last.trim()}
+                disabled={nameSaving || !nameDraft.first.trim() || !nameDraft.last.trim()}
               >
                 저장
               </button>
@@ -219,31 +337,71 @@ export default function MyPage() {
           <div className="avatar-modal" onClick={(e) => e.stopPropagation()}>
             <h3 className="avatar-modal-title">이메일 변경</h3>
 
-            <div className="name-modal-fields">
-              <label className="name-field">
-                <span>이메일</span>
-                <input
-                  type="email"
-                  className="email-input"
-                  value={emailDraft}
-                  onChange={(e) => setEmailDraft(e.target.value)}
-                />
-              </label>
-            </div>
+            {emailStep === 'form' ? (
+              <>
+                <div className="name-modal-fields">
+                  <label className="name-field">
+                    <span>이메일</span>
+                    <input
+                      type="email"
+                      className="email-input"
+                      value={emailDraft}
+                      onChange={(e) => setEmailDraft(e.target.value)}
+                    />
+                  </label>
+                </div>
 
-            <div className="avatar-modal-actions">
-              <button type="button" onClick={() => setEmailModalOpen(false)}>
-                취소
-              </button>
-              <button
-                type="button"
-                className="primary"
-                onClick={handleEmailSave}
-                disabled={!emailDraft.trim()}
-              >
-                저장
-              </button>
-            </div>
+                {emailError && <p className="modal-error">{emailError}</p>}
+
+                <div className="avatar-modal-actions">
+                  <button type="button" onClick={() => setEmailModalOpen(false)}>
+                    취소
+                  </button>
+                  <button
+                    type="button"
+                    className="primary"
+                    onClick={handleEmailSave}
+                    disabled={emailSaving || !emailDraft.trim() || emailDraft.trim() === profile.email}
+                  >
+                    저장
+                  </button>
+                </div>
+              </>
+            ) : (
+              <>
+                <p className="modal-note">{emailDraft}로 보낸 인증번호를 입력해주세요</p>
+
+                <div className="name-modal-fields">
+                  <label className="name-field">
+                    <span>인증번호</span>
+                    <input
+                      type="text"
+                      inputMode="numeric"
+                      className="email-input"
+                      value={emailOtp}
+                      onChange={(e) => setEmailOtp(e.target.value)}
+                      autoComplete="one-time-code"
+                    />
+                  </label>
+                </div>
+
+                {emailError && <p className="modal-error">{emailError}</p>}
+
+                <div className="avatar-modal-actions">
+                  <button type="button" onClick={() => setEmailModalOpen(false)}>
+                    취소
+                  </button>
+                  <button
+                    type="button"
+                    className="primary"
+                    onClick={handleEmailVerify}
+                    disabled={emailSaving || !emailOtp.trim()}
+                  >
+                    확인
+                  </button>
+                </div>
+              </>
+            )}
           </div>
         </div>
       )}
@@ -286,6 +444,8 @@ export default function MyPage() {
               </label>
             </div>
 
+            {birthError && <p className="modal-error">{birthError}</p>}
+
             <div className="avatar-modal-actions">
               <button type="button" onClick={() => setBirthModalOpen(false)}>
                 취소
@@ -294,7 +454,12 @@ export default function MyPage() {
                 type="button"
                 className="primary"
                 onClick={handleBirthSave}
-                disabled={!birthDraft.year.trim() || !birthDraft.month.trim() || !birthDraft.day.trim()}
+                disabled={
+                  birthSaving ||
+                  !birthDraft.year.trim() ||
+                  !birthDraft.month.trim() ||
+                  !birthDraft.day.trim()
+                }
               >
                 저장
               </button>
