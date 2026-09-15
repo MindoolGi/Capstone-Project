@@ -1,14 +1,37 @@
 import { useState } from 'react'
+import useFitScale from '../useFitScale.js'
+import { supabase } from '../supabaseClient.js'
 import './Login.css'
 
-export default function Login({ onSuccess }) {
-  const [username, setUsername] = useState('')
+// 로그인 카드(650px)와 좌우 여백이 원본 크기로 들어가는 최소 폭
+const DESIGN_WIDTH = 700
+
+export default function Login({ onSuccess, onGoToSignup }) {
+  const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
   const [showPassword, setShowPassword] = useState(false)
+  const [error, setError] = useState('')
+  const [loading, setLoading] = useState(false)
 
-  const handleSubmit = (e) => {
+  useFitScale(DESIGN_WIDTH)
+
+  const handleSubmit = async (e) => {
     e.preventDefault()
-    // TODO: 로그인 API 연동. 지금은 제출하면 바로 메인 페이지로 넘어간다.
+    setError('')
+    setLoading(true)
+
+    const { error: signInError } = await supabase.auth.signInWithPassword({
+      email: email.trim(),
+      password,
+    })
+
+    setLoading(false)
+
+    if (signInError) {
+      setError(signInError.message)
+      return
+    }
+
     onSuccess()
   }
 
@@ -20,11 +43,12 @@ export default function Login({ onSuccess }) {
 
         <div className="field">
           <input
-            type="text"
-            placeholder="계정이름"
-            value={username}
-            onChange={(e) => setUsername(e.target.value)}
-            autoComplete="username"
+            type="email"
+            placeholder="이메일"
+            value={email}
+            onChange={(e) => setEmail(e.target.value)}
+            autoComplete="email"
+            required
           />
         </div>
 
@@ -46,12 +70,22 @@ export default function Login({ onSuccess }) {
           </button>
         </div>
 
-        <button type="submit" className="submit-button" aria-label="로그인">
+        {error && <p className="login-error">{error}</p>}
+
+        <button type="submit" className="submit-button" aria-label="로그인" disabled={loading}>
           <ArrowIcon />
         </button>
 
         <div className="links">
-          <a href="#signup">회원가입</a>
+          <a
+            href="#signup"
+            onClick={(e) => {
+              e.preventDefault()
+              onGoToSignup()
+            }}
+          >
+            회원가입
+          </a>
           <a href="#find">아이디 / 비밀번호 찾기</a>
         </div>
       </form>

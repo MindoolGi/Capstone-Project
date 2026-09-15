@@ -1,11 +1,18 @@
 import { useEffect, useRef, useState } from 'react'
 import MyPage from './MyPage.jsx'
+import useFitScale from '../useFitScale.js'
+import { supabase } from '../supabaseClient.js'
 import './Dashboard.css'
+
+// 이 폭에서 보이는 모습이 기준이 된다. 화면이 이보다 좁으면 배치를 바꾸는 대신
+// 가운데 열 비율까지 포함해 전체를 그대로 축소한다.
+const DESIGN_WIDTH = 1600
 
 const MENU = [
   { label: '내 정보', view: 'mypage', items: ['경력 수정', '이력서 업로드', '간단 요약'] },
   { label: '취업 로드맵', items: ['목표기업 설정', '비교분석', '추천학습'] },
   { label: 'TO-DO LIST', items: [] },
+  { label: '캘린더', items: [] },
 ]
 
 const CONTACT = [
@@ -40,7 +47,33 @@ const PROJECTS = [
 
 const ACHIEVEMENT_RATE = 75
 
-const DEFAULT_BIO = '백엔드개발자를 꿈꾸는 강남대학교 ICT융합공학부 소프트웨어전공 학생입니다'
+const DEFAULT_BIO = '이곳에 간략한 자기소개를 작성해주세요'
+
+const EMPTY_PROFILE = {
+  id: null,
+  firstName: '',
+  lastName: '',
+  email: '',
+  birth: { year: '', month: '', day: '' },
+  bio: '',
+  avatarUrl: null,
+}
+
+// Supabase Auth 사용자의 user_metadata를 화면에서 쓰는 모양으로 변환한다.
+function toProfile(user) {
+  const meta = user.user_metadata
+  const [year = '', month = '', day = ''] = (meta.birth ?? '').split('-')
+
+  return {
+    id: user.id,
+    firstName: meta.first_name ?? '',
+    lastName: meta.last_name ?? '',
+    email: user.email ?? '',
+    birth: { year, month, day },
+    bio: meta.bio ?? '',
+    avatarUrl: meta.avatar_url ?? null,
+  }
+}
 
 export default function Dashboard() {
   const [view, setView] = useState('home')
@@ -48,14 +81,37 @@ export default function Dashboard() {
   const [messages, setMessages] = useState([])
   const [checked, setChecked] = useState(() => TODOS.map(() => true))
   const [theme, setTheme] = useState(() => localStorage.getItem('theme') || 'light')
-  const [bio, setBio] = useState(DEFAULT_BIO)
+  const [profile, setProfile] = useState(EMPTY_PROFILE)
   const [bioEditing, setBioEditing] = useState(false)
   const [bioDraft, setBioDraft] = useState('')
+  const [bioError, setBioError] = useState('')
+
+  useFitScale(DESIGN_WIDTH)
 
   useEffect(() => {
     document.documentElement.dataset.theme = theme
     localStorage.setItem('theme', theme)
   }, [theme])
+
+  const refreshProfile = async () => {
+    const { data } = await supabase.auth.getUser()
+    if (data.user) setProfile(toProfile(data.user))
+  }
+
+  useEffect(() => {
+    refreshProfile()
+  }, [])
+
+  // user_metadata를 갱신하고 실패하면 에러 메시지를, 성공하면 null을 돌려준다.
+  const updateProfile = async (patch) => {
+    const { data, error } = await supabase.auth.updateUser({ data: patch })
+    if (error) return error.message
+
+    setProfile(toProfile(data.user))
+    return null
+  }
+
+  const fullName = `${profile.lastName}${profile.firstName}`
 
   const handleAsk = (e) => {
     e.preventDefault()
@@ -75,13 +131,18 @@ export default function Dashboard() {
     setChecked((prev) => prev.map((v, i) => (i === index ? !v : v)))
 
   const openBioEditor = () => {
-    setBioDraft(bio)
+    setBioDraft(profile.bio)
+    setBioError('')
     setBioEditing(true)
   }
 
-  const handleBioSave = () => {
-    // TODO: 자기소개 변경 API 연동
-    setBio(bioDraft.trim())
+  const handleBioSave = async () => {
+    const message = await updateProfile({ bio: bioDraft.trim() })
+    if (message) {
+      setBioError(message)
+      return
+    }
+
     setBioEditing(false)
   }
 
@@ -143,7 +204,11 @@ export default function Dashboard() {
 
       <main className="center">
         {view === 'mypage' ? (
-          <MyPage />
+          <MyPage
+            profile={profile}
+            onUpdateProfile={updateProfile}
+            onRefreshProfile={refreshProfile}
+          />
         ) : (
           <Home
             question={question}
@@ -158,9 +223,12 @@ export default function Dashboard() {
 
       <aside className="panel side-right">
         <div className="profile-row">
-          <div className="profile-avatar" />
+          <div
+            className="profile-avatar"
+            style={profile.avatarUrl ? { backgroundImage: `url(${profile.avatarUrl})` } : undefined}
+          />
           <div>
-            <h2 className="profile-name">MINSOO JUNG</h2>
+            <h2 className="profile-name">{fullName || '이름을 등록해주세요'}</h2>
             {bioEditing ? (
               <div className="bio-editor">
                 <textarea
@@ -169,6 +237,7 @@ export default function Dashboard() {
                   rows={4}
                   autoFocus
                 />
+                {bioError && <p className="modal-error">{bioError}</p>}
                 <div className="bio-actions">
                   <button type="button" onClick={() => setBioEditing(false)}>
                     취소
@@ -190,7 +259,7 @@ export default function Dashboard() {
                 onClick={openBioEditor}
                 title="자기소개 수정"
               >
-                {bio}
+                {profile.bio || DEFAULT_BIO}
               </button>
             )}
           </div>
