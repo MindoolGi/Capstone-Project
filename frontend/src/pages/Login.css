@@ -80,6 +80,14 @@
   justify-content: center;
 }
 
+.login-error {
+  width: 100%;
+  margin: 4px 0 0;
+  font-size: 13px;
+  color: #d64545;
+  text-align: center;
+}
+
 .submit-button {
   margin-top: 42px;
   width: 96px;
