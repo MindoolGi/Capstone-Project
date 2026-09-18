@@ -1,6 +1,6 @@
 """
 collect_wanted.py
-원티드(wanted.co.kr) 채용공고를 수집 → 임베딩 → Supabase(pgvector)에 저장.
+원티드(wanted.co.kr) 채용공고를 수집 → Gemini 임베딩 → Supabase(pgvector)에 저장.
 
 핵심
 - 모든 직군 대상(목록 API에 직군 필터를 걸지 않음)
@@ -8,8 +8,11 @@ collect_wanted.py
 - 이미 저장한 공고(wanted_id)는 건너뛰어 중복/재비용 방지
 - 원본 JSON을 raw 컬럼에 백업 → 파서를 나중에 고쳐도 재크롤링 불필요
 
-* 상세 파싱은 확인된 실제 API 구조(https://www.wanted.co.kr/api/v4/jobs/{id},
-  data["job"]["detail"]...)에 맞춰져 있습니다.
+임베딩: Gemini gemini-embedding-001
+- output_dimensionality=1536 로 스키마(vector(1536))에 맞춤 (품질 손실 없음)
+- 1536차원은 API가 자동 정규화하지 않으므로 코드에서 L2 정규화 수행
+- 저장(문서)은 task_type=RETRIEVAL_DOCUMENT.
+  ※ 나중에 검색 시 사용자 질문은 RETRIEVAL_QUERY 로 임베딩해야 성능이 좋습니다.
 
 실행 순서
 1) schema.sql 을 Supabase SQL Editor에서 실행
@@ -23,12 +26,14 @@ import os
 import sys
 import time
 import json
+import math
 import random
 from typing import Iterator, Optional
 
 import requests
 from dotenv import load_dotenv
-from openai import OpenAI
+from google import genai
+from google.genai import types
 from supabase import create_client
 
 # ---------------------------------------------------------------------------
@@ -38,15 +43,19 @@ load_dotenv()
 
 SUPABASE_URL = os.environ["SUPABASE_URL"]
 SUPABASE_KEY = os.environ["SUPABASE_SERVICE_KEY"]   # service_role 키
-OPENAI_API_KEY = os.environ["OPENAI_API_KEY"]
+GEMINI_API_KEY = os.environ["GEMINI_API_KEY"]
 
-openai_client = OpenAI(api_key=OPENAI_API_KEY)
+genai_client = genai.Client(api_key=GEMINI_API_KEY)
 supabase = create_client(SUPABASE_URL, SUPABASE_KEY)
 
 # ---------------------------------------------------------------------------
 # 1. 설정값 — 필요에 맞게 조정
 # ---------------------------------------------------------------------------
-EMBEDDING_MODEL = "text-embedding-3-small"   # 1536차원
+EMBEDDING_MODEL = "gemini-embedding-001"   # 최신 안정 임베딩 모델
+EMBEDDING_DIM = 1536                        # 스키마 vector(1536) 와 일치
+MAX_EMBED_CHARS = 8000                      # Gemini 입력 한도(2048토큰) 대비 컷
+                                           # ※ 초과분은 API가 조용히 잘라내므로
+                                           #    중요한 섹션을 앞쪽에 배치함
 
 # ▼ 차단 방지 딜레이 — 값을 키울수록 안전하지만 느려집니다.
 MIN_DELAY = 1.5            # 요청 사이 최소 대기(초)
@@ -62,7 +71,6 @@ MAX_JOBS = None            # 수집 상한 (None=가능한 전부). 테스트 �
 # ---------------------------------------------------------------------------
 # 2. 원티드 엔드포인트
 # ---------------------------------------------------------------------------
-# 상세(DETAIL)는 확인된 구조. 목록(LIST) 파라미터는 DevTools로 한 번 검증 권장.
 LIST_URL = "https://www.wanted.co.kr/api/v4/jobs"
 DETAIL_URL = "https://www.wanted.co.kr/api/v4/jobs/{job_id}"
 
@@ -200,7 +208,7 @@ def parse_detail(job_id: int, data: dict) -> Optional[dict]:
 
 def build_description(r: dict) -> str:
     """임베딩할 통합 텍스트 — 의미 검색의 대상.
-    주요 업무·자격 요건·우대 사항이 검색 품질의 핵심이라 반드시 포함."""
+    주요 업무·자격 요건·우대 사항이 검색 품질의 핵심이라 앞쪽에 배치."""
     parts = [
         r.get("position"),
         r.get("company_name"),
@@ -212,21 +220,40 @@ def build_description(r: dict) -> str:
         f"[우대 사항]\n{r['preferred']}" if r.get("preferred") else None,
     ]
     text = "\n\n".join(p for p in parts if p)
-    return text[:12000]   # 임베딩 토큰 한도 대비 여유 있게 컷
+    return text[:MAX_EMBED_CHARS]
 
 
 # ---------------------------------------------------------------------------
-# 6. 임베딩 / 저장
+# 6. 임베딩 (Gemini) / 저장
 # ---------------------------------------------------------------------------
-def embed(text: str) -> Optional[list]:
+def _l2_normalize(vec: list) -> list:
+    """1536차원 등 3072가 아닌 차원은 수동 L2 정규화가 필요."""
+    norm = math.sqrt(sum(x * x for x in vec))
+    if norm == 0:
+        return vec
+    return [x / norm for x in vec]
+
+
+def embed(text: str, retries: int = 3) -> Optional[list]:
     if not text or not text.strip():
         return None
-    try:
-        resp = openai_client.embeddings.create(model=EMBEDDING_MODEL, input=text)
-        return resp.data[0].embedding
-    except Exception as e:
-        print(f"  [임베딩 실패] {e}")
-        return None
+    for attempt in range(1, retries + 1):
+        try:
+            result = genai_client.models.embed_content(
+                model=EMBEDDING_MODEL,
+                contents=text,
+                config=types.EmbedContentConfig(
+                    task_type="RETRIEVAL_DOCUMENT",       # 저장용(문서)
+                    output_dimensionality=EMBEDDING_DIM,  # 1536
+                ),
+            )
+            values = result.embeddings[0].values
+            return _l2_normalize(values)
+        except Exception as e:
+            print(f"  [임베딩 재시도 {attempt}/{retries}] {e}")
+            time.sleep(5 * attempt)
+    print("  [임베딩 실패] 최종 실패")
+    return None
 
 
 def load_existing_ids() -> set:
@@ -257,7 +284,6 @@ def upsert_job(record: dict) -> None:
 # 7. 메인
 # ---------------------------------------------------------------------------
 def main() -> None:
-    # 목록 API 응답 구조만 빠르게 확인하고 종료
     if "--debug-list" in sys.argv:
         sample = polite_get(LIST_URL, {
             "country": "kr", "job_sort": "job.latest_order",
