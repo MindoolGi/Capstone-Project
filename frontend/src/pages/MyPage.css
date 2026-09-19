@@ -145,6 +145,41 @@
   border-color: var(--text-strong);
 }
 
+.birth-calendar-button {
+  align-self: flex-end;
+  width: 40px;
+  height: 39px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--surface-raised);
+  color: var(--text-soft);
+  cursor: pointer;
+}
+
+.birth-calendar-button:hover {
+  border-color: var(--text-strong);
+  color: var(--text-strong);
+}
+
+.birth-calendar-input {
+  position: absolute;
+  width: 0;
+  height: 0;
+  padding: 0;
+  border: none;
+  opacity: 0;
+  pointer-events: none;
+}
+
+.field-error {
+  margin: 4px 0 0;
+  font-size: 13px;
+  color: #d3455b;
+}
+
 .avatar-modal-actions {
   display: flex;
   gap: 10px;

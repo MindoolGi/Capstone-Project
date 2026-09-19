@@ -1,21 +1,42 @@
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
+import { supabase } from '../supabaseClient'
+import { CalendarIcon } from '../components/icons.jsx'
 import Resume from './Resume.jsx'
 import './MyPage.css'
 
-export default function MyPage() {
+const NAME_RE = /^[A-Za-z가-힣]{2,10}$/
+
+export default function MyPage({ profile, onChangePassword, onAvatarChange }) {
   const [resumeOpen, setResumeOpen] = useState(false)
-  const [avatar, setAvatar] = useState(null)
+  const [avatar, setAvatar] = useState(null) // user.avatar_url
   const [modalOpen, setModalOpen] = useState(false)
   const [preview, setPreview] = useState(null)
-  const [name, setName] = useState({ first: 'MINSOO', last: 'JUNG' })
+  const [pickedFile, setPickedFile] = useState(null)
+  const [avatarSaving, setAvatarSaving] = useState(false)
+  const [avatarError, setAvatarError] = useState('')
+  const [name, setName] = useState('') // DB의 user.name — 성/이름 구분 없는 문자열 하나
   const [nameModalOpen, setNameModalOpen] = useState(false)
-  const [nameDraft, setNameDraft] = useState({ first: '', last: '' })
-  const [email, setEmail] = useState('minverlasting@gmail.com')
-  const [emailModalOpen, setEmailModalOpen] = useState(false)
-  const [emailDraft, setEmailDraft] = useState('')
-  const [birth, setBirth] = useState({ year: '2000', month: '11', day: '17' })
+  const [nameDraft, setNameDraft] = useState('')
+  const [nameSaving, setNameSaving] = useState(false)
+  const [nameError, setNameError] = useState('')
+  const [email, setEmail] = useState('') // 로그인 계정 이메일 — 표시만, 변경 불가
+  const [birth, setBirth] = useState({ year: '', month: '', day: '' })
   const [birthModalOpen, setBirthModalOpen] = useState(false)
   const [birthDraft, setBirthDraft] = useState({ year: '', month: '', day: '' })
+  const [birthSaving, setBirthSaving] = useState(false)
+  const [birthError, setBirthError] = useState('')
+  const birthDateInputRef = useRef(null)
+
+  useEffect(() => {
+    if (!profile) return
+    setName(profile.name ?? '')
+    setEmail(profile.email ?? '')
+    setAvatar(profile.avatar_url ?? null)
+    if (profile.birth) {
+      const [year, month, day] = profile.birth.split('-')
+      setBirth({ year, month, day })
+    }
+  }, [profile])
 
   const handleUpload = (e) => {
     // TODO: 이력서 업로드 API 연동
@@ -24,50 +45,164 @@ export default function MyPage() {
 
   const openModal = () => {
     setPreview(avatar)
+    setPickedFile(null)
+    setAvatarError('')
     setModalOpen(true)
   }
 
   const handleAvatarPick = (e) => {
     const file = e.target.files[0]
     if (!file) return
+    setPickedFile(file)
     setPreview(URL.createObjectURL(file))
   }
 
-  const handleSave = () => {
-    // TODO: 프로필 사진 업로드 API 연동
-    setAvatar(preview)
+  const handleSave = async () => {
+    if (!pickedFile) {
+      setModalOpen(false)
+      return
+    }
+
+    setAvatarSaving(true)
+    setAvatarError('')
+    const { data: userData } = await supabase.auth.getUser()
+    const uid = userData?.user?.id
+    if (!uid) {
+      setAvatarError('세션을 확인할 수 없어요.')
+      setAvatarSaving(false)
+      return
+    }
+
+    // 확장자 없이 고정 경로를 써서 upsert로 항상 덮어쓴다 (파일이 계속 안 쌓이게).
+    // upsert가 내부적으로 "이미 있는지" 확인하려면 select 정책이 필요한데(docs/supabase_schema.sql
+    // 6번 항목 참고) 그게 빠져있어서 한동안 원인불명의 RLS 오류가 났었다 — select_own 정책 추가로 해결.
+    const path = `${uid}/avatar`
+    const { error: uploadError } = await supabase.storage
+      .from('avatars')
+      .upload(path, pickedFile, { upsert: true, contentType: pickedFile.type })
+
+    if (uploadError) {
+      setAvatarError(`업로드 실패: ${uploadError.message}`)
+      setAvatarSaving(false)
+      return
+    }
+
+    const { data: urlData } = supabase.storage.from('avatars').getPublicUrl(path)
+    // 경로가 그대로라 캐시된 옛날 이미지가 보일 수 있어서 쿼리스트링으로 캐시를 무효화한다.
+    const publicUrl = `${urlData.publicUrl}?v=${Date.now()}`
+
+    const { error: updateError } = await supabase
+      .from('user')
+      .update({ avatar_url: publicUrl })
+      .eq('id', uid)
+
+    setAvatarSaving(false)
+
+    if (updateError) {
+      setAvatarError(`저장 실패: ${updateError.message}`)
+      return
+    }
+
+    setAvatar(publicUrl)
+    onAvatarChange?.(publicUrl) // 대시보드 사이드바 아바타도 같이 갱신
     setModalOpen(false)
   }
 
   const openNameModal = () => {
     setNameDraft(name)
+    setNameError('')
     setNameModalOpen(true)
   }
 
-  const handleNameSave = () => {
-    // TODO: 이름 변경 API 연동
-    setName({ first: nameDraft.first.trim(), last: nameDraft.last.trim() })
+  const handleNameSave = async () => {
+    const trimmed = nameDraft.trim()
+    if (!NAME_RE.test(trimmed)) {
+      setNameError('한글/영문 2~10자로 입력하세요.')
+      return
+    }
+
+    setNameSaving(true)
+    const { data: userData } = await supabase.auth.getUser()
+    const uid = userData?.user?.id
+    const { error } = uid
+      ? await supabase.from('user').update({ name: trimmed }).eq('id', uid)
+      : { error: new Error('세션을 확인할 수 없어요.') }
+    setNameSaving(false)
+
+    if (error) {
+      setNameError(`저장 실패: ${error.message}`)
+      return
+    }
+
+    setName(trimmed)
     setNameModalOpen(false)
-  }
-
-  const openEmailModal = () => {
-    setEmailDraft(email)
-    setEmailModalOpen(true)
-  }
-
-  const handleEmailSave = () => {
-    // TODO: 이메일 변경 API 연동
-    setEmail(emailDraft.trim())
-    setEmailModalOpen(false)
   }
 
   const openBirthModal = () => {
     setBirthDraft(birth)
+    setBirthError('')
     setBirthModalOpen(true)
   }
 
-  const handleBirthSave = () => {
-    // TODO: 생년월일 변경 API 연동
+  // birthDraft(연/월/일)가 유효한 날짜면 "YYYY-MM-DD"로, 아니면 빈 문자열(달력이 오늘 날짜로 열림)
+  const birthDraftIso = (() => {
+    const { year, month, day } = birthDraft
+    if (!/^\d{4}$/.test(year) || !/^\d{1,2}$/.test(month) || !/^\d{1,2}$/.test(day)) return ''
+    const pad = (n) => String(n).padStart(2, '0')
+    return `${year}-${pad(Number(month))}-${pad(Number(day))}`
+  })()
+
+  const openCalendarPicker = () => {
+    const input = birthDateInputRef.current
+    if (!input) return
+    if (input.showPicker) input.showPicker()
+    else input.click() // showPicker 미지원 브라우저용 대체
+  }
+
+  const handleCalendarPick = (e) => {
+    const value = e.target.value // "YYYY-MM-DD"
+    if (!value) return
+    const [year, month, day] = value.split('-')
+    setBirthDraft({ year, month: String(Number(month)), day: String(Number(day)) })
+  }
+
+  const handleBirthSave = async () => {
+    const { year, month, day } = birthDraft
+    const y = Number(year)
+    const m = Number(month)
+    const d = Number(day)
+    const date = new Date(y, m - 1, d)
+    const isRealDate =
+      /^\d{4}$/.test(year) &&
+      /^\d{1,2}$/.test(month) &&
+      /^\d{1,2}$/.test(day) &&
+      date.getFullYear() === y &&
+      date.getMonth() === m - 1 &&
+      date.getDate() === d &&
+      date <= new Date()
+
+    if (!isRealDate) {
+      setBirthError('올바른 생년월일을 입력하세요.')
+      return
+    }
+
+    const pad = (n) => String(n).padStart(2, '0')
+    const birthIso = `${y}-${pad(m)}-${pad(d)}`
+
+    setBirthSaving(true)
+    setBirthError('')
+    const { data: userData } = await supabase.auth.getUser()
+    const uid = userData?.user?.id
+    const { error } = uid
+      ? await supabase.from('user').update({ birth: birthIso }).eq('id', uid)
+      : { error: new Error('세션을 확인할 수 없어요.') }
+    setBirthSaving(false)
+
+    if (error) {
+      setBirthError(`저장 실패: ${error.message}`)
+      return
+    }
+
     setBirth(birthDraft)
     setBirthModalOpen(false)
   }
@@ -80,37 +215,37 @@ export default function MyPage() {
         <Resume onUpload={handleUpload} onBack={() => setResumeOpen(false)} />
       ) : (
         <>
-          <div className="mypage-row">
+          <button
+            type="button"
+            className="mypage-row mypage-row-button"
+            onClick={openModal}
+            aria-label="프로필 사진 변경"
+          >
             <CameraIcon />
             <div className="mypage-body">
               <span className="mypage-label">프로필 사진</span>
             </div>
-            <button
-              type="button"
+            <div
               className="mypage-avatar"
               style={avatar ? { backgroundImage: `url(${avatar})` } : undefined}
-              onClick={openModal}
-              aria-label="프로필 사진 변경"
             />
-          </div>
+          </button>
 
           <button type="button" className="mypage-row mypage-row-button" onClick={openNameModal}>
             <IdCardIcon />
             <div className="mypage-body">
               <span className="mypage-label">이름</span>
-              <span className="mypage-value">
-                {name.first} {name.last}
-              </span>
+              <span className="mypage-value">{name}</span>
             </div>
           </button>
 
-          <button type="button" className="mypage-row mypage-row-button" onClick={openEmailModal}>
+          <div className="mypage-row" title="이메일은 변경할 수 없어요">
             <MailIcon />
             <div className="mypage-body">
               <span className="mypage-label">이메일</span>
               <span className="mypage-value">{email}</span>
             </div>
-          </button>
+          </div>
 
           <button type="button" className="mypage-row mypage-row-button" onClick={openBirthModal}>
             <CakeIcon />
@@ -122,12 +257,13 @@ export default function MyPage() {
             </div>
           </button>
 
-          <div className="mypage-row">
+          <button type="button" className="mypage-row mypage-row-button" onClick={onChangePassword}>
             <LockIcon />
             <div className="mypage-body">
               <span className="mypage-label">Future Drive 비밀번호</span>
+              <span className="mypage-value">비밀번호 재설정하기 →</span>
             </div>
-          </div>
+          </button>
 
           <div className="mypage-row">
             <ResumeIcon />
@@ -160,13 +296,19 @@ export default function MyPage() {
               이미지 선택
               <input type="file" accept="image/*" onChange={handleAvatarPick} />
             </label>
+            {avatarError && <p className="field-error">{avatarError}</p>}
 
             <div className="avatar-modal-actions">
               <button type="button" onClick={() => setModalOpen(false)}>
                 취소
               </button>
-              <button type="button" className="primary" onClick={handleSave} disabled={!preview}>
-                저장
+              <button
+                type="button"
+                className="primary"
+                onClick={handleSave}
+                disabled={!pickedFile || avatarSaving}
+              >
+                {avatarSaving ? '저장 중...' : '저장'}
               </button>
             </div>
           </div>
@@ -180,22 +322,16 @@ export default function MyPage() {
 
             <div className="name-modal-fields">
               <label className="name-field">
-                <span>성</span>
-                <input
-                  type="text"
-                  value={nameDraft.last}
-                  onChange={(e) => setNameDraft({ ...nameDraft, last: e.target.value })}
-                />
-              </label>
-              <label className="name-field">
                 <span>이름</span>
                 <input
                   type="text"
-                  value={nameDraft.first}
-                  onChange={(e) => setNameDraft({ ...nameDraft, first: e.target.value })}
+                  value={nameDraft}
+                  onChange={(e) => setNameDraft(e.target.value)}
+                  maxLength={10}
                 />
               </label>
             </div>
+            {nameError && <p className="field-error">{nameError}</p>}
 
             <div className="avatar-modal-actions">
               <button type="button" onClick={() => setNameModalOpen(false)}>
@@ -205,43 +341,9 @@ export default function MyPage() {
                 type="button"
                 className="primary"
                 onClick={handleNameSave}
-                disabled={!nameDraft.first.trim() || !nameDraft.last.trim()}
+                disabled={!nameDraft.trim() || nameSaving}
               >
-                저장
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
-
-      {emailModalOpen && (
-        <div className="avatar-modal-backdrop" onClick={() => setEmailModalOpen(false)}>
-          <div className="avatar-modal" onClick={(e) => e.stopPropagation()}>
-            <h3 className="avatar-modal-title">이메일 변경</h3>
-
-            <div className="name-modal-fields">
-              <label className="name-field">
-                <span>이메일</span>
-                <input
-                  type="email"
-                  className="email-input"
-                  value={emailDraft}
-                  onChange={(e) => setEmailDraft(e.target.value)}
-                />
-              </label>
-            </div>
-
-            <div className="avatar-modal-actions">
-              <button type="button" onClick={() => setEmailModalOpen(false)}>
-                취소
-              </button>
-              <button
-                type="button"
-                className="primary"
-                onClick={handleEmailSave}
-                disabled={!emailDraft.trim()}
-              >
-                저장
+                {nameSaving ? '저장 중...' : '저장'}
               </button>
             </div>
           </div>
@@ -284,7 +386,28 @@ export default function MyPage() {
                   onChange={(e) => setBirthDraft({ ...birthDraft, day: e.target.value })}
                 />
               </label>
+
+              <button
+                type="button"
+                className="birth-calendar-button"
+                onClick={openCalendarPicker}
+                aria-label="달력에서 날짜 선택"
+              >
+                <CalendarIcon />
+              </button>
+              <input
+                type="date"
+                ref={birthDateInputRef}
+                className="birth-calendar-input"
+                min="1900-01-01"
+                max={new Date().toISOString().slice(0, 10)}
+                value={birthDraftIso}
+                onChange={handleCalendarPick}
+                tabIndex={-1}
+                aria-hidden="true"
+              />
             </div>
+            {birthError && <p className="field-error">{birthError}</p>}
 
             <div className="avatar-modal-actions">
               <button type="button" onClick={() => setBirthModalOpen(false)}>
@@ -294,9 +417,14 @@ export default function MyPage() {
                 type="button"
                 className="primary"
                 onClick={handleBirthSave}
-                disabled={!birthDraft.year.trim() || !birthDraft.month.trim() || !birthDraft.day.trim()}
+                disabled={
+                  !birthDraft.year.trim() ||
+                  !birthDraft.month.trim() ||
+                  !birthDraft.day.trim() ||
+                  birthSaving
+                }
               >
-                저장
+                {birthSaving ? '저장 중...' : '저장'}
               </button>
             </div>
           </div>

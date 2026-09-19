@@ -63,6 +63,13 @@
   box-shadow: 0 0 0 2px #d9c9f5;
 }
 
+.form-error {
+  align-self: flex-start;
+  margin: -4px 0 10px;
+  font-size: 13px;
+  color: #d3455b;
+}
+
 .eye-button {
   position: absolute;
   top: 50%;

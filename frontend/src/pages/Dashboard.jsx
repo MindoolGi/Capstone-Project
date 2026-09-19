@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import { supabase } from '../supabaseClient'
 import MyPage from './MyPage.jsx'
 import './Dashboard.css'
 
@@ -8,8 +9,7 @@ const MENU = [
   { label: 'TO-DO LIST', items: [] },
 ]
 
-const CONTACT = [
-  ['Mail', 'minverlasting@gmail.com'],
+const CONTACT_STATIC = [
   ['Instagram', 'minverlasting'],
   ['KakaoTalk', 'mindoolgi_'],
   ['Mastodon', 'aaaaa'],
@@ -40,10 +40,9 @@ const PROJECTS = [
 
 const ACHIEVEMENT_RATE = 75
 
-const DEFAULT_BIO = '백엔드개발자를 꿈꾸는 강남대학교 ICT융합공학부 소프트웨어전공 학생입니다'
+const DEFAULT_BIO = '이곳에 자기소개를 해주세요!'
 
-export default function Dashboard() {
-  const [view, setView] = useState('home')
+export default function Dashboard({ onChangePassword, view, onViewChange }) {
   const [question, setQuestion] = useState('')
   const [messages, setMessages] = useState([])
   const [checked, setChecked] = useState(() => TODOS.map(() => true))
@@ -51,11 +50,39 @@ export default function Dashboard() {
   const [bio, setBio] = useState(DEFAULT_BIO)
   const [bioEditing, setBioEditing] = useState(false)
   const [bioDraft, setBioDraft] = useState('')
+  const [bioSaving, setBioSaving] = useState(false)
+  const [bioError, setBioError] = useState('')
+  const [profile, setProfile] = useState(null) // { id, email, name, birth, ... } — user 테이블 본인 행
 
   useEffect(() => {
     document.documentElement.dataset.theme = theme
     localStorage.setItem('theme', theme)
   }, [theme])
+
+  useEffect(() => {
+    let cancelled = false
+
+    async function loadProfile() {
+      const { data: userData } = await supabase.auth.getUser()
+      const uid = userData?.user?.id
+      if (!uid) return
+
+      const { data, error } = await supabase.from('user').select('*').eq('id', uid).single()
+      if (!cancelled) {
+        if (error) console.error('프로필 조회 실패:', error)
+        else setProfile(data)
+      }
+    }
+
+    loadProfile()
+    return () => {
+      cancelled = true
+    }
+  }, [])
+
+  useEffect(() => {
+    if (profile?.bio) setBio(profile.bio)
+  }, [profile])
 
   const handleAsk = (e) => {
     e.preventDefault()
@@ -76,19 +103,42 @@ export default function Dashboard() {
 
   const openBioEditor = () => {
     setBioDraft(bio)
+    setBioError('')
     setBioEditing(true)
   }
 
-  const handleBioSave = () => {
-    // TODO: 자기소개 변경 API 연동
-    setBio(bioDraft.trim())
+  const handleBioSave = async () => {
+    const trimmed = bioDraft.trim()
+    if (!trimmed) return
+
+    setBioSaving(true)
+    setBioError('')
+    const { data: userData } = await supabase.auth.getUser()
+    const uid = userData?.user?.id
+    const { error } = uid
+      ? await supabase.from('user').update({ bio: trimmed }).eq('id', uid)
+      : { error: new Error('세션을 확인할 수 없어요.') }
+    setBioSaving(false)
+
+    if (error) {
+      setBioError(`저장 실패: ${error.message}`)
+      return
+    }
+
+    setBio(trimmed)
+    setProfile((prev) => (prev ? { ...prev, bio: trimmed } : prev))
     setBioEditing(false)
+  }
+
+  const handleLogout = async () => {
+    await supabase.auth.signOut()
+    // App.jsx의 onAuthStateChange가 감지해서 로그인 화면으로 돌려보낸다
   }
 
   return (
     <div className="dashboard">
       <aside className="panel side-left">
-        <button type="button" className="brand-row" onClick={() => setView('home')}>
+        <button type="button" className="brand-row" onClick={() => onViewChange('home')}>
           <div className="brand-logo" />
           <div>
             <h1 className="brand-name">Future Drive</h1>
@@ -103,7 +153,7 @@ export default function Dashboard() {
               <button
                 type="button"
                 className={view === group.view ? 'active' : undefined}
-                onClick={() => group.view && setView(group.view)}
+                onClick={() => group.view && onViewChange(group.view)}
               >
                 {group.label}
               </button>
@@ -122,7 +172,11 @@ export default function Dashboard() {
 
         <h2 className="section-label">Contact</h2>
         <dl className="contact">
-          {CONTACT.map(([key, value]) => (
+          <div className="contact-row">
+            <dt>Mail</dt>
+            <dd>{profile?.email ?? '불러오는 중...'}</dd>
+          </div>
+          {CONTACT_STATIC.map(([key, value]) => (
             <div className="contact-row" key={key}>
               <dt>{key}</dt>
               <dd>{value}</dd>
@@ -130,20 +184,31 @@ export default function Dashboard() {
           ))}
         </dl>
 
-        <button
-          type="button"
-          className="theme-toggle"
-          onClick={() => setTheme((prev) => (prev === 'dark' ? 'light' : 'dark'))}
-          aria-pressed={theme === 'dark'}
-        >
-          {theme === 'dark' ? <SunIcon /> : <MoonIcon />}
-          {theme === 'dark' ? '라이트 모드' : '다크 모드'}
-        </button>
+        <div className="sidebar-footer">
+          <button
+            type="button"
+            className="theme-toggle"
+            onClick={() => setTheme((prev) => (prev === 'dark' ? 'light' : 'dark'))}
+            aria-pressed={theme === 'dark'}
+          >
+            {theme === 'dark' ? <SunIcon /> : <MoonIcon />}
+            {theme === 'dark' ? '라이트 모드' : '다크 모드'}
+          </button>
+
+          <button type="button" className="theme-toggle" onClick={handleLogout}>
+            <LogoutIcon />
+            로그아웃
+          </button>
+        </div>
       </aside>
 
       <main className="center">
         {view === 'mypage' ? (
-          <MyPage />
+          <MyPage
+            profile={profile}
+            onChangePassword={onChangePassword}
+            onAvatarChange={(url) => setProfile((prev) => (prev ? { ...prev, avatar_url: url } : prev))}
+          />
         ) : (
           <Home
             question={question}
@@ -158,9 +223,12 @@ export default function Dashboard() {
 
       <aside className="panel side-right">
         <div className="profile-row">
-          <div className="profile-avatar" />
+          <div
+            className="profile-avatar"
+            style={profile?.avatar_url ? { backgroundImage: `url(${profile.avatar_url})` } : undefined}
+          />
           <div>
-            <h2 className="profile-name">MINSOO JUNG</h2>
+            <h2 className="profile-name">{profile?.name ?? '불러오는 중...'}</h2>
             {bioEditing ? (
               <div className="bio-editor">
                 <textarea
@@ -169,6 +237,7 @@ export default function Dashboard() {
                   rows={4}
                   autoFocus
                 />
+                {bioError && <p className="field-error">{bioError}</p>}
                 <div className="bio-actions">
                   <button type="button" onClick={() => setBioEditing(false)}>
                     취소
@@ -177,9 +246,9 @@ export default function Dashboard() {
                     type="button"
                     className="primary"
                     onClick={handleBioSave}
-                    disabled={!bioDraft.trim()}
+                    disabled={!bioDraft.trim() || bioSaving}
                   >
-                    저장
+                    {bioSaving ? '저장 중...' : '저장'}
                   </button>
                 </div>
               </div>
@@ -384,6 +453,20 @@ function SunIcon() {
         stroke="currentColor"
         strokeWidth="1.8"
         strokeLinecap="round"
+      />
+    </svg>
+  )
+}
+
+function LogoutIcon() {
+  return (
+    <svg width="17" height="17" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+      <path
+        d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4M16 17l5-5-5-5M21 12H9"
+        stroke="currentColor"
+        strokeWidth="1.8"
+        strokeLinecap="round"
+        strokeLinejoin="round"
       />
     </svg>
   )

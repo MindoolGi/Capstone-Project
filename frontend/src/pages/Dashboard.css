@@ -132,9 +132,15 @@
   color: var(--text);
 }
 
-.theme-toggle {
+.sidebar-footer {
   margin-top: auto;
-  align-self: flex-start;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+}
+
+.theme-toggle {
   display: flex;
   align-items: center;
   gap: 10px;
@@ -439,6 +445,12 @@
 .bio-editor textarea:focus {
   outline: none;
   border-color: var(--text-strong);
+}
+
+.field-error {
+  margin: 0;
+  font-size: 13px;
+  color: #d3455b;
 }
 
 .bio-actions {
