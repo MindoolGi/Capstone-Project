@@ -1,20 +1,25 @@
 # 원티드 채용공고 수집 스크립트
 
-원티드 공고를 수집 → OpenAI 임베딩 → Supabase(pgvector) 저장.
+원티드 공고를 수집해 앱이 실제로 쓰는 Supabase 스키마(`docs/supabase_schema.sql`)의
+`company` / `techstack` / `job` / `jobtech` 테이블에 그대로 upsert한다.
+(2026-09: 최초 버전은 별도 `job` 테이블 구조 + Gemini 임베딩을 썼는데, 앱 스키마와 안 맞고
+임베딩은 매칭 알고리즘에 쓰이지도 않아서 앱 스키마에 맞게 다시 작성함 — `schema.sql`은
+삭제하지 않고 참고용으로만 남겨둠.)
 
 ## 파일
-- `schema.sql` — Supabase 테이블/인덱스 (가장 먼저 1회 실행)
+- `collect_wanted.py` — 수집 메인 스크립트 (실제로 쓰는 것)
 - `.env.example` — 환경변수 예시 (`.env` 로 복사 후 값 입력)
 - `requirements.txt` — 파이썬 의존성
-- `collect_wanted.py` — 수집 메인 스크립트
+- `schema.sql` — **더 이상 안 씀** (예전 버전이 쓰던 독립 테이블 구조, 참고용으로만 보존)
 
 ## 실행 순서
-1. Supabase SQL Editor에서 `schema.sql` 실행
-2. `.env.example` → `.env` 복사 후 값 채우기
+1. **`docs/supabase_schema.sql` 을 Supabase SQL Editor에서 실행** (이 폴더의 `schema.sql`이
+   아니라 저장소 루트 `docs/` 아래 것 — 8번 항목까지 있어야 이 스크립트가 필요로 하는
+   `company`/`techstack` unique 제약과 `job`의 신규 컬럼들이 생긴다)
+2. `.env.example` → `.env` 복사 후 값 채우기 (Supabase URL/service_role 키만 필요, Gemini 키 불필요)
 3. `pip install -r requirements.txt`
-4. **구조 먼저 확인**: `python collect_wanted.py --debug`
-   - 공고 1건의 원본 JSON이 출력됩니다. 이걸 보고 `parse_detail()` 의
-     키 경로가 실제 응답과 맞는지 확인/수정하세요.
+4. **구조 먼저 확인**: `python collect_wanted.py --debug-list`
+   - 목록 API 원본 JSON이 출력됩니다. 원티드 쪽 API 구조가 바뀌었는지 확인할 때 씁니다.
 5. 본 수집: `python collect_wanted.py`
 
 ## 차단 방지 (이미 적용됨)

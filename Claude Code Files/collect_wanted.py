@@ -1,40 +1,51 @@
 """
 collect_wanted.py
-원티드(wanted.co.kr) 채용공고를 수집 → Gemini 임베딩 → Supabase(pgvector)에 저장.
+원티드(wanted.co.kr) 채용공고를 수집해 우리 Supabase 스키마(docs/supabase_schema.sql)의
+company / techstack / job / jobtech 테이블에 그대로 upsert한다.
+
+2026-09: 팀원(dev_minsoo)이 만든 최초 버전은 저희 앱이 쓰는 정규화된 job 테이블 구조와 안 맞고
+(회사명/기술스택을 통짜 문자열로 저장) 안 쓰는 Gemini 임베딩까지 포함돼 있어서, 저희 스키마에
+맞게 다시 짰다. 임베딩은 CLAUDE.md에 적힌 매칭 알고리즘(tech_score는 키워드 정확 매칭)에
+애초에 안 쓰여서 뺐다.
 
 핵심
 - 모든 직군 대상(목록 API에 직군 필터를 걸지 않음)
 - 요청 간 랜덤 딜레이 + 주기적 긴 휴식 + 429/에러 백오프로 차단 방지
-- 이미 저장한 공고(wanted_id)는 건너뛰어 중복/재비용 방지
-- 원본 JSON을 raw 컬럼에 백업 → 파서를 나중에 고쳐도 재크롤링 불필요
-
-임베딩: Gemini gemini-embedding-001
-- output_dimensionality=1536 로 스키마(vector(1536))에 맞춤 (품질 손실 없음)
-- 1536차원은 API가 자동 정규화하지 않으므로 코드에서 L2 정규화 수행
-- 저장(문서)은 task_type=RETRIEVAL_DOCUMENT.
-  ※ 나중에 검색 시 사용자 질문은 RETRIEVAL_QUERY 로 임베딩해야 성능이 좋습니다.
+- 이미 저장한 공고((source, external_id) 기준)는 건너뛰어 중복/재요청 방지
+- 원본 JSON을 raw 컬럼에 백업 → 파싱 로직을 나중에 고쳐도 재크롤링 없이 재처리 가능
+- company / techstack는 이름으로 upsert(없으면 생성)한 뒤 job에서 FK로 연결
 
 실행 순서
-1) schema.sql 을 Supabase SQL Editor에서 실행
-2) .env 작성 (.env.example 참고)
+1) docs/supabase_schema.sql 을 Supabase SQL Editor에서 실행 (8번 항목까지 — company/techstack
+   unique 제약, job 신규 컬럼들이 이 스크립트에 필요하다)
+2) .env 작성 (.env.example 참고 — SUPABASE_URL, SUPABASE_SERVICE_KEY만 필요, Gemini 키는 불필요)
 3) pip install -r requirements.txt
-4) 목록 API 구조 확인:  python collect_wanted.py --debug-list
-5) 본 수집:            python collect_wanted.py
+4) 구조 먼저 확인: python collect_wanted.py --debug-list
+5) 본 수집: python collect_wanted.py
+
+알려진 한계 (추측하지 않고 확인된 것만 반영)
+- 원티드 API는 채용공고 카테고리를 숫자 ID(job_group_id 등)로만 주고 이름은 안 준다.
+  category 컬럼엔 우선 그 숫자를 문자열로 저장한다 — 실제 직무명 매핑표가 생기면 그때 채운다.
+- 원티드 상세 응답엔 "게시일" 필드가 없다(마감일만 있음). 그래서 job.posted_at은 DB 기본값
+  (수집 시각)을 그대로 쓴다 — 실제 채용공고 등록일이 아니다.
+- 연봉(salary)은 원티드가 대부분 비공개로 둬서 null인 경우가 대부분이다.
+- 비공식(문서화 안 된) 내부 API라 언제든 구조가 바뀌거나 차단될 수 있다.
 """
 
+import json
 import os
+import random
 import sys
 import time
-import json
-import math
-import random
 from typing import Iterator, Optional
 
 import requests
 from dotenv import load_dotenv
-from google import genai
-from google.genai import types
 from supabase import create_client
+
+# Windows 콘솔 기본 인코딩(cp949)이 한글 출력 중 "—" 같은 문자에서 깨지는 걸 방지.
+if hasattr(sys.stdout, "reconfigure"):
+    sys.stdout.reconfigure(encoding="utf-8")
 
 # ---------------------------------------------------------------------------
 # 0. 환경 변수 / 클라이언트
@@ -42,20 +53,14 @@ from supabase import create_client
 load_dotenv()
 
 SUPABASE_URL = os.environ["SUPABASE_URL"]
-SUPABASE_KEY = os.environ["SUPABASE_SERVICE_KEY"]   # service_role 키
-GEMINI_API_KEY = os.environ["GEMINI_API_KEY"]
+SUPABASE_KEY = os.environ["SUPABASE_SERVICE_KEY"]  # service_role 키 — RLS 우회, 서버 전용
 
-genai_client = genai.Client(api_key=GEMINI_API_KEY)
 supabase = create_client(SUPABASE_URL, SUPABASE_KEY)
 
 # ---------------------------------------------------------------------------
 # 1. 설정값 — 필요에 맞게 조정
 # ---------------------------------------------------------------------------
-EMBEDDING_MODEL = "gemini-embedding-001"   # 최신 안정 임베딩 모델
-EMBEDDING_DIM = 1536                        # 스키마 vector(1536) 와 일치
-MAX_EMBED_CHARS = 8000                      # Gemini 입력 한도(2048토큰) 대비 컷
-                                           # ※ 초과분은 API가 조용히 잘라내므로
-                                           #    중요한 섹션을 앞쪽에 배치함
+SOURCE = "wanted"
 
 # ▼ 차단 방지 딜레이 — 값을 키울수록 안전하지만 느려집니다.
 MIN_DELAY = 1.5            # 요청 사이 최소 대기(초)
@@ -66,7 +71,7 @@ MAX_RETRY = 4              # 실패 시 재시도 횟수
 RATE_LIMIT_SLEEP = 60      # 429(요청 과다) 시 기본 대기(초)
 
 LIST_LIMIT = 100           # 목록 API 한 번에 가져올 개수
-MAX_JOBS = None            # 수집 상한 (None=가능한 전부). 테스트 시 100 등 권장.
+MAX_JOBS = 5            # 수집 상한 (None=가능한 전부). 테스트 시 100 등 권장.
 
 # ---------------------------------------------------------------------------
 # 2. 원티드 엔드포인트
@@ -87,6 +92,7 @@ session = requests.Session()
 session.headers.update(HEADERS)
 
 _request_count = 0
+
 
 # ---------------------------------------------------------------------------
 # 3. 네트워크 — 딜레이 / 재시도 / 백오프
@@ -115,7 +121,7 @@ def polite_get(url: str, params: Optional[dict] = None) -> Optional[dict]:
             _sleep_between_requests()
             return resp.json()
         except requests.RequestException as e:
-            wait = 2 ** attempt + random.uniform(0, 1)   # 지수 백오프
+            wait = 2 ** attempt + random.uniform(0, 1)  # 지수 백오프
             print(f"  [경고] 요청 실패({attempt}/{MAX_RETRY}): {e} — {wait:.1f}초 후 재시도")
             time.sleep(wait)
     print(f"  [에러] 최종 실패: {url}")
@@ -157,7 +163,7 @@ def iter_job_ids() -> Iterator[int]:
 
 
 # ---------------------------------------------------------------------------
-# 5. 상세 파싱 (확인된 구조 기준)
+# 5. 상세 파싱 (확인된 구조 기준 — 2026-09, job id 388724 응답으로 직접 검증함)
 # ---------------------------------------------------------------------------
 def parse_detail(job_id: int, data: dict) -> Optional[dict]:
     job = data.get("job")
@@ -178,110 +184,132 @@ def parse_detail(job_id: int, data: dict) -> Optional[dict]:
     else:
         career = f"{annual_from}~{annual_to}년"
 
-    skills = [t.get("title") or t.get("text") for t in (job.get("skill_tags") or [])]
-    company_tags = [t.get("title") for t in (job.get("company_tags") or [])]
+    skills = [t.get("title") for t in (job.get("skill_tags") or []) if t.get("title")]
+
+    # 카테고리: 원티드가 이름을 안 줘서 첫 번째 category_tags의 parent_id를 임시로 저장.
+    category_tags = job.get("category_tags") or []
+    category = str(category_tags[0]["parent_id"]) if category_tags else None
+
     status = job.get("status")
 
-    record = {
-        "wanted_id": job_id,
-        "company_name": company.get("name"),
-        "position": job.get("position"),
-        "industry": company.get("industry_name"),
-        "location": address.get("full_location") or address.get("location"),
-        "career": career,
-        "status": status,
-        "is_closed": bool(status) and status != "active",
-        "skills": [s for s in skills if s],
-        "company_tags": [t for t in company_tags if t],
-        "intro": detail.get("intro"),
-        "main_tasks": detail.get("main_tasks"),          # 주요 업무
-        "requirements": detail.get("requirements"),      # 자격 요건
-        "preferred": detail.get("preferred_points"),     # 우대 사항
-        "benefits": detail.get("benefits"),              # 혜택 및 복지
-        "due_date": job.get("due_time") or "상시채용",
-        "url": f"https://www.wanted.co.kr/wd/{job_id}",
-        "raw": data,   # 원본 백업
-    }
-    record["description"] = build_description(record)
-    return record
-
-
-def build_description(r: dict) -> str:
-    """임베딩할 통합 텍스트 — 의미 검색의 대상.
-    주요 업무·자격 요건·우대 사항이 검색 품질의 핵심이라 앞쪽에 배치."""
-    parts = [
-        r.get("position"),
-        r.get("company_name"),
-        r.get("industry"),
-        " ".join(r.get("skills") or []),
-        r.get("intro"),
-        f"[주요 업무]\n{r['main_tasks']}" if r.get("main_tasks") else None,
-        f"[자격 요건]\n{r['requirements']}" if r.get("requirements") else None,
-        f"[우대 사항]\n{r['preferred']}" if r.get("preferred") else None,
+    description_parts = [
+        detail.get("intro"),
+        f"[주요 업무]\n{detail['main_tasks']}" if detail.get("main_tasks") else None,
+        f"[자격 요건]\n{detail['requirements']}" if detail.get("requirements") else None,
+        f"[우대 사항]\n{detail['preferred_points']}" if detail.get("preferred_points") else None,
+        f"[혜택 및 복지]\n{detail['benefits']}" if detail.get("benefits") else None,
     ]
-    text = "\n\n".join(p for p in parts if p)
-    return text[:MAX_EMBED_CHARS]
+    description = "\n\n".join(p for p in description_parts if p)
+
+    return {
+        "company_name": company.get("name"),
+        "company_industry": company.get("industry_name"),
+        "skills": skills,
+        "job": {
+            "source": SOURCE,
+            "external_id": job_id,
+            "title": job.get("position"),
+            "category": category,
+            "address": address.get("full_location") or address.get("location"),
+            "salary": None,  # 원티드는 연봉을 대부분 비공개로 둔다
+            "description": description,
+            "career": career,
+            "status": status,
+            "is_closed": bool(status) and status != "active",
+            "due_date": job.get("due_time"),
+            "url": f"https://www.wanted.co.kr/wd/{job_id}",
+            "raw": data,
+        },
+    }
 
 
 # ---------------------------------------------------------------------------
-# 6. 임베딩 (Gemini) / 저장
+# 6. company / techstack upsert (이름 기준, 캐시로 중복 조회 방지)
 # ---------------------------------------------------------------------------
-def _l2_normalize(vec: list) -> list:
-    """1536차원 등 3072가 아닌 차원은 수동 L2 정규화가 필요."""
-    norm = math.sqrt(sum(x * x for x in vec))
-    if norm == 0:
-        return vec
-    return [x / norm for x in vec]
+_company_cache: dict[str, int] = {}
+_techstack_cache: dict[str, int] = {}
 
 
-def embed(text: str, retries: int = 3) -> Optional[list]:
-    if not text or not text.strip():
+def get_or_create_company(name: str, industry: Optional[str]) -> Optional[int]:
+    if not name:
         return None
-    for attempt in range(1, retries + 1):
-        try:
-            result = genai_client.models.embed_content(
-                model=EMBEDDING_MODEL,
-                contents=text,
-                config=types.EmbedContentConfig(
-                    task_type="RETRIEVAL_DOCUMENT",       # 저장용(문서)
-                    output_dimensionality=EMBEDDING_DIM,  # 1536
-                ),
-            )
-            values = result.embeddings[0].values
-            return _l2_normalize(values)
-        except Exception as e:
-            print(f"  [임베딩 재시도 {attempt}/{retries}] {e}")
-            time.sleep(5 * attempt)
-    print("  [임베딩 실패] 최종 실패")
-    return None
+    if name in _company_cache:
+        return _company_cache[name]
+
+    row = (
+        supabase.table("company")
+        .upsert({"name": name, "industry": industry}, on_conflict="name")
+        .execute()
+        .data
+    )
+    company_id = row[0]["id"] if row else None
+    _company_cache[name] = company_id
+    return company_id
 
 
-def load_existing_ids() -> set:
+def get_or_create_techstack(name: str) -> Optional[int]:
+    if not name:
+        return None
+    if name in _techstack_cache:
+        return _techstack_cache[name]
+
+    row = (
+        supabase.table("techstack")
+        .upsert({"name": name}, on_conflict="name")
+        .execute()
+        .data
+    )
+    techstack_id = row[0]["id"] if row else None
+    _techstack_cache[name] = techstack_id
+    return techstack_id
+
+
+# ---------------------------------------------------------------------------
+# 7. job / jobtech 저장
+# ---------------------------------------------------------------------------
+def load_existing_external_ids() -> set:
     ids: set = set()
     page, size = 0, 1000
     while True:
         rows = (
             supabase.table("job")
-            .select("wanted_id")
+            .select("external_id")
+            .eq("source", SOURCE)
             .range(page * size, page * size + size - 1)
             .execute()
             .data
         )
         if not rows:
             break
-        ids.update(r["wanted_id"] for r in rows)
+        ids.update(r["external_id"] for r in rows if r["external_id"] is not None)
         if len(rows) < size:
             break
         page += 1
     return ids
 
 
-def upsert_job(record: dict) -> None:
-    supabase.table("job").upsert(record, on_conflict="wanted_id").execute()
+def upsert_job(parsed: dict) -> None:
+    company_id = get_or_create_company(parsed["company_name"], parsed["company_industry"])
+
+    job_record = {**parsed["job"], "company_id": company_id}
+    job_row = (
+        supabase.table("job")
+        .upsert(job_record, on_conflict="source,external_id")
+        .execute()
+        .data
+    )
+    if not job_row:
+        raise RuntimeError("job upsert가 행을 반환하지 않음")
+    job_id = job_row[0]["id"]
+
+    techstack_ids = [tid for tid in (get_or_create_techstack(s) for s in parsed["skills"]) if tid]
+    if techstack_ids:
+        links = [{"job_id": job_id, "techstack_id": tid} for tid in techstack_ids]
+        supabase.table("jobtech").upsert(links, on_conflict="job_id,techstack_id").execute()
 
 
 # ---------------------------------------------------------------------------
-# 7. 메인
+# 8. 메인
 # ---------------------------------------------------------------------------
 def main() -> None:
     if "--debug-list" in sys.argv:
@@ -294,7 +322,7 @@ def main() -> None:
         return
 
     print("기존 수집분 확인 중…")
-    existing = load_existing_ids()
+    existing = load_existing_external_ids()
     print(f"이미 저장된 공고: {len(existing)}건\n")
 
     collected, skipped = 0, 0
@@ -307,15 +335,14 @@ def main() -> None:
         if not data:
             continue
 
-        record = parse_detail(job_id, data)
-        if not record:
+        parsed = parse_detail(job_id, data)
+        if not parsed:
             continue
 
-        record["embedding"] = embed(record["description"])
         try:
-            upsert_job(record)
+            upsert_job(parsed)
             collected += 1
-            print(f"[{collected}] 저장: {record.get('company_name')} - {record.get('position')}")
+            print(f"[{collected}] 저장: {parsed['company_name']} - {parsed['job']['title']}")
         except Exception as e:
             print(f"  [저장 실패] {job_id}: {e}")
 

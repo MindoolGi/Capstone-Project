@@ -276,3 +276,24 @@ create policy "avatar_update_own" on storage.objects
 create policy "avatar_delete_own" on storage.objects
   for delete to authenticated
   using (bucket_id = 'avatars' and (storage.foldername(name))[1] = auth.uid()::text);
+
+-- 8. 채용공고 크롤링 연동 (원티드) — 2026-09 추가
+--    company/techstack는 크롤링한 이름으로 upsert해야 해서 unique 제약이 필요하다.
+--    job은 (source, external_id)로 중복 방지 — 같은 공고를 여러 번 수집해도 덮어쓰기만 된다.
+--    category는 원티드 API가 숫자 ID(job_group_id)만 주고 이름은 안 줘서, 우선 그 숫자를
+--    문자열로 저장해둔다 — 실제 직무명 매핑표가 생기면 나중에 채워 넣을 것.
+
+alter table company add constraint company_name_unique unique (name);
+alter table company add column if not exists industry text;
+alter table techstack add constraint techstack_name_unique unique (name);
+
+alter table job add column if not exists source text not null default 'wanted';
+alter table job add column if not exists external_id bigint;
+alter table job add column if not exists career text;
+alter table job add column if not exists status text;
+alter table job add column if not exists is_closed boolean not null default false;
+alter table job add column if not exists due_date text;
+alter table job add column if not exists url text;
+alter table job add column if not exists raw jsonb;
+
+create unique index if not exists job_source_external_id_key on job (source, external_id);
