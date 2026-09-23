@@ -1,12 +1,14 @@
 import { useEffect, useRef, useState } from 'react'
 import { supabase } from '../supabaseClient'
 import MyPage from './MyPage.jsx'
+import AdminJobs from './AdminJobs.jsx'
 import './Dashboard.css'
 
 const MENU = [
   { label: '내 정보', view: 'mypage', items: ['경력 수정', '이력서 업로드', '간단 요약'] },
   { label: '취업 로드맵', items: ['목표기업 설정', '비교분석', '추천학습'] },
   { label: 'TO-DO LIST', items: [] },
+  { label: '채용공고 DB', view: 'admin-jobs', items: [] },
 ]
 
 const CONTACT_STATIC = [
@@ -209,6 +211,8 @@ export default function Dashboard({ onChangePassword, view, onViewChange }) {
             onChangePassword={onChangePassword}
             onAvatarChange={(url) => setProfile((prev) => (prev ? { ...prev, avatar_url: url } : prev))}
           />
+        ) : view === 'admin-jobs' ? (
+          <AdminJobs />
         ) : (
           <Home
             question={question}

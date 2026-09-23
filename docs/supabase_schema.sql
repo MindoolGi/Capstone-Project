@@ -297,3 +297,16 @@ alter table job add column if not exists url text;
 alter table job add column if not exists raw jsonb;
 
 create unique index if not exists job_source_external_id_key on job (source, external_id);
+
+-- 9. 회사 성향 태그 + AI 가치분석(acceptedprofile) — 2026-09 추가
+--    원티드 company_tags(예: "빠른 성장", "수평적 문화", "연봉업계평균이상")는 스펙이 아니라
+--    회사 성향/문화에 가까운 신호라서 별도 컬럼으로 뽑아둔다. 이미 raw에 원본이 있으니
+--    재크롤링 없이 backfill 가능하다.
+--    acceptedprofile.content는 실제 합격자소서를 스크래핑하는 대신, 채용공고 요구사항+
+--    company_tags를 Gemini로 분석해 "이 회사/직무가 채용 시 중요하게 보는 가치·역량"을
+--    합성한 결과를 저장한다 (합격자 개인 저작물 스크래핑에 따른 저작권 리스크 회피 —
+--    2026-09 결정, CLAUDE.md 6번 항목 참고). embedding은 SentenceTransformer로 나중에
+--    채울 것(지금은 비워둠 — project.embedding과 같은 모델이어야 비교 가능하기 때문에,
+--    실제 매칭 파이프라인 만들 때 같이 채우는 게 맞음).
+
+alter table job add column if not exists company_tags text[];

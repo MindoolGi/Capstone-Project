@@ -1,0 +1,179 @@
+.admin-jobs {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  min-height: 0;
+}
+
+.admin-jobs-title {
+  margin: 0;
+  font-size: 22px;
+  font-weight: 600;
+  color: var(--text-strong);
+}
+
+.admin-jobs-subtitle {
+  margin: 0;
+  font-size: 14px;
+  color: var(--text-muted);
+}
+
+.admin-jobs-filters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.admin-jobs-search {
+  flex: 1;
+  min-width: 200px;
+  padding: 10px 14px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--surface-raised);
+  color: var(--text-strong);
+  font-size: 14px;
+}
+
+.admin-jobs-filters select {
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--surface-raised);
+  color: var(--text-strong);
+  font-size: 14px;
+}
+
+.admin-jobs-search:focus,
+.admin-jobs-filters select:focus {
+  outline: none;
+  border-color: var(--text-strong);
+}
+
+.admin-jobs-error {
+  margin: 0;
+  font-size: 13px;
+  color: #d3455b;
+}
+
+.admin-jobs-table-wrap {
+  overflow: auto;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  max-height: 60vh;
+}
+
+.admin-jobs-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 13px;
+  background: var(--surface-raised);
+}
+
+.admin-jobs-table th,
+.admin-jobs-table td {
+  padding: 10px 12px;
+  text-align: left;
+  border-bottom: 1px solid var(--border);
+  vertical-align: top;
+  white-space: nowrap;
+}
+
+.admin-jobs-table td:nth-child(2) {
+  white-space: normal;
+  min-width: 220px;
+}
+
+.admin-jobs-table thead th {
+  position: sticky;
+  top: 0;
+  background: var(--surface-muted);
+  color: var(--text-soft);
+  font-weight: 600;
+  z-index: 1;
+}
+
+.admin-jobs-table tbody tr:nth-child(even) {
+  background: var(--surface-sunken);
+}
+
+.admin-jobs-table tbody tr:hover {
+  background: var(--accent-soft);
+}
+
+.admin-jobs-company {
+  font-weight: 600;
+  color: var(--text-strong);
+}
+
+.admin-jobs-industry {
+  font-size: 12px;
+  color: var(--text-faint);
+}
+
+.admin-jobs-skills {
+  white-space: normal;
+  min-width: 180px;
+}
+
+.admin-jobs-tag {
+  display: inline-block;
+  margin: 2px 4px 2px 0;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: var(--accent-soft);
+  color: var(--text-soft);
+  font-size: 12px;
+}
+
+.admin-jobs-muted {
+  color: var(--text-faint);
+  font-size: 12px;
+}
+
+.admin-jobs-badge {
+  padding: 2px 10px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.admin-jobs-badge.open {
+  background: #dcf5e3;
+  color: #1e7c3f;
+}
+
+.admin-jobs-badge.closed {
+  background: #f5dcdc;
+  color: #a33a3a;
+}
+
+.admin-jobs-empty {
+  text-align: center;
+  padding: 32px 0;
+  color: var(--text-faint);
+  white-space: normal;
+}
+
+.admin-jobs-pagination {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 14px;
+  font-size: 14px;
+  color: var(--text-soft);
+}
+
+.admin-jobs-pagination button {
+  padding: 6px 16px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--surface-raised);
+  color: var(--text-strong);
+  cursor: pointer;
+}
+
+.admin-jobs-pagination button:disabled {
+  opacity: 0.4;
+  cursor: default;
+}

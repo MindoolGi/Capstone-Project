@@ -71,7 +71,7 @@ MAX_RETRY = 4              # 실패 시 재시도 횟수
 RATE_LIMIT_SLEEP = 60      # 429(요청 과다) 시 기본 대기(초)
 
 LIST_LIMIT = 100           # 목록 API 한 번에 가져올 개수
-MAX_JOBS = 5            # 수집 상한 (None=가능한 전부). 테스트 시 100 등 권장.
+MAX_JOBS = None            # 수집 상한 (None=가능한 전부). 테스트 시 100 등 권장.
 
 # ---------------------------------------------------------------------------
 # 2. 원티드 엔드포인트
@@ -186,6 +186,14 @@ def parse_detail(job_id: int, data: dict) -> Optional[dict]:
 
     skills = [t.get("title") for t in (job.get("skill_tags") or []) if t.get("title")]
 
+    # 회사 성향/문화 태그(예: "빠른 성장", "수평적 문화"). kind_title이 NEW_INDUSTRY인 건
+    # company.industry_name이랑 중복이라 뺀다.
+    company_tags = [
+        t.get("title")
+        for t in (job.get("company_tags") or [])
+        if t.get("title") and t.get("kind_title") != "NEW_INDUSTRY"
+    ]
+
     # 카테고리: 원티드가 이름을 안 줘서 첫 번째 category_tags의 parent_id를 임시로 저장.
     category_tags = job.get("category_tags") or []
     category = str(category_tags[0]["parent_id"]) if category_tags else None
@@ -217,6 +225,7 @@ def parse_detail(job_id: int, data: dict) -> Optional[dict]:
             "status": status,
             "is_closed": bool(status) and status != "active",
             "due_date": job.get("due_time"),
+            "company_tags": company_tags or None,
             "url": f"https://www.wanted.co.kr/wd/{job_id}",
             "raw": data,
         },
