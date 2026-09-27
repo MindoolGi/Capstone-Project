@@ -37,7 +37,7 @@
 | 이력서 파싱 | PyMuPDF / Tesseract OCR | PyMuPDF + **PaddleOCR** | Tesseract에서 PaddleOCR로 변경 |
 | 인증 | (미정) | **Supabase Auth (이메일 로그인, 8자리 인증번호(OTP) 기반 인증/재설정)** | 최종 변경 (2026-09) — 아래 5번 항목 참고. 실제 구현은 링크 클릭이 아니라 앱 내 인증번호 입력 방식 |
 
-## 3. DB 스키마 (14개 테이블) — Supabase Auth 연동 구조로 전면 개편 (2026-09)
+## 3. DB 스키마 (17개 테이블) — Supabase Auth 연동 구조로 전면 개편 (2026-09)
 
 > ⚠️ 기존 `docs/erd.png`(발표 당시 ERD)는 **구버전**입니다. 아래 구조가 최종본이며,
 > 실제 생성 SQL은 `docs/supabase_schema.sql` 참고. ERD 다이어그램 이미지는 추후 재작성 예정.
@@ -50,10 +50,22 @@
     `avatar_url`(프로필 사진 URL), `bio`(자기소개, 2026-09 추가) — 둘 다 초기 테이블 생성 이후 `alter table`로
     추가됨 (`docs/supabase_schema.sql` 6~7번 항목 참고)
   - ~~`login_id`~~, ~~`password`~~, ~~`sub_email`~~ — **전부 삭제됨** (더 이상 사용하지 않음)
-- `resume` — 이력서 원본 및 AI 파싱 결과(JSONB). `user_id`는 uuid.
-- `project` — 프로젝트 경험 (embedding vector(1024)). `user_id`는 uuid.
-- `certificate` / `usercertificate` — 자격증 정보 및 사용자↔자격증 중간 테이블 (M:N). `usercertificate.user_id`는 uuid.
-- `techstack` / `usertech` — 기술 스택 및 사용자↔기술스택 중간 테이블 (M:N). `usertech.user_id`는 uuid.
+- `resume` — 이력서 문서. `user_id`는 uuid. `title`(이력서 이름), `is_default`(기본 이력서 여부, 2026-09
+  추가) 컬럼 보유. `parsed_data`(JSONB)에는 `personal`/`education`/`career` 섹션만 저장 —
+  `project`/`license`/`skills`는 아래 마스터 풀 + 중간테이블에서 실시간으로 읽어온다(9번 항목의
+  "마스터 풀 + 부분집합" 구조 참고).
+- `project` — **유저당 공유되는 프로젝트 마스터 풀** (embedding vector(1024), `start_date`/`end_date`
+  텍스트 컬럼 2026-09 추가). `user_id`는 uuid.
+- `certificate` / `usercertificate` — 자격증 정보 및 사용자↔자격증 중간 테이블(마스터 풀, M:N).
+  `usercertificate.user_id`는 uuid. `usercertificate`에 `issuer`/`grade` 컬럼과 `acquired_date`(text로
+  타입 변경) 추가됨(2026-09).
+- `techstack` / `usertech` — 기술 스택 및 사용자↔기술스택 중간 테이블(마스터 풀, M:N).
+  `usertech.user_id`는 uuid. `usertech.level`(수준/설명) 컬럼 추가됨(2026-09).
+- `resume_project` / `resume_usertech` / `resume_usercertificate` — **이력서↔마스터 풀 중간테이블**
+  (2026-09 추가). 각 이력서가 마스터 풀의 어떤 항목을 포함할지 선택만 하고 데이터는 복제하지 않는다.
+  `resume_project`는 `project.id`를 FK로 걸어 `on delete cascade`라 풀에서 삭제하면 자동으로 딸려
+  빠지지만, `resume_usertech`/`resume_usercertificate`는 `techstack_id`/`certificate_id`를 참조해서
+  자동 cascade가 없어 앱에서 직접 삭제해줘야 함(`SpecPool.jsx`의 삭제 핸들러 참고).
 - `company` — 회사 정보
 - `job` — 채용공고
 - `jobtech` — 공고↔기술스택 중간 테이블 (M:N)
@@ -153,9 +165,10 @@ Spring Boot는 이 흐름에 관여하지 않는다 (JWT 검증만 담당).
 > 그럴듯하게 보여주는 것뿐이라 팀 논의 끝에 **점수 자체를 화면에 안 보여주는 쪽으로 최종 확정**.
 > 아래 `total_score`/`tech_score`등은 **공고 정렬(추천 순서) 용도의 내부 지표로만** 쓰고, 사용자
 > 화면에는 절대 숫자로 노출하지 말 것 — 대신 아래 "3단계"에 정리된 "AI 정성 진단 + 로드맵"이
-> 사용자에게 보여주는 결과물이다. (예외: 로드맵/To-Do 완료율 같은 **실제 집계값**(예: "완료율
-> 75%")은 예측이 아니라 사실이라 그대로 보여줘도 된다 — Dashboard의 "예상 달성률" 도넛차트가 그
-> 사례이고, 이건 그대로 유지.)
+> 사용자에게 보여주는 결과물이다. (예외: 로드맵/To-Do 완료율 같은 **실제 집계값**은 예측이 아니라
+> 사실이라 그대로 보여줘도 된다는 원칙 자체는 유지 — 다만 이전에 있던 "예상 달성률" 도넛차트는
+> 실제 집계 로직 없이 고정값(75%)만 박아둔 목업이라 2026-09에 화면에서 제거함. 나중에 로드맵/
+> To-Do 완료율을 실제로 계산하게 되면 그때 다시 만들 것.)
 
 **1단계 — 조건 필터링**: OpenAI/Gemini로 자연어 질문에서 조건 추출 → DB 필터링
 - AI 챗봇에 자연어로 질문 → `category`(직무), `address`(거주지 인접순), `salary`(연봉)를 최소조건으로 필터링,
@@ -203,6 +216,10 @@ total_score = tech_score×0.50 + project_score×0.30 + cert_score×0.10 + edu_sc
 - `tech_score`(키워드 정확 매칭)는 "공고가 요구하는 기술을 이 이력서가 가졌는지"만 보므로, 이력서에
   포함 안 한 무관한 기술이 있어도 점수엔 영향 없음(마스터 풀 전체를 봐도 이력서 부분집합을 봐도
   이 계산 자체는 동일).
+- **프론트엔드 구현 완료 (2026-09)**: 이 구조는 매칭 파이프라인과 무관하게 프론트엔드에서 이미 동작한다.
+  `SpecPool.jsx`("경력 수정")가 마스터 풀 CRUD, `ResumeList.jsx`(이력서 목록)가 이력서 생성/이름변경/삭제,
+  `Resume.jsx`가 각 이력서의 부분집합 선택(+ 마스터 풀에서 항목을 그대로 "가져오기")을 담당한다.
+  단, 아직 "이 이력서를 내면 점수가 오른다" 같은 추천 로직은 매칭 파이프라인이 없어서 동작하지 않음.
 
 **연봉(salary) 처리 — 2026-09 결정, 아직 미구현**
 - 원티드 등 대부분의 채용공고가 연봉을 비공개로 둬서 `job.salary`가 NULL인 경우가 대부분이다
@@ -237,35 +254,63 @@ Capstone-Project/
 │   ├── capture.py       # Playwright로 잡코리아 공고 상세를 스크린샷(Captures/N.jpg)
 │   ├── ocr_engine.py    # PaddleOCR로 스크린샷에서 한글 텍스트 추출 → results.txt
 │   └── analysis.py      # Gemini로 results.txt를 정제된 마크다운(analysis.md)으로 변환
+├── Claude Code Files/
+│   ├── collect_wanted.py         # 원티드(Wanted) 채용공고 크롤러 — company/techstack/job/jobtech에 직접 적재
+│   └── backfill_company_tags.py  # 이미 수집된 job 행의 company_tags 백필용 1회성 스크립트
 ├── frontend/            # React + Vite
 │   └── src/
 │       ├── supabaseClient.js   # Supabase 클라이언트 초기화 (.env 필요, frontend/.env.example 참고)
 │       ├── App.jsx              # 세션 상태(undefined/null/객체) 기반 라우팅
 │       ├── components/icons.jsx
-│       └── pages/ (Login, Signup, FindPassword, Dashboard, MyPage, Resume)
+│       └── pages/
+│           ├── Login, Signup, FindPassword       # 인증 (Supabase Auth)
+│           ├── Dashboard                          # 메인페이지 + 좌측 메뉴 + 우측 사이드바
+│           ├── MyPage                             # 마이페이지 (프로필/경력 수정/이력서 진입점)
+│           ├── SpecPool                           # "경력 수정" — 마스터 풀(프로젝트/자격증/기술) CRUD
+│           ├── ResumeList                         # 이력서 목록 (생성/이름변경/삭제)
+│           ├── Resume                             # 이력서 한 개 편집 (마스터 풀에서 "가져오기" 지원)
+│           └── AdminJobs                          # "채용공고 DB" — 크롤링된 채용공고 검색/필터 관리자 탭
 ```
 
 **동작 확인됨**: capture → OCR → Gemini 분석 파이프라인 end-to-end로 실제 채용공고(웹젠 예시)에 대해 검증됨.
+원티드 크롤러(`collect_wanted.py`)로 채용공고 12,061건을 실제 DB(`company`/`job`/`jobtech`/`techstack`)에
+수집 완료 (2026-09) — 더 이상 "URL 1개씩 수동 입력하는 PoC 수준"이 아님.
 
-**프론트엔드 진행 상황 (2026-09, Supabase Auth 실제 연동 완료 — 알려진 이슈)**:
-- 로그인/회원가입/비밀번호 찾기·변경은 Supabase Auth로 **실제 동작**함 (더 이상 TODO 아님):
+**프론트엔드 진행 상황 (2026-09 기준)**:
+- 로그인/회원가입/비밀번호 찾기·변경은 Supabase Auth로 **실제 동작**함:
   `Login.jsx`(이메일+비밀번호), `Signup.jsx`(OTP 인증 후 가입 + `user` 테이블에 이름/생년월일 저장),
   `FindPassword.jsx`(OTP 인증 후 비밀번호 재설정, 로그인 상태에서의 "비밀번호 변경"도 동일 화면 재사용).
-- MyPage: 프로필 사진(Supabase Storage 업로드)·이름·생년월일 변경 전부 실제 DB 연동됨(생년월일은
-  2026-09에 수정 — 기존엔 로컬 state만 바뀌고 저장 안 되는 버그가 있었음). **이메일은 표시만 하고
-  변경 불가**(로그인 식별자라 API도 아직 없음).
-- Dashboard: `user` 테이블에서 프로필을 불러와 사이드바에 이름/이메일/아바타 표시, 로그아웃 연동됨.
-  자기소개(bio)도 2026-09에 DB 연동 완료 — `user.bio` 컬럼을 추가하고(`docs/supabase_schema.sql` 7번
-  항목) 저장/불러오기를 실제 연동함.
-- 여전히 TODO인 것: 이력서 업로드(`Resume.jsx`/`MyPage.jsx`의 `handleUpload`는 `console.log`만 함),
-  AI 챗봇 응답(`Dashboard.jsx`의 `handleAsk`는 입력을 그대로 되돌려주는 임시 응답).
+- MyPage: 프로필 사진(Supabase Storage 업로드)·이름·생년월일·자기소개(bio) 변경 전부 실제 DB 연동됨.
+  **이메일은 표시만 하고 변경 불가**(로그인 식별자라 API도 아직 없음).
+- **경력 수정(`SpecPool.jsx`)**: 프로젝트/자격증/기술 마스터 풀을 추가·수정·삭제하는 화면. 목록은
+  제목만 보이고 클릭하면 상세(취득일/발급기관/등급, 시작일/종료일, 수준/설명 등) 입력폼이 펼쳐짐.
+  `techstack`/`certificate`는 공유 어휘 테이블이라 update 권한이 없어서 "있으면 재사용/없으면 생성"
+  패턴(`getOrCreateId`)만 쓰고 절대 직접 update 안 함.
+- **이력서 여러 개(`ResumeList.jsx` + `Resume.jsx`)**: 이력서를 여러 개 만들 수 있고, 각 이력서 편집
+  화면에서 프로젝트/자격증/기술 섹션마다 "가져오기" 드롭다운으로 마스터 풀 항목을 그대로 추가할 수
+  있음. 프로젝트/자격증/기술은 항상 마스터 풀+중간테이블에서 실시간으로 읽어오고, `personal`/
+  `education`/`career`만 `resume.parsed_data`에 저장.
+- **Dashboard 사이드바**: "목표 기업 / 내 커리어 / 내 스펙 / 내 자격증 / 내 프로젝트" 순으로 실제 DB
+  데이터를 보여줌 — 내 스펙(`usertech`)·내 자격증(`usercertificate`)·내 프로젝트(`project`)는 마스터
+  풀에서, 내 커리어는 기본 이력서(`resume.is_default`, 없으면 가장 먼저 만든 이력서)의
+  `parsed_data.career`에서 가져옴. 데이터가 없으면 "경력 수정/이력서 업로드에서 추가해보세요" 버튼이
+  뜨고 클릭하면 해당 화면으로 이동. **목표 기업은 아직 저장할 테이블/화면이 없어서 항상 안내 문구만
+  표시**(취업 로드맵 → 목표기업 설정 화면이 미구현이라).
+  예전에 있던 고정값(75%) "예상 달성률" 도넛차트와 더미 Contact(SNS) 목록은 실제 데이터가 없는
+  목업이라 제거함.
+- **채용공고 DB(`AdminJobs.jsx`)**: 크롤링된 12,000여 건의 채용공고를 검색/필터/페이지네이션으로
+  둘러보는 관리자용 탭.
+- 여전히 TODO인 것: 이력서 PDF 업로드 파싱(`Resume.jsx`/`MyPage.jsx`의 `handleUpload`는 `console.log`만
+  함), AI 챗봇 응답(`Dashboard.jsx`의 `handleAsk`는 입력을 그대로 되돌려주는 임시 응답), 목표기업 설정
+  화면.
 - 라우팅 라이브러리 없음 — `App.jsx`가 세션 유무로 Login/Signup/FindPassword/Dashboard를 state로 전환,
-  `Dashboard.jsx` 내부는 `view` state 하나로 mypage만 전환. 화면이 늘어나면(로드맵 등) react-router-dom
-  도입 권장.
+  `Dashboard.jsx` 내부는 `view` state로 mypage/career/admin-jobs/home을 전환. 그래서 **브라우저 뒤로가기가
+  앱 화면 사이를 이동시켜주지 않고 사이트 밖으로 나가버리는 문제가 있음**(알려진 이슈, 발표 후
+  `react-router-dom` 도입 검토 예정 — 10번 항목 참고). 화면이 늘어나면(로드맵 등) 더더욱 필요.
 - "취업 로드맵" 메뉴는 아직 화면이 없어 클릭해도 반응 없음 (의도된 placeholder).
 
-**미착수**: Spring Boot 백엔드(Supabase JWT 검증 포함), FastAPI AI 서버, 크롤링 자동화(현재는 URL 1개씩
-수동 입력하는 PoC 수준). DB(Supabase)는 Auth·프로필(user)·Storage(avatars) 연동까지는 완료.
+**미착수**: Spring Boot 백엔드(Supabase JWT 검증 포함), FastAPI AI 서버. DB(Supabase)는 Auth·프로필
+(user)·Storage(avatars)·마스터 풀/이력서 구조까지는 완료.
 
 ## 9. 알려진 문서 간 불일치 (정리 필요)
 
@@ -285,3 +330,91 @@ Capstone-Project/
   Supabase 기본 정책에 맡길지 팀 논의 필요 (미결정).
 - `docs/erd.png`, `docs/ui-mockups/01_login.png`·`02_find-id.png` 등 발표 당시 이미지 자료는
   구버전(아이디 방식 기준)이라 실제 구현과 다름 — 재작성 전까지는 참고용으로만 사용.
+
+## 10. 개발 중 겪은 오류·트러블슈팅 및 어려웠던 점 (보고서용 기록)
+
+> 나중에 보고서/발표자료 작성할 때 참고하려고 정리해둔 기록. "뭘 했다"가 아니라 "뭐가 문제였고
+> 왜 그렇게 해결했는지"를 중심으로 적어둠.
+
+### 실제 버그 (발견 → 원인 → 해결)
+
+- **생년월일/자기소개가 저장되는 것처럼 보였지만 실제로는 DB에 반영 안 되던 버그** — 화면상으로는
+  값이 바뀌어 보여서 처음엔 "이미 되는데?"라고 생각했지만, 코드를 다시 확인해보니 로컬 React
+  state만 바뀌고 Supabase `update` 호출 자체가 없었다. 실제 DB 저장 로직을 추가해서 해결.
+  → 화면에 값이 바뀌어 보인다고 실제로 저장된다는 보장은 없다는 걸 재확인한 사례.
+- **"경력 수정"에서 항목을 삭제해도 이력서 화면에는 계속 남아있던 버그** — 원인은 이력서 화면이
+  `resume.parsed_data`라는 스냅샷(JSON)에서 프로젝트/자격증/기술을 읽고 있었기 때문. 경력 수정은
+  마스터 풀 테이블을 직접 지우는데, 이력서 쪽은 예전에 저장해둔 스냅샷을 그대로 보여주고 있어서
+  최신 상태가 반영이 안 됐다. 땜질(삭제/수정할 때마다 스냅샷도 같이 고쳐주기)로 넘어갈 수도 있었지만,
+  근본적으로 "같은 데이터를 두 군데(스냅샷 + 마스터 풀)에 나눠 저장"하는 구조 자체가 문제였어서,
+  이력서 화면이 프로젝트/자격증/기술을 **항상 마스터 풀 + 중간테이블에서 실시간으로 읽어오도록**
+  구조를 바꿔서 이 버그 유형 자체를 없앴다 (3번 DB 스키마 항목 참고).
+- **"이력서 업로드" 메뉴를 한 번 누른 뒤엔 다른 화면(경력 수정 등)에 갔다가 "뒤로"를 눌러도 계속
+  이력서 목록으로 돌아가 버리던 버그** — 메뉴 클릭을 "요청 카운터"로 구현했는데, 한 번 처리된
+  카운터 값을 리셋 안 해서 화면이 나중에 다시 마운트될 때마다 예전 요청이 또 실행돼버렸다.
+  처리하자마자 부모 컴포넌트에게 콜백으로 알려서 카운터를 0으로 되돌리는 "소비(consume)" 패턴으로
+  해결.
+- **관리자 채용공고 탭에서 회사명으로 검색하면 "failed to parse logic tree" 에러** — Supabase가 쓰는
+  PostgREST는 `or()` 조건 안에 조인된 테이블의 컬럼(`company.name`)을 직접 못 넣는다. 회사 테이블에서
+  먼저 이름으로 매칭되는 id들을 조회한 다음, 그 id 목록으로 본 테이블을 필터링하는 2단계 쿼리로
+  우회.
+- **자동 증가(`GENERATED ALWAYS AS IDENTITY`) id 컬럼에 값을 직접 넣어서 upsert하려다 에러
+  ("cannot insert a non-DEFAULT value into column id")** — 이런 컬럼은 DB가 값을 자동으로 채워주기
+  때문에 upsert payload에 id를 같이 넣으면 안 된다는 걸 알게 됨. `id`로 특정 행을 지정해서 고치는
+  경우는 upsert 대신 `update().eq('id', ...)`를 쓰도록 수정.
+- **공유 어휘 테이블(`techstack`/`certificate`)에 upsert 하려다 "new row violates row-level security
+  policy" 에러** — 이 두 테이블은 모두가 같이 쓰는 사전이라 authenticated 유저에게 select/insert
+  권한만 주고 update 권한은 일부러 안 줬는데, upsert는 충돌 시 내부적으로 update를 시도해서 막힘.
+  "이미 있으면 그 id 재사용, 없으면 새로 insert"만 하는 방식(update는 절대 안 함)으로 바꿔서 해결.
+  → 이후로 이런 공유 사전형 테이블은 이름 바꾸기 같은 작업도 "새/기존 항목으로 갈아타기 + 링크만
+  옮기기" 식으로 구현.
+- **크롤링 중간에 `httpx.RemoteProtocolError`로 스크립트가 죽는 문제** — 수천 건씩 요청을 보내다 보니
+  중간에 연결이 끊기는 경우가 있었다. 재시도(retry + 지수 백오프) 로직을 추가하고, 스크립트 자체를
+  "이미 처리된 건 건너뛰기"(idempotent) 구조로 짜서 중간에 죽어도 이어서 돌릴 수 있게 함.
+- **Windows 콘솔에서 크롤러 실행 시 한글/특수문자(`—` 등) 때문에 `UnicodeEncodeError`로 죽는 문제** —
+  Windows 기본 콘솔 인코딩이 UTF-8이 아니어서 발생. 스크립트 맨 위에서
+  `sys.stdout.reconfigure(encoding="utf-8")`로 고정해서 해결.
+- **CSS: 의도보다 넓은 선택자가 관련 없는 버튼까지 건드린 문제** — `.spec-pool-list button`처럼
+  "이 영역 안의 모든 button" 식 선택자를 썼다가, 삭제 버튼만 작게 만들려던 게 제목 버튼까지 같이
+  눌려버리는 등 반복적으로 문제가 됐다. 각 버튼에 전용 클래스를 따로 줘서 선택자를 좁히는 식으로
+  전부 고침 (`.spec-pool-delete-button` 등). 같은 우선순위(specificity)를 가진 CSS 규칙 2개가 소스
+  순서에 따라 승패가 갈려서 원하는 스타일이 안 먹힌 적도 있었는데, 부모 클래스를 하나 더 붙여
+  우선순위를 확실히 높여서 해결.
+
+### 설계/방향 결정에서 어려웠던 점 (여러 번 뒤집힌 것들)
+
+- **"합격률 예측"을 실제로 할 수 있는가** — 처음엔 코사인 유사도 기반 가중합으로 "적합도 점수"를
+  계산해서 보여주려 했지만, 애초에 "합격/불합격" 라벨 데이터 자체가 없어서 이걸로 실제 합격 확률을
+  예측한다고 말하기 어렵다는 결론에 도달. 여러 차례 논의 끝에 **점수 자체를 화면에 아예 안 보여주고**,
+  대신 "부족한 역량을 짚어주는 AI 정성 진단 + 로드맵/To-Do" 쪽으로 핵심 가치를 다시 잡음(6번 항목).
+  기술적 난이도보다 "이 지표가 실제로 뭘 의미할 수 있는가"를 계속 다시 따져봐야 해서 가장 오래
+  고민한 부분.
+- **인증 방식 — 직접 구현 vs Supabase Auth** — 처음엔 아이디/비밀번호 자체 인증(자체 인증번호 발송
+  포함)으로 설계했다가, 조원과 재상의해서 "인증 로직 직접 구현"보다 "핵심 기능(매칭 시스템)에
+  시간 쓰기"가 우선이라는 판단으로 Supabase Auth로 최종 변경(5번 항목). 포트폴리오 관점에서
+  "직접 구현했다"는 이야기는 약해지지만, 일정상 트레이드오프를 감수하기로 함.
+  - Instagram/KakaoTalk 같은 SNS 계정으로 로그인 연동을 붙여보려는 아이디어도 있었지만, 카카오는
+    Supabase가 공식 지원해도 개발자 콘솔에 직접 앱을 등록해야 하고, 인스타그램은 애초에 Meta가
+    일반 로그인용 API를 없애서 사실상 불가능하다는 걸 확인 — 사이드바의 더미 SNS Contact 목록은
+    이 사실을 확인한 뒤 그냥 제거함.
+- **이력서를 몇 개까지 어떻게 관리할 것인가** — ① 유저당 이력서 1개 + "최댓값 매칭"(프로젝트 여러 개
+  중 공고와 가장 비슷한 것만 골라 점수화)으로 정했다가, ② "실제로 제출하는 이력서 단위로 결과가
+  달라야 한다"는 이유로 다중 이력서로 재변경. 근데 다중 이력서를 그냥 "완전히 별개의 데이터 묶음"으로
+  만들면 같은 프로젝트/기술을 이력서마다 중복 입력해야 해서, 결국 "마스터 풀 하나 + 이력서마다
+  부분집합만 선택"하는 절충안으로 정착(6번 항목). 정확도와 입력 편의성 사이에서 여러 번 왔다갔다한
+  부분.
+- **채용공고 데이터 소스** — 사람인/워크넷 같은 공식 API를 먼저 알아봤지만 신청/승인 절차가 막히거나
+  현실적으로 시간 안에 못 받을 것 같아서, 원티드를 직접 크롤링하는 쪽으로 전환. 그런데 대부분의
+  채용공고가 텍스트가 아니라 이미지로만 돼 있어서 일반적인 HTML 파싱이 불가능했고, 그래서 크롤링
+  방식 자체를 "스크린샷 찍고(Playwright) OCR로 읽기(PaddleOCR)"로 바꿈 — 처음 계획(Selenium +
+  BeautifulSoup)과 완전히 다른 접근이 필요했던 부분.
+- **연봉 정보 필터링** — 채용공고 대부분이 연봉을 비공개로 둬서(`salary` NULL), "연봉 N 이상" 조건을
+  그대로 걸면 비공개 공고가 전부 사라져버리는 문제를 뒤늦게 인지. `WHERE salary IS NULL OR salary >=
+  N`처럼 비공개 공고는 제외하지 않는 방식으로 필터링해야 한다는 걸 설계 단계에서 미리 문서화해둠
+  (아직 구현 전이지만, 구현할 때 놓치기 쉬운 함정이라 기록).
+- **브라우저 뒤로가기 문제** — 화면 전환을 전부 React state로만 처리하고 URL 라우팅 라이브러리를
+  안 써서, 뒤로가기를 누르면 앱 안의 이전 화면이 아니라 사이트 진입 전 페이지(구글 등)로 바로
+  튕겨나가는 문제를 뒤늦게 발견. 원인 파악은 됐지만(라우팅 라이브러리 부재), 발표 일정상 지금은
+  `react-router-dom` 도입을 미루고 알려진 이슈로만 남겨둠 — "왜 고치기 쉬운데 안 고쳤는가"에 대한
+  답은 "발표 임박 시점에 화면 전환 로직 전체를 건드리는 건 리스크 대비 이득이 적다고 판단"했기
+  때문.
