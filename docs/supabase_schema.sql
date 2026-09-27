@@ -310,3 +310,93 @@ create unique index if not exists job_source_external_id_key on job (source, ext
 --    실제 매칭 파이프라인 만들 때 같이 채우는 게 맞음).
 
 alter table job add column if not exists company_tags text[];
+
+-- 10. 이력서 화면(Resume.jsx) 실저장 연동 — 2026-09 추가
+--    연락처는 user 테이블에 컬럼이 없었어서 추가. resume/certificate는 upsert(이름/본인
+--    기준)를 쓰려면 unique 제약이 필요하다 (company/techstack 때와 같은 이유).
+--    이력서 폼의 "학력사항"/"경력사항"은 자유 입력 목록인데 이걸 받을 정규화된 테이블이
+--    아직 없어서, 우선 resume.parsed_data(JSONB)에 폼 전체를 통째로 저장해 화면 복원용으로
+--    쓴다. project/자격증/기술스택은 매칭 알고리즘이 바로 쓰는 테이블이라 정규화 테이블
+--    (project/usercertificate/usertech)에도 동시에 반영한다.
+
+alter table "user" add column if not exists phone text;
+
+alter table resume add constraint resume_user_id_unique unique (user_id);
+alter table certificate add constraint certificate_name_unique unique (name);
+
+-- techstack/certificate는 지금까지 select 정책만 있어서(크롤러는 service_role이라
+-- RLS 자체를 우회해 문제없었음), 로그인한 일반 유저가 이력서에 새 기술/자격증 이름을
+-- 입력하면 insert가 막힌다. 공유 어휘 테이블이라 authenticated면 추가는 허용한다
+-- (수정/삭제는 계속 막아둠 — 남이 만든 이름을 함부로 못 바꾸게).
+create policy "techstack_insert_authenticated" on techstack
+  for insert to authenticated
+  with check (true);
+
+create policy "certificate_insert_authenticated" on certificate
+  for insert to authenticated
+  with check (true);
+
+-- 11. 이력서 여러 개 지원 (부분집합 선택 구조) — 2026-09 추가
+--    resume을 유저당 1개로 묶었던 제약을 풀고, 여러 개(이름 붙여서) 가질 수 있게 한다.
+--    project/usertech(기술)/usercertificate(자격증)는 계속 유저당 "마스터 풀" 하나로
+--    관리하고(매칭 알고리즘이 이 풀 전체를 대상으로 최적 매칭을 계산 — 6번 항목 참고),
+--    각 이력서는 그 풀에서 어떤 항목을 포함할지 "부분집합"만 선택한다 — 실제 데이터를
+--    이력서마다 복제하지 않는다. project도 techstack/certificate처럼 (user_id, title)
+--    기준으로 upsert할 수 있게 unique 제약을 추가한다.
+
+alter table resume drop constraint if exists resume_user_id_unique;
+alter table resume add column if not exists title text not null default '기본 이력서';
+alter table resume add column if not exists is_default boolean not null default false;
+
+alter table project add constraint project_user_id_title_unique unique (user_id, title);
+
+create table if not exists resume_project (
+  resume_id  bigint not null references resume(id) on delete cascade,
+  project_id bigint not null references project(id) on delete cascade,
+  user_id    uuid not null references "user"(id) on delete cascade,
+  primary key (resume_id, project_id)
+);
+
+create table if not exists resume_usertech (
+  resume_id    bigint not null references resume(id) on delete cascade,
+  techstack_id bigint not null references techstack(id) on delete cascade,
+  user_id      uuid not null references "user"(id) on delete cascade,
+  primary key (resume_id, techstack_id)
+);
+
+create table if not exists resume_usercertificate (
+  resume_id      bigint not null references resume(id) on delete cascade,
+  certificate_id bigint not null references certificate(id) on delete cascade,
+  user_id        uuid not null references "user"(id) on delete cascade,
+  primary key (resume_id, certificate_id)
+);
+
+alter table resume_project enable row level security;
+alter table resume_usertech enable row level security;
+alter table resume_usercertificate enable row level security;
+
+create policy "resume_project_all_own" on resume_project
+  for all using (auth.uid() = user_id) with check (auth.uid() = user_id);
+
+create policy "resume_usertech_all_own" on resume_usertech
+  for all using (auth.uid() = user_id) with check (auth.uid() = user_id);
+
+create policy "resume_usercertificate_all_own" on resume_usercertificate
+  for all using (auth.uid() = user_id) with check (auth.uid() = user_id);
+
+-- 12. 자격증/기술/프로젝트 상세 필드 — 이력서 화면과 경력수정 화면의 필드를 통일 (2026-09 추가)
+--    이력서(Resume.jsx)의 취득일/발급기관/등급, 시작일/종료일 같은 필드가 지금까지
+--    resume.parsed_data(스냅샷)에만 저장되고 마스터 풀(usercertificate/usertech/project)엔
+--    이름만 있었다 — 그래서 경력수정 화면엔 이 상세 필드가 아예 안 보였다. 마스터 풀 테이블에
+--    직접 컬럼을 추가해서, 이제 이력서 화면과 경력수정 화면이 같은 데이터를 본다(스냅샷 의존 제거).
+
+-- acquired_date가 date 타입인데 Resume.jsx의 "취득일" 입력칸은 자유 텍스트라("2023" 처럼
+-- 날짜로 안 읽히는 값도 입력 가능) date로 두면 저장 시 에러가 날 수 있어서 text로 바꾼다.
+alter table usercertificate alter column acquired_date type text using acquired_date::text;
+alter table usercertificate add column if not exists issuer text;   -- 발급기관
+alter table usercertificate add column if not exists grade text;    -- 등급/점수
+
+alter table usertech add column if not exists level text;           -- 수준/설명
+
+alter table project add column if not exists start_date text;       -- 시작일
+alter table project add column if not exists end_date text;         -- 종료일

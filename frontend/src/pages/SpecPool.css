@@ -1,0 +1,220 @@
+.spec-pool {
+  padding: 26px 30px 40px;
+  border-radius: 18px;
+  background: var(--surface-muted);
+}
+
+.spec-pool-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 20px;
+}
+
+.spec-pool-title {
+  margin: 0 0 6px;
+  font-size: 22px;
+  font-weight: 400;
+}
+
+.spec-pool-back-button {
+  flex: none;
+  padding: 8px 16px;
+  border: none;
+  border-radius: 14px;
+  background: var(--surface-raised);
+  font-size: 12px;
+  color: var(--text-soft);
+  cursor: pointer;
+}
+
+.spec-pool-back-button:hover {
+  background: var(--accent-soft-hover);
+}
+
+.spec-pool-loading,
+.spec-pool-empty {
+  color: var(--text-faint);
+  font-size: 13px;
+}
+
+.spec-pool-error {
+  margin: 0 0 16px;
+  font-size: 13px;
+  color: #d3455b;
+}
+
+.spec-pool-section {
+  margin-bottom: 28px;
+}
+
+.spec-pool-section h3 {
+  margin: 0 0 10px;
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--text-soft);
+}
+
+.spec-pool-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.spec-pool-list li {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 8px 10px 16px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--surface-raised);
+}
+
+.spec-pool-item-body {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.spec-pool-item-title {
+  display: block;
+  font-size: 14px;
+  color: var(--text-strong);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.spec-pool-field-row {
+  display: flex;
+  gap: 8px;
+}
+
+.spec-pool-field-row .resume-input {
+  flex: 1;
+}
+
+.spec-pool-item-button {
+  min-width: 0;
+  border: none;
+  background: none;
+  padding: 0;
+  text-align: left;
+  cursor: pointer;
+  border-radius: 6px;
+}
+
+.spec-pool-item-button:hover .spec-pool-item-title {
+  text-decoration: underline;
+}
+
+.spec-pool-item-editing {
+  display: flex; /* "+추가" 칸은 <li>가 아니라 <div>라서 .spec-pool-list li의 flex가 안 먹는다 —
+                    여기서 직접 지정해야 gap이 실제로 적용된다 */
+  flex-direction: column;
+  align-items: stretch;
+  gap: 10px;
+}
+
+/* 이력서 화면(.resume-input)이랑 테두리/둥근모서리/여백/글꼴을 맞춰서 입력창 느낌을 통일 */
+.spec-pool-textarea {
+  box-sizing: border-box;
+  width: 100%;
+  padding: 5px 8px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface-raised);
+  font: inherit;
+  color: var(--text-strong);
+  resize: vertical;
+}
+
+.spec-pool-textarea:focus {
+  outline: none;
+  border-color: var(--text-strong);
+}
+
+.spec-pool-edit-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+/* .spec-pool-list button의 동그란 28px/16px 버튼 스타일을 여기서 확실히 덮어써야 해서
+   (같은 특정도의 클래스 셀렉터라 소스 순서에만 의존하면 깨지기 쉬움) 부모 클래스를 하나 더
+   붙여 특정도를 높였다 — 안 그러면 "취소"/"저장" 글자가 동그란 버튼 밖으로 튀어나온다. */
+.spec-pool-section .spec-pool-edit-actions button {
+  width: auto;
+  height: auto;
+  border-radius: 12px;
+  padding: 6px 14px;
+  font-size: 13px;
+  background: var(--surface-muted);
+  color: var(--text-strong);
+}
+
+.spec-pool-section .spec-pool-edit-actions button:hover {
+  background: var(--accent-soft-hover);
+  color: var(--text-strong);
+}
+
+.spec-pool-section .spec-pool-edit-actions button.primary {
+  background: var(--text-strong);
+  color: var(--text-inverse);
+}
+
+.spec-pool-section .spec-pool-edit-actions button:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+/* .spec-pool-list button 처럼 태그 전체를 잡는 셀렉터는 쓰지 않는다 — 제목 버튼도
+   <button>이라 같이 걸려서 28px로 눌리는 버그가 났었다. 삭제 버튼 전용 클래스로 한정. */
+.spec-pool-delete-button {
+  flex: none;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: none;
+  border-radius: 50%;
+  background: var(--surface-muted);
+  font-size: 16px;
+  color: var(--text-muted);
+  cursor: pointer;
+}
+
+.spec-pool-delete-button:hover {
+  background: #d92b2b;
+  color: #fff;
+}
+
+.spec-pool-new-item {
+  margin-top: 10px;
+  padding: 10px 16px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--surface-raised);
+}
+
+.spec-pool-add-button {
+  margin-top: 10px;
+  padding: 8px 16px;
+  border: 1px dashed var(--border-dashed);
+  border-radius: 10px;
+  background: var(--surface-raised);
+  font-size: 13px;
+  color: var(--text-soft);
+  cursor: pointer;
+}
+
+.spec-pool-add-button:hover {
+  border-color: var(--text-strong);
+  background: var(--accent-soft-hover);
+}

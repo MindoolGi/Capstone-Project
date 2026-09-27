@@ -1,0 +1,142 @@
+.resume-list {
+  padding: 26px 30px 40px;
+  border-radius: 18px;
+  background: var(--surface-muted);
+}
+
+.resume-list-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 6px;
+}
+
+.resume-list-title {
+  margin: 0;
+  font-size: 22px;
+  font-weight: 400;
+}
+
+.resume-list-subtitle {
+  margin: 0 0 22px;
+  font-size: 13px;
+  color: var(--text-muted);
+}
+
+.resume-list-loading,
+.resume-list-empty {
+  padding: 24px 0;
+  text-align: center;
+  color: var(--text-faint);
+}
+
+.resume-list-error {
+  margin: 0 0 14px;
+  font-size: 13px;
+  color: #d3455b;
+}
+
+.resume-list-items {
+  list-style: none;
+  margin: 0 0 18px;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.resume-list-row {
+  display: flex;
+  align-items: center;
+  gap: 26px;
+  min-height: 88px;
+  padding: 14px 26px;
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  background: var(--surface-raised);
+  color: var(--text-strong);
+}
+
+.resume-list-row .mypage-icon {
+  flex: none;
+}
+
+.resume-list-body {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 6px;
+  padding: 0;
+  border: none;
+  background: none;
+  font: inherit;
+  text-align: left;
+  color: inherit;
+  cursor: pointer;
+}
+
+.resume-list-label {
+  font-size: 17px;
+  color: var(--text-strong);
+}
+
+.resume-list-value {
+  font-size: 14px;
+  color: var(--text-soft);
+}
+
+.resume-list-edit {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.resume-list-edit .resume-input {
+  flex: 1;
+}
+
+.resume-list-rename {
+  flex: none;
+  padding: 6px 14px;
+  border: none;
+  border-radius: 12px;
+  background: var(--surface-muted);
+  font-size: 12px;
+  color: var(--text-soft);
+  cursor: pointer;
+}
+
+.resume-list-rename:hover {
+  background: var(--accent-soft-hover);
+}
+
+.resume-list-delete {
+  flex: none;
+  width: 30px;
+  height: 30px;
+  padding: 0;
+  border: none;
+  border-radius: 50%;
+  background: var(--surface-muted);
+  font-size: 16px;
+  color: var(--text-muted);
+  cursor: pointer;
+}
+
+.resume-list-delete:hover {
+  background: #d92b2b;
+  color: #fff;
+}
+
+.resume-list-new {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+}
+
+.resume-list-new .resume-input {
+  flex: 1;
+}

@@ -1,13 +1,32 @@
 import { useEffect, useRef, useState } from 'react'
 import { supabase } from '../supabaseClient'
-import { CalendarIcon } from '../components/icons.jsx'
+import { CalendarIcon, ResumeIcon } from '../components/icons.jsx'
 import Resume from './Resume.jsx'
+import ResumeList from './ResumeList.jsx'
 import './MyPage.css'
 
 const NAME_RE = /^[A-Za-z가-힣]{2,10}$/
 
-export default function MyPage({ profile, onChangePassword, onAvatarChange }) {
-  const [resumeOpen, setResumeOpen] = useState(false)
+export default function MyPage({
+  profile,
+  onChangePassword,
+  onAvatarChange,
+  onOpenCareer,
+  resumeListRequest,
+  onResumeListOpened,
+}) {
+  // null = 마이페이지 기본 화면, 'list' = 이력서 목록, 숫자 = 그 id의 이력서 편집 중
+  const [resumeView, setResumeView] = useState(null)
+
+  useEffect(() => {
+    // resumeListRequest는 "요청 1건"을 나타내는 카운터라, 처리하자마자 부모(Dashboard)에게
+    // 알려서 0으로 리셋해야 한다 — 안 그러면 MyPage가 나중에 아무 이유로 다시 마운트될 때마다
+    // (예: 경력 수정에서 뒤로가기) 예전 요청이 남아있어서 또 이력서 목록으로 튕겨버린다.
+    if (resumeListRequest) {
+      setResumeView('list')
+      onResumeListOpened?.()
+    }
+  }, [resumeListRequest])
   const [avatar, setAvatar] = useState(null) // user.avatar_url
   const [modalOpen, setModalOpen] = useState(false)
   const [preview, setPreview] = useState(null)
@@ -211,8 +230,15 @@ export default function MyPage({ profile, onChangePassword, onAvatarChange }) {
     <section className="panel cream mypage">
       <h2 className="mypage-title">MYPAGE</h2>
 
-      {resumeOpen ? (
-        <Resume onUpload={handleUpload} onBack={() => setResumeOpen(false)} />
+      {resumeView === 'list' ? (
+        <ResumeList profile={profile} onOpen={(id) => setResumeView(id)} onBack={() => setResumeView(null)} />
+      ) : typeof resumeView === 'number' ? (
+        <Resume
+          profile={profile}
+          resumeId={resumeView}
+          onUpload={handleUpload}
+          onBack={() => setResumeView('list')}
+        />
       ) : (
         <>
           <button
@@ -265,12 +291,20 @@ export default function MyPage({ profile, onChangePassword, onAvatarChange }) {
             </div>
           </button>
 
+          <button type="button" className="mypage-row mypage-row-button" onClick={onOpenCareer}>
+            <CareerIcon />
+            <div className="mypage-body">
+              <span className="mypage-label">경력 수정</span>
+              <span className="mypage-value">프로젝트/자격증/기술 전체 관리 →</span>
+            </div>
+          </button>
+
           <div className="mypage-row">
             <ResumeIcon />
             <button
               type="button"
               className="mypage-body mypage-body-button"
-              onClick={() => setResumeOpen(true)}
+              onClick={() => setResumeView('list')}
             >
               <span className="mypage-label">이력서 수정 및 제출</span>
             </button>
@@ -447,6 +481,17 @@ const iconProps = {
   'aria-hidden': true,
 }
 
+function CareerIcon() {
+  return (
+    <svg {...iconProps}>
+      <rect x="6" y="16" width="36" height="24" rx="4" />
+      <path d="M17 16v-4a3 3 0 0 1 3-3h8a3 3 0 0 1 3 3v4" />
+      <path d="M6 25h36" />
+      <path d="M20 25v4h8v-4" />
+    </svg>
+  )
+}
+
 function CameraIcon() {
   return (
     <svg {...iconProps}>
@@ -493,19 +538,6 @@ function LockIcon() {
       <rect x="7" y="20" width="34" height="21" rx="4" />
       <path d="M15 20v-5a9 9 0 0 1 18 0v5" />
       <path d="m17 30.5.001.001M24 30.5l.001.001M31 30.5l.001.001" strokeWidth="4" />
-    </svg>
-  )
-}
-
-function ResumeIcon() {
-  return (
-    <svg {...iconProps}>
-      <path d="M9 6h20l10 10v18" />
-      <path d="M39 40v2H9V6" />
-      <path d="M28 6v11h11" />
-      <circle cx="19" cy="21" r="4" />
-      <path d="M13 31c1.4-2.8 3.5-4.2 6-4.2s4.6 1.4 6 4.2" />
-      <path d="m32 28 8 8-2.5 6-6-2.5-8-8" />
     </svg>
   )
 }

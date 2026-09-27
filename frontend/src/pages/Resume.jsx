@@ -1,4 +1,5 @@
-import { Fragment, useState } from 'react'
+import { Fragment, useEffect, useState } from 'react'
+import { supabase } from '../supabaseClient'
 import './Resume.css'
 
 const PERSONAL_FIELDS = [
@@ -9,40 +10,388 @@ const PERSONAL_FIELDS = [
 ]
 
 const SECTIONS = [
-  { key: 'personal', ko: '기본정보', en: 'Personal Information', simple: true, fixed: true, ph: ['', '내용'] },
-  { key: 'education', ko: '학력사항', en: 'Education', ph: ['기간', '학교 / 전공'] },
-  { key: 'license', ko: '자격증', en: 'License', ph: ['취득일', '자격증명'] },
-  { key: 'career', ko: '경력사항', en: 'Career', ph: ['기간', '회사 / 직무'] },
-  { key: 'project', ko: '프로젝트', en: 'Project', ph: ['기간', '프로젝트명'] },
-  { key: 'skills', ko: '보유 기술', en: 'Skills Possessed', simple: true, ph: ['기술', '수준 / 설명'] },
+  { key: 'personal', ko: '기본정보', en: 'Personal Information', simple: true, fixed: true, placeholders: { title: '내용' } },
+  {
+    key: 'education',
+    ko: '학력사항',
+    en: 'Education',
+    placeholders: { period: '입학년도', periodSub: '졸업년도', title: '학교 / 전공', note: '평균 학점' },
+    rangeDisplay: true, // period~periodSub를 "입학~졸업" 한 줄로
+    noteSuffix: '학점',
+  },
+  {
+    key: 'license',
+    ko: '자격증',
+    en: 'License',
+    placeholders: { period: '취득일', periodSub: '발급기관', title: '자격증명', note: '등급 / 점수' },
+    // periodSub가 기간 짝이 아니라 발급기관(별개 정보)이라 range 표기 안 함
+  },
+  {
+    key: 'career',
+    ko: '경력사항',
+    en: 'Career',
+    placeholders: { period: '입사년월', periodSub: '퇴사년월', title: '회사 / 직무', note: '담당 업무' },
+    rangeDisplay: true,
+  },
+  {
+    key: 'project',
+    ko: '프로젝트',
+    en: 'Project',
+    placeholders: { period: '시작일', periodSub: '종료일', title: '프로젝트명', note: '주요 역할 / 사용 기술' },
+    rangeDisplay: true,
+  },
+  {
+    key: 'skills',
+    ko: '보유 기술',
+    en: 'Skills Possessed',
+    simple: true,
+    // simple 섹션은 periodSub/note 입력칸이 안 뜨고 period+title만 쓴다 — 그래서
+    // "기술명"이 period 자리, "수준/설명"이 title 자리에 들어간다 (fixed 안 걸린 simple
+    // 섹션은 이 두 칸만 쓰는 구조).
+    placeholders: { period: '기술', title: '수준 / 설명' },
+  },
 ]
+
+const DEFAULT_PLACEHOLDERS = { period: '기간', periodSub: '기간 상세', title: '내용', note: '상세 설명' }
+const ph = (section, field) => section.placeholders?.[field] ?? DEFAULT_PLACEHOLDERS[field]
 
 const EMPTY_ENTRY = { period: '', periodSub: '', title: '', note: '' }
 
-const INITIAL_RESUME = {
-  ...Object.fromEntries(SECTIONS.map((section) => [section.key, []])),
-  personal: PERSONAL_FIELDS.map((field) => ({
+function emptyPersonal(profile) {
+  return PERSONAL_FIELDS.map((field, i) => ({
     ...EMPTY_ENTRY,
     period: field.label,
     type: field.type ?? 'text',
-  })),
+    title:
+      i === 0 ? profile?.name ?? '' : i === 1 ? profile?.birth ?? '' : i === 2 ? profile?.phone ?? '' : profile?.address ?? '',
+  }))
 }
 
-export default function Resume({ onUpload, onBack }) {
-  const [resume, setResume] = useState(INITIAL_RESUME)
+function emptyResume(profile) {
+  return {
+    ...Object.fromEntries(SECTIONS.map((section) => [section.key, []])),
+    personal: emptyPersonal(profile),
+  }
+}
+
+// techstack/certificate는 이름 기준으로 없으면 만들고 있으면 그 id를 그대로 쓴다.
+// upsert(ON CONFLICT DO UPDATE)로 하면 이미 있는 이름일 때 update 권한까지 필요해져서
+// (RLS: "new row violates row-level security policy... for table certificate") 대신
+// 조회 후 없는 것만 insert하는 방식으로 처리 — select/insert 권한만 있으면 된다.
+async function getOrCreateIds(table, names) {
+  const uniqueNames = [...new Set(names.map((n) => n.trim()).filter(Boolean))]
+  if (uniqueNames.length === 0) return new Map()
+
+  const { data: existing, error: selectError } = await supabase
+    .from(table)
+    .select('id, name')
+    .in('name', uniqueNames)
+  if (selectError) throw selectError
+
+  const idByName = new Map(existing.map((row) => [row.name, row.id]))
+  const missing = uniqueNames.filter((name) => !idByName.has(name))
+
+  if (missing.length > 0) {
+    const { data: inserted, error: insertError } = await supabase
+      .from(table)
+      .insert(missing.map((name) => ({ name })))
+      .select('id, name')
+    if (insertError) throw insertError
+    inserted.forEach((row) => idByName.set(row.name, row.id))
+  }
+
+  return idByName
+}
+
+// 이력서마다 있는 project/license/skills 항목을 이 공통 shape(period/periodSub/title/note)로
+// 맞춰서, 이력서 폼과 "경력 수정"(마스터 풀)을 같은 형태로 다룰 수 있게 한다.
+function toProjectEntry(row) {
+  return { period: row.start_date ?? '', periodSub: row.end_date ?? '', title: row.title ?? '', note: row.description ?? '' }
+}
+function toLicenseEntry(row) {
+  return { period: row.acquired_date ?? '', periodSub: row.issuer ?? '', title: row.certificate?.name ?? '', note: row.grade ?? '' }
+}
+function toSkillEntry(row) {
+  // skills는 simple 섹션이라 기술명이 period 자리, "수준/설명"이 title 자리에 들어간다.
+  return { period: row.techstack?.name ?? '', periodSub: '', title: row.level ?? '', note: '' }
+}
+
+export default function Resume({ profile, resumeId, onUpload, onBack }) {
+  const [resumeTitle, setResumeTitle] = useState('')
+  const [resume, setResume] = useState(() => emptyResume(profile))
   const [draft, setDraft] = useState(null)
+  const [loading, setLoading] = useState(true)
+  const [saving, setSaving] = useState(false)
+  const [saveError, setSaveError] = useState('')
+
+  // "경력 수정"에 저장된 마스터 풀 전체 — 이력서 편집 중에 "기존 항목에서 가져오기"용.
+  const [pool, setPool] = useState({ project: [], license: [], skills: [] })
 
   const editing = draft !== null
   const data = draft ?? resume
 
-  const handleSave = () => {
-    // TODO: 이력서 저장 API 연동
-    setResume(draft)
-    setDraft(null)
+  useEffect(() => {
+    if (!profile?.id) return
+    let cancelled = false
+
+    async function loadPool() {
+      const uid = profile.id
+      const [projectRes, certRes, techRes] = await Promise.all([
+        supabase.from('project').select('title, description, start_date, end_date').eq('user_id', uid).order('id'),
+        supabase.from('usercertificate').select('acquired_date, issuer, grade, certificate(name)').eq('user_id', uid),
+        supabase.from('usertech').select('level, techstack(name)').eq('user_id', uid),
+      ])
+      if (cancelled) return
+      if (projectRes.error || certRes.error || techRes.error) {
+        console.error('스펙 풀 조회 실패:', projectRes.error || certRes.error || techRes.error)
+        return
+      }
+      setPool({
+        project: (projectRes.data ?? []).map(toProjectEntry),
+        license: (certRes.data ?? []).map(toLicenseEntry),
+        skills: (techRes.data ?? []).map(toSkillEntry),
+      })
+    }
+
+    loadPool()
+    return () => {
+      cancelled = true
+    }
+  }, [profile?.id])
+
+  useEffect(() => {
+    if (!profile?.id || !resumeId) return
+    let cancelled = false
+
+    async function load() {
+      setLoading(true)
+      const uid = profile.id
+
+      // 학력/경력/기본정보는 여전히 parsed_data(이력서별 자유 입력) 스냅샷에서 온다.
+      // 프로젝트/자격증/기술은 마스터 풀 + 이 이력서의 연결(resume_project 등)에서 실시간으로
+      // 읽는다 — parsed_data에 저장해두고 마스터 풀에서 지워도 안 사라지는 문제를 원천적으로
+      // 없애기 위해서(2026-09).
+      const [
+        { data: row, error: resumeError },
+        { data: projectLinks, error: projectError },
+        { data: certLinks, error: certError },
+        { data: techLinks, error: techError },
+      ] = await Promise.all([
+        supabase.from('resume').select('title, parsed_data').eq('id', resumeId).maybeSingle(),
+        supabase.from('resume_project').select('project(title, description, start_date, end_date)').eq('resume_id', resumeId),
+        supabase.from('resume_usercertificate').select('certificate_id, certificate(name)').eq('resume_id', resumeId),
+        supabase.from('resume_usertech').select('techstack_id, techstack(name)').eq('resume_id', resumeId),
+      ])
+
+      if (cancelled) return
+      const loadError = resumeError || projectError || certError || techError
+      if (loadError) {
+        console.error('이력서 조회 실패:', loadError)
+        setLoading(false)
+        return
+      }
+
+      setResumeTitle(row?.title ?? '')
+
+      const certIds = (certLinks ?? []).map((c) => c.certificate_id)
+      const techIds = (techLinks ?? []).map((t) => t.techstack_id)
+
+      const [certDetailsRes, techDetailsRes] = await Promise.all([
+        certIds.length > 0
+          ? supabase.from('usercertificate').select('certificate_id, acquired_date, issuer, grade').eq('user_id', uid).in('certificate_id', certIds)
+          : Promise.resolve({ data: [] }),
+        techIds.length > 0
+          ? supabase.from('usertech').select('techstack_id, level').eq('user_id', uid).in('techstack_id', techIds)
+          : Promise.resolve({ data: [] }),
+      ])
+      if (cancelled) return
+
+      const certDetailById = new Map((certDetailsRes.data ?? []).map((d) => [d.certificate_id, d]))
+      const techDetailById = new Map((techDetailsRes.data ?? []).map((d) => [d.techstack_id, d]))
+
+      const projectEntries = (projectLinks ?? []).map((r) => toProjectEntry(r.project ?? {}))
+
+      const licenseEntries = (certLinks ?? []).map((r) =>
+        toLicenseEntry({ ...(certDetailById.get(r.certificate_id) ?? {}), certificate: r.certificate })
+      )
+
+      const skillEntries = (techLinks ?? []).map((r) =>
+        toSkillEntry({ ...(techDetailById.get(r.techstack_id) ?? {}), techstack: r.techstack })
+      )
+
+      setResume({
+        personal: row?.parsed_data?.personal ?? emptyPersonal(profile),
+        education: row?.parsed_data?.education ?? [],
+        career: row?.parsed_data?.career ?? [],
+        license: licenseEntries,
+        project: projectEntries,
+        skills: skillEntries,
+      })
+      setLoading(false)
+    }
+
+    load()
+    return () => {
+      cancelled = true
+    }
+  }, [profile?.id, resumeId])
+
+  const handleSave = async () => {
+    if (!profile?.id || !resumeId) return
+    setSaving(true)
+    setSaveError('')
+
+    try {
+      const uid = profile.id
+      const [nameEntry, birthEntry, phoneEntry, addressEntry] = draft.personal
+
+      // 1) 기본정보는 user 테이블에도 반영 (이름/생년월일은 마이페이지에서도 쓰는 값이라 동기화 필요)
+      const { error: userError } = await supabase
+        .from('user')
+        .update({
+          name: nameEntry.title.trim() || null,
+          birth: birthEntry.title || null,
+          phone: phoneEntry.title.trim() || null,
+          address: addressEntry.title.trim() || null,
+        })
+        .eq('id', uid)
+      if (userError) throw userError
+
+      // 2) 이 이력서(resumeId) 행의 parsed_data 갱신 — 기본정보/학력/경력만 스냅샷으로 저장.
+      //    프로젝트/자격증/기술은 이제 마스터 풀 테이블이 진짜 소스라 여기 안 넣는다(중복 저장 방지).
+      const { error: resumeError } = await supabase
+        .from('resume')
+        .update({ parsed_data: { personal: draft.personal, education: draft.education, career: draft.career } })
+        .eq('id', resumeId)
+      if (resumeError) throw resumeError
+
+      // 3) 프로젝트 — project 테이블 자체가 "마스터 풀"이다. (user_id, title) 기준으로
+      //    upsert(본인 소유 행이라 update 권한 있음 — DO UPDATE 써도 RLS 문제 없음).
+      //    이 이력서에 포함시킬 항목(resume_project)만 교체하고, project 자체는 지우지
+      //    않는다 — 다른 이력서가 같은 프로젝트를 쓰고 있을 수 있어서.
+      const projectRows = draft.project
+        .filter((e) => e.title.trim())
+        .map((e) => ({
+          user_id: uid,
+          title: e.title.trim(),
+          description: e.note,
+          start_date: e.period,
+          end_date: e.periodSub,
+        }))
+
+      let projectIdByTitle = new Map()
+      if (projectRows.length > 0) {
+        const { data: upserted, error } = await supabase
+          .from('project')
+          .upsert(projectRows, { onConflict: 'user_id,title' })
+          .select('id, title')
+        if (error) throw error
+        projectIdByTitle = new Map(upserted.map((row) => [row.title, row.id]))
+      }
+
+      const { error: deleteResumeProjectError } = await supabase
+        .from('resume_project')
+        .delete()
+        .eq('resume_id', resumeId)
+      if (deleteResumeProjectError) throw deleteResumeProjectError
+
+      const resumeProjectLinks = [...projectIdByTitle.values()].map((project_id) => ({
+        resume_id: resumeId,
+        project_id,
+        user_id: uid,
+      }))
+      if (resumeProjectLinks.length > 0) {
+        const { error } = await supabase.from('resume_project').insert(resumeProjectLinks)
+        if (error) throw error
+      }
+
+      // 4) 자격증 — certificate(공유 어휘)는 get-or-create. usercertificate(마스터 풀)에는
+      //    취득일/발급기관/등급까지 같이 저장(DO UPDATE — 본인 소유 행이라 권한 문제 없음).
+      //    이 이력서에 포함시킬 항목(resume_usercertificate)만 별도로 교체.
+      const licenseNames = draft.license.map((e) => e.title)
+      const certIds = await getOrCreateIds('certificate', licenseNames)
+
+      const certDetailRows = draft.license
+        .filter((e) => e.title.trim() && certIds.has(e.title.trim()))
+        .map((e) => ({
+          user_id: uid,
+          certificate_id: certIds.get(e.title.trim()),
+          acquired_date: e.period || null,
+          issuer: e.periodSub || null,
+          grade: e.note || null,
+        }))
+      if (certDetailRows.length > 0) {
+        const { error } = await supabase
+          .from('usercertificate')
+          .upsert(certDetailRows, { onConflict: 'user_id,certificate_id' })
+        if (error) throw error
+      }
+
+      const { error: deleteResumeCertError } = await supabase
+        .from('resume_usercertificate')
+        .delete()
+        .eq('resume_id', resumeId)
+      if (deleteResumeCertError) throw deleteResumeCertError
+
+      const resumeCertLinks = draft.license
+        .filter((e) => e.title.trim() && certIds.has(e.title.trim()))
+        .map((e) => ({ resume_id: resumeId, certificate_id: certIds.get(e.title.trim()), user_id: uid }))
+      if (resumeCertLinks.length > 0) {
+        const { error } = await supabase.from('resume_usercertificate').insert(resumeCertLinks)
+        if (error) throw error
+      }
+
+      // 5) 보유 기술 — techstack(공유 어휘) get-or-create, usertech(마스터 풀)에 수준/설명까지
+      //    저장(DO UPDATE). skills는 simple 섹션이라 기술명이 title이 아니라 period 자리에 들어간다.
+      const skillNames = draft.skills.map((e) => e.period)
+      const techIds = await getOrCreateIds('techstack', skillNames)
+
+      const techDetailRows = draft.skills
+        .filter((e) => e.period.trim() && techIds.has(e.period.trim()))
+        .map((e) => ({
+          user_id: uid,
+          techstack_id: techIds.get(e.period.trim()),
+          level: e.title || null,
+        }))
+      if (techDetailRows.length > 0) {
+        const { error } = await supabase.from('usertech').upsert(techDetailRows, { onConflict: 'user_id,techstack_id' })
+        if (error) throw error
+      }
+
+      const { error: deleteResumeTechError } = await supabase
+        .from('resume_usertech')
+        .delete()
+        .eq('resume_id', resumeId)
+      if (deleteResumeTechError) throw deleteResumeTechError
+
+      const resumeTechLinks = draft.skills
+        .filter((e) => e.period.trim() && techIds.has(e.period.trim()))
+        .map((e) => ({ resume_id: resumeId, techstack_id: techIds.get(e.period.trim()), user_id: uid }))
+      if (resumeTechLinks.length > 0) {
+        const { error } = await supabase.from('resume_usertech').insert(resumeTechLinks)
+        if (error) throw error
+      }
+
+      setResume(draft)
+      setDraft(null)
+    } catch (e) {
+      console.error('이력서 저장 실패:', e)
+      setSaveError(`저장 실패: ${e.message}`)
+    } finally {
+      setSaving(false)
+    }
   }
 
   const addEntry = (key) =>
     setDraft((prev) => ({ ...prev, [key]: [...prev[key], EMPTY_ENTRY] }))
+
+  // "경력 수정"에 이미 저장된 항목을 그대로 가져와서 이 이력서에 추가 — 재입력할 필요 없이
+  // 고르기만 하면 된다.
+  const addFromPool = (key, poolIndex) => {
+    const item = pool[key]?.[poolIndex]
+    if (!item) return
+    setDraft((prev) => ({ ...prev, [key]: [...prev[key], item] }))
+  }
 
   const removeEntry = (key, index) =>
     setDraft((prev) => ({ ...prev, [key]: prev[key].filter((_, i) => i !== index) }))
@@ -53,22 +402,33 @@ export default function Resume({ onUpload, onBack }) {
       [key]: prev[key].map((entry, i) => (i === index ? { ...entry, [field]: value } : entry)),
     }))
 
+  if (loading) {
+    return (
+      <div className="resume">
+        <p className="resume-loading">이력서 불러오는 중...</p>
+      </div>
+    )
+  }
+
   return (
     <div className="resume">
       <div className="resume-head">
         <ResumeIcon />
-        <h3 className="resume-head-title">이력서 수정 및 제출</h3>
+        <h3 className="resume-head-title">
+          이력서 수정 및 제출
+          {resumeTitle && <span className="resume-head-subtitle"> · {resumeTitle}</span>}
+        </h3>
         <label className="upload-button">
           UPLOAD FILE (PDF ONLY)
           <input type="file" accept="application/pdf" onChange={onUpload} />
         </label>
         {editing ? (
           <>
-            <button type="button" className="resume-button" onClick={() => setDraft(null)}>
+            <button type="button" className="resume-button" onClick={() => setDraft(null)} disabled={saving}>
               취소
             </button>
-            <button type="button" className="resume-button primary" onClick={handleSave}>
-              저장
+            <button type="button" className="resume-button primary" onClick={handleSave} disabled={saving}>
+              {saving ? '저장 중...' : '저장'}
             </button>
           </>
         ) : (
@@ -83,11 +443,17 @@ export default function Resume({ onUpload, onBack }) {
         )}
       </div>
 
+      {saveError && <p className="resume-error">{saveError}</p>}
+
       {SECTIONS.map((section) => (
         <div className="resume-section" key={section.key}>
           <div
             className="resume-cell resume-label-cell"
-            style={{ gridRow: `span ${Math.max(data[section.key].length, 1)}` }}
+            style={{
+              gridRow: `span ${
+                Math.max(data[section.key].length, 1) + (editing && !section.fixed ? 1 : 0)
+              }`,
+            }}
           >
             <span>{section.ko}</span>
             <span className="resume-section-en">{section.en}</span>
@@ -103,7 +469,7 @@ export default function Resume({ onUpload, onBack }) {
                     <input
                       type="text"
                       className="resume-input"
-                      placeholder={section.ph[0]}
+                      placeholder={ph(section, 'period')}
                       value={entry.period}
                       onChange={(e) => updateEntry(section.key, i, 'period', e.target.value)}
                     />
@@ -111,12 +477,15 @@ export default function Resume({ onUpload, onBack }) {
                       <input
                         type="text"
                         className="resume-input"
-                        placeholder="기간 상세"
+                        placeholder={ph(section, 'periodSub')}
                         value={entry.periodSub}
                         onChange={(e) => updateEntry(section.key, i, 'periodSub', e.target.value)}
                       />
                     )}
                   </>
+                ) : section.rangeDisplay ? (
+                  // 입학~졸업 / 입사~퇴사 / 시작~종료처럼 기간 한 쌍은 한 줄로 이어서 표기
+                  <>{entry.periodSub ? `${entry.period}~${entry.periodSub}` : entry.period}</>
                 ) : (
                   <>
                     {entry.period}
@@ -131,7 +500,7 @@ export default function Resume({ onUpload, onBack }) {
                     <input
                       type={entry.type ?? 'text'}
                       className="resume-input"
-                      placeholder={section.ph[1]}
+                      placeholder={ph(section, 'title')}
                       value={entry.title}
                       onChange={(e) => updateEntry(section.key, i, 'title', e.target.value)}
                     />
@@ -139,7 +508,7 @@ export default function Resume({ onUpload, onBack }) {
                       <input
                         type="text"
                         className="resume-input"
-                        placeholder="상세 설명"
+                        placeholder={ph(section, 'note')}
                         value={entry.note}
                         onChange={(e) => updateEntry(section.key, i, 'note', e.target.value)}
                       />
@@ -148,7 +517,12 @@ export default function Resume({ onUpload, onBack }) {
                 ) : (
                   <>
                     {entry.title}
-                    {entry.note && <span className="resume-note">{entry.note}</span>}
+                    {entry.note && (
+                      <span className="resume-note">
+                        {entry.note}
+                        {section.noteSuffix ?? ''}
+                      </span>
+                    )}
                   </>
                 )}
               </div>
@@ -187,6 +561,24 @@ export default function Resume({ onUpload, onBack }) {
               >
                 + 추가
               </button>
+              {pool[section.key]?.length > 0 && (
+                <select
+                  className="resume-pool-select"
+                  value=""
+                  onChange={(e) => {
+                    if (e.target.value === '') return
+                    addFromPool(section.key, Number(e.target.value))
+                    e.target.value = ''
+                  }}
+                >
+                  <option value="">가져오기...</option>
+                  {pool[section.key].map((item, i) => (
+                    <option key={i} value={i}>
+                      {item.title || item.period}
+                    </option>
+                  ))}
+                </select>
+              )}
             </div>
           )}
         </div>

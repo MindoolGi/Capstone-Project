@@ -41,6 +41,31 @@ export function EyeIcon() {
   )
 }
 
+export function ResumeIcon(props) {
+  return (
+    <svg
+      width={54}
+      height={54}
+      viewBox="0 0 48 48"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth={2.2}
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      className="mypage-icon"
+      aria-hidden="true"
+      {...props}
+    >
+      <path d="M9 6h20l10 10v18" />
+      <path d="M39 40v2H9V6" />
+      <path d="M28 6v11h11" />
+      <circle cx="19" cy="21" r="4" />
+      <path d="M13 31c1.4-2.8 3.5-4.2 6-4.2s4.6 1.4 6 4.2" />
+      <path d="m32 28 8 8-2.5 6-6-2.5-8-8" />
+    </svg>
+  )
+}
+
 export function CalendarIcon() {
   return (
     <svg width="20" height="20" viewBox="0 0 24 24" fill="none" aria-hidden="true">
