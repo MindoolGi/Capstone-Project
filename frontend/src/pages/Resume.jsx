@@ -574,7 +574,7 @@ export default function Resume({ profile, resumeId, onUpload, onBack }) {
                   <option value="">가져오기...</option>
                   {pool[section.key].map((item, i) => (
                     <option key={i} value={i}>
-                      {item.title || item.period}
+                      {section.simple ? item.period || item.title : item.title || item.period}
                     </option>
                   ))}
                 </select>
