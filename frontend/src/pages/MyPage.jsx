@@ -11,6 +11,8 @@ export default function MyPage({
   profile,
   onChangePassword,
   onAvatarChange,
+  onNameChange,
+  onBirthChange,
   onOpenCareer,
   resumeListRequest,
   onResumeListOpened,
@@ -154,6 +156,7 @@ export default function MyPage({
     }
 
     setName(trimmed)
+    onNameChange?.(trimmed) // 대시보드 사이드바 이름도 같이 갱신
     setNameModalOpen(false)
   }
 
@@ -223,6 +226,7 @@ export default function MyPage({
     }
 
     setBirth(birthDraft)
+    onBirthChange?.(birthIso) // 대시보드 쪽 profile도 같이 갱신
     setBirthModalOpen(false)
   }
 

@@ -263,6 +263,8 @@ export default function Dashboard({ onChangePassword, view, onViewChange }) {
             profile={profile}
             onChangePassword={onChangePassword}
             onAvatarChange={(url) => setProfile((prev) => (prev ? { ...prev, avatar_url: url } : prev))}
+            onNameChange={(name) => setProfile((prev) => (prev ? { ...prev, name } : prev))}
+            onBirthChange={(birth) => setProfile((prev) => (prev ? { ...prev, birth } : prev))}
             onOpenCareer={() => onViewChange('career')}
             resumeListRequest={resumeListRequest}
             onResumeListOpened={() => setResumeListRequest(0)}
