@@ -128,7 +128,10 @@ export default function Dashboard({ onChangePassword, view, onViewChange }) {
     return () => {
       cancelled = true
     }
-  }, [profile?.id])
+    // view도 의존성에 넣어서 경력 수정(SpecPool)에서 추가/삭제하고 돌아올 때마다 사이드바가
+    // 다시 조회하도록 한다 — 안 그러면 최초 마운트 때 값을 그대로 들고 있어서 삭제해도
+    // 사이드바에 남아있는 것처럼 보인다.
+  }, [profile?.id, view])
 
   const openResumeList = () => {
     onViewChange('mypage')
@@ -260,6 +263,8 @@ export default function Dashboard({ onChangePassword, view, onViewChange }) {
             profile={profile}
             onChangePassword={onChangePassword}
             onAvatarChange={(url) => setProfile((prev) => (prev ? { ...prev, avatar_url: url } : prev))}
+            onNameChange={(name) => setProfile((prev) => (prev ? { ...prev, name } : prev))}
+            onBirthChange={(birth) => setProfile((prev) => (prev ? { ...prev, birth } : prev))}
             onOpenCareer={() => onViewChange('career')}
             resumeListRequest={resumeListRequest}
             onResumeListOpened={() => setResumeListRequest(0)}

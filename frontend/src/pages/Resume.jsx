@@ -243,22 +243,10 @@ export default function Resume({ profile, resumeId, onUpload, onBack }) {
 
     try {
       const uid = profile.id
-      const [nameEntry, birthEntry, phoneEntry, addressEntry] = draft.personal
 
-      // 1) 기본정보는 user 테이블에도 반영 (이름/생년월일은 마이페이지에서도 쓰는 값이라 동기화 필요)
-      const { error: userError } = await supabase
-        .from('user')
-        .update({
-          name: nameEntry.title.trim() || null,
-          birth: birthEntry.title || null,
-          phone: phoneEntry.title.trim() || null,
-          address: addressEntry.title.trim() || null,
-        })
-        .eq('id', uid)
-      if (userError) throw userError
-
-      // 2) 이 이력서(resumeId) 행의 parsed_data 갱신 — 기본정보/학력/경력만 스냅샷으로 저장.
-      //    프로젝트/자격증/기술은 이제 마스터 풀 테이블이 진짜 소스라 여기 안 넣는다(중복 저장 방지).
+      // 기본정보(이름/생년월일/연락처/주소)는 이 이력서만의 값이라 user 테이블(계정 공용)은
+      // 건드리지 않고, 이 이력서의 parsed_data 스냅샷에만 저장한다 — 이력서마다 다르게 쓸 수 있다.
+      // 프로젝트/자격증/기술은 마스터 풀 테이블이 진짜 소스라 여기 안 넣는다(중복 저장 방지).
       const { error: resumeError } = await supabase
         .from('resume')
         .update({ parsed_data: { personal: draft.personal, education: draft.education, career: draft.career } })
@@ -574,7 +562,7 @@ export default function Resume({ profile, resumeId, onUpload, onBack }) {
                   <option value="">가져오기...</option>
                   {pool[section.key].map((item, i) => (
                     <option key={i} value={i}>
-                      {item.title || item.period}
+                      {section.simple ? item.period || item.title : item.title || item.period}
                     </option>
                   ))}
                 </select>
