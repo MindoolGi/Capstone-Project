@@ -13,8 +13,8 @@ function formatTimer(seconds) {
   return `${m}:${String(s).padStart(2, '0')}`
 }
 
-export default function FindPassword({ onBack, onDone }) {
-  const [email, setEmail] = useState('')
+export default function FindPassword({ onBack, onDone, lockedEmail }) {
+  const [email, setEmail] = useState(lockedEmail ?? '')
   const [code, setCode] = useState('')
   const [codeSent, setCodeSent] = useState(false)
   const [emailVerified, setEmailVerified] = useState(false)
@@ -40,7 +40,9 @@ export default function FindPassword({ onBack, onDone }) {
   }, [timer])
 
   const emailValid = EMAIL_RE.test(email.trim())
-  const emailLocked = codeSent
+  // 로그인 상태에서 들어온 흐름(lockedEmail 전달됨)은 본인 계정 이메일로 고정 — 다른
+  // 계정 이메일을 잘못 입력해서 세션이 엉뚱한 계정으로 바뀌는 사고를 막는다.
+  const emailLocked = codeSent || Boolean(lockedEmail)
   const passwordChecks = {
     length: newPassword.length >= 8,
     letter: /[A-Za-z]/.test(newPassword),

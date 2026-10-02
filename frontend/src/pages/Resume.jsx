@@ -244,6 +244,24 @@ export default function Resume({ profile, resumeId, onUpload, onBack }) {
     try {
       const uid = profile.id
 
+      // "가져오기"로 같은 항목을 두 번 담거나 같은 이름을 직접 두 번 입력하면, 아래 upsert가
+      // 같은 충돌 키(title/이름)를 가진 행을 한 번에 두 개 건드리게 돼서 Postgres가 통째로
+      // 에러를 낸다("ON CONFLICT DO UPDATE command cannot affect row a second time") — 그러면
+      // 앞서 이미 성공한 저장(프로젝트 등)만 반영되고 뒤는 안 되는 반쪽짜리 저장이 생긴다.
+      // 그래서 저장하기 전에 이름 기준으로 먼저 하나만 남긴다(첫 번째 것 유지).
+      const dedupeByKey = (items, keyFn) => {
+        const seen = new Set()
+        return items.filter((item) => {
+          const key = keyFn(item)
+          if (!key || seen.has(key)) return false
+          seen.add(key)
+          return true
+        })
+      }
+      const projectEntries = dedupeByKey(draft.project, (e) => e.title.trim())
+      const licenseEntries = dedupeByKey(draft.license, (e) => e.title.trim())
+      const skillEntries = dedupeByKey(draft.skills, (e) => e.period.trim())
+
       // 기본정보(이름/생년월일/연락처/주소)는 이 이력서만의 값이라 user 테이블(계정 공용)은
       // 건드리지 않고, 이 이력서의 parsed_data 스냅샷에만 저장한다 — 이력서마다 다르게 쓸 수 있다.
       // 프로젝트/자격증/기술은 마스터 풀 테이블이 진짜 소스라 여기 안 넣는다(중복 저장 방지).
@@ -257,7 +275,7 @@ export default function Resume({ profile, resumeId, onUpload, onBack }) {
       //    upsert(본인 소유 행이라 update 권한 있음 — DO UPDATE 써도 RLS 문제 없음).
       //    이 이력서에 포함시킬 항목(resume_project)만 교체하고, project 자체는 지우지
       //    않는다 — 다른 이력서가 같은 프로젝트를 쓰고 있을 수 있어서.
-      const projectRows = draft.project
+      const projectRows = projectEntries
         .filter((e) => e.title.trim())
         .map((e) => ({
           user_id: uid,
@@ -296,10 +314,10 @@ export default function Resume({ profile, resumeId, onUpload, onBack }) {
       // 4) 자격증 — certificate(공유 어휘)는 get-or-create. usercertificate(마스터 풀)에는
       //    취득일/발급기관/등급까지 같이 저장(DO UPDATE — 본인 소유 행이라 권한 문제 없음).
       //    이 이력서에 포함시킬 항목(resume_usercertificate)만 별도로 교체.
-      const licenseNames = draft.license.map((e) => e.title)
+      const licenseNames = licenseEntries.map((e) => e.title)
       const certIds = await getOrCreateIds('certificate', licenseNames)
 
-      const certDetailRows = draft.license
+      const certDetailRows = licenseEntries
         .filter((e) => e.title.trim() && certIds.has(e.title.trim()))
         .map((e) => ({
           user_id: uid,
@@ -321,7 +339,7 @@ export default function Resume({ profile, resumeId, onUpload, onBack }) {
         .eq('resume_id', resumeId)
       if (deleteResumeCertError) throw deleteResumeCertError
 
-      const resumeCertLinks = draft.license
+      const resumeCertLinks = licenseEntries
         .filter((e) => e.title.trim() && certIds.has(e.title.trim()))
         .map((e) => ({ resume_id: resumeId, certificate_id: certIds.get(e.title.trim()), user_id: uid }))
       if (resumeCertLinks.length > 0) {
@@ -331,10 +349,10 @@ export default function Resume({ profile, resumeId, onUpload, onBack }) {
 
       // 5) 보유 기술 — techstack(공유 어휘) get-or-create, usertech(마스터 풀)에 수준/설명까지
       //    저장(DO UPDATE). skills는 simple 섹션이라 기술명이 title이 아니라 period 자리에 들어간다.
-      const skillNames = draft.skills.map((e) => e.period)
+      const skillNames = skillEntries.map((e) => e.period)
       const techIds = await getOrCreateIds('techstack', skillNames)
 
-      const techDetailRows = draft.skills
+      const techDetailRows = skillEntries
         .filter((e) => e.period.trim() && techIds.has(e.period.trim()))
         .map((e) => ({
           user_id: uid,
@@ -352,7 +370,7 @@ export default function Resume({ profile, resumeId, onUpload, onBack }) {
         .eq('resume_id', resumeId)
       if (deleteResumeTechError) throw deleteResumeTechError
 
-      const resumeTechLinks = draft.skills
+      const resumeTechLinks = skillEntries
         .filter((e) => e.period.trim() && techIds.has(e.period.trim()))
         .map((e) => ({ resume_id: resumeId, techstack_id: techIds.get(e.period.trim()), user_id: uid }))
       if (resumeTechLinks.length > 0) {
@@ -379,6 +397,21 @@ export default function Resume({ profile, resumeId, onUpload, onBack }) {
     const item = pool[key]?.[poolIndex]
     if (!item) return
     setDraft((prev) => ({ ...prev, [key]: [...prev[key], item] }))
+  }
+
+  // 같은 항목을 "가져오기"로 두 번 담을 수 없도록, 이미 이 이력서에 들어가 있는 이름은
+  // 드롭다운 목록에서 아예 빼버린다(저장할 때 뒤늦게 에러나는 것보다 처음부터 막는 게 낫다).
+  const availablePoolItems = (section) => {
+    const items = pool[section.key] ?? []
+    const addedKeys = new Set(
+      data[section.key].map((e) => (section.simple ? e.period.trim() : e.title.trim()))
+    )
+    return items
+      .map((item, poolIndex) => ({ item, poolIndex }))
+      .filter(({ item }) => {
+        const key = section.simple ? item.period.trim() : item.title.trim()
+        return key && !addedKeys.has(key)
+      })
   }
 
   const removeEntry = (key, index) =>
@@ -549,7 +582,7 @@ export default function Resume({ profile, resumeId, onUpload, onBack }) {
               >
                 + 추가
               </button>
-              {pool[section.key]?.length > 0 && (
+              {availablePoolItems(section).length > 0 && (
                 <select
                   className="resume-pool-select"
                   value=""
@@ -560,8 +593,8 @@ export default function Resume({ profile, resumeId, onUpload, onBack }) {
                   }}
                 >
                   <option value="">가져오기...</option>
-                  {pool[section.key].map((item, i) => (
-                    <option key={i} value={i}>
+                  {availablePoolItems(section).map(({ item, poolIndex }) => (
+                    <option key={poolIndex} value={poolIndex}>
                       {section.simple ? item.period || item.title : item.title || item.period}
                     </option>
                   ))}

@@ -3,6 +3,7 @@ import { supabase } from '../supabaseClient'
 import MyPage from './MyPage.jsx'
 import AdminJobs from './AdminJobs.jsx'
 import SpecPool from './SpecPool.jsx'
+import useFitScale from '../useFitScale.js'
 import './Dashboard.css'
 
 const MENU = [
@@ -31,6 +32,7 @@ const TODOS = [
 const DEFAULT_BIO = '이곳에 자기소개를 해주세요!'
 
 export default function Dashboard({ onChangePassword, view, onViewChange }) {
+  useFitScale(1600)
   const [question, setQuestion] = useState('')
   const [messages, setMessages] = useState([])
   const [checked, setChecked] = useState(() => TODOS.map(() => true))

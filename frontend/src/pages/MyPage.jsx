@@ -24,10 +24,14 @@ export default function MyPage({
     // resumeListRequest는 "요청 1건"을 나타내는 카운터라, 처리하자마자 부모(Dashboard)에게
     // 알려서 0으로 리셋해야 한다 — 안 그러면 MyPage가 나중에 아무 이유로 다시 마운트될 때마다
     // (예: 경력 수정에서 뒤로가기) 예전 요청이 남아있어서 또 이력서 목록으로 튕겨버린다.
-    if (resumeListRequest) {
-      setResumeView('list')
-      onResumeListOpened?.()
-    }
+    if (!resumeListRequest) return
+    // resumeView가 숫자면 지금 이력서 하나를 편집 중이라는 뜻 — 저장 안 한 내용이 그냥
+    // 날아가지 않도록 먼저 확인한다. 취소해도 요청 자체는 소비해서 카운터는 리셋한다.
+    const shouldSwitch =
+      typeof resumeView !== 'number' ||
+      window.confirm('지금 편집 중인 이력서가 저장되지 않았을 수 있어요. 이력서 목록으로 이동할까요?')
+    if (shouldSwitch) setResumeView('list')
+    onResumeListOpened?.()
   }, [resumeListRequest])
   const [avatar, setAvatar] = useState(null) // user.avatar_url
   const [modalOpen, setModalOpen] = useState(false)
@@ -225,7 +229,11 @@ export default function MyPage({
       return
     }
 
-    setBirth(birthDraft)
+    // birthDraft는 사용자가 입력한 그대로(예: "9")라 패딩이 안 돼 있을 수 있다 — 저장한
+    // birthIso(패딩됨)와 다른 값을 화면에 띄우면 새로고침 전후로 "9월"/"09월"처럼 표시가
+    // 달라지는 불일치가 생겨서, 실제로 저장한 값에서 다시 쪼개 화면에도 똑같이 반영한다.
+    const [savedYear, savedMonth, savedDay] = birthIso.split('-')
+    setBirth({ year: savedYear, month: savedMonth, day: savedDay })
     onBirthChange?.(birthIso) // 대시보드 쪽 profile도 같이 갱신
     setBirthModalOpen(false)
   }
@@ -287,7 +295,11 @@ export default function MyPage({
             </div>
           </button>
 
-          <button type="button" className="mypage-row mypage-row-button" onClick={onChangePassword}>
+          <button
+            type="button"
+            className="mypage-row mypage-row-button"
+            onClick={() => onChangePassword(profile?.email)}
+          >
             <LockIcon />
             <div className="mypage-body">
               <span className="mypage-label">Future Drive 비밀번호</span>

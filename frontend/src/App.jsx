@@ -17,6 +17,10 @@ export default function App() {
   // 코드 인증 순간 임시 세션이 생기는데, 이걸 구분 안 하면 로그인 전에 들어와서
   // 코드만 확인하고 뒤로가기를 눌러도 세션이 생겨버려서 대시보드로 새버리는 문제가 있다.
   const [findPasswordFrom, setFindPasswordFrom] = useState('login')
+  // 로그인 상태(마이페이지)에서 비밀번호 변경으로 들어왔을 때, FindPassword의 이메일 칸을
+  // 본인 계정으로 고정하기 위한 값 — 안 그러면 실수로 다른 이메일을 입력해서 세션이
+  // 엉뚱한 계정으로 바뀌어버릴 수 있다.
+  const [changePasswordEmail, setChangePasswordEmail] = useState('')
   // 대시보드 내부 화면('home' | 'mypage'). Dashboard가 아니라 여기 두는 이유는,
   // 비밀번호 변경 갔다 오는 동안 Dashboard가 통째로 언마운트됐다 다시 마운트되는데,
   // Dashboard 안에 두면 그때 'home'으로 초기화돼서 마이페이지로 못 돌아온다.
@@ -30,6 +34,13 @@ export default function App() {
     })
     return () => subscription.subscription.unsubscribe()
   }, [])
+
+  // 로그아웃하면 다음 로그인(다른 계정일 수 있음)이 이전 계정의 화면 위치를 이어받지
+  // 않도록 초기화한다 — 안 그러면 A가 "경력 수정"을 보다 로그아웃했을 때, 뒤이어
+  // 로그인한 B가 곧바로 그 화면에 떨어지는 계정 간 상태 누수가 생긴다.
+  useEffect(() => {
+    if (session === null) setDashboardView('home')
+  }, [session])
 
   if (session === undefined) return null // 세션 확인 중엔 깜빡임 방지용으로 아무것도 안 그린다
 
@@ -50,6 +61,7 @@ export default function App() {
           setView('login')
         }}
         onDone={() => setView('login')}
+        lockedEmail={findPasswordFrom === 'mypage' ? changePasswordEmail : undefined}
       />
     )
   }
@@ -59,13 +71,14 @@ export default function App() {
       <Dashboard
         view={dashboardView}
         onViewChange={setDashboardView}
-        onChangePassword={() => {
+        onChangePassword={(email) => {
           // 비밀번호 변경 화면을 따로 안 만들고, 로그인 상태여도 우리가 이미 만든
           // "비밀번호 찾기"(이메일 인증 후 재설정) 흐름을 그대로 재사용한다.
           // 로그아웃은 여기서 미리 하지 않는다 — FindPassword가 실제로 비밀번호를
           // 바꾸는 데 성공했을 때만 자체적으로 로그아웃한다. 그래야 중간에 뒤로가기를
           // 눌러도 로그인 화면이 아니라 원래 대시보드로 돌아간다.
           setFindPasswordFrom('mypage')
+          setChangePasswordEmail(email ?? '')
           setView('find-password')
         }}
       />

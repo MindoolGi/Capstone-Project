@@ -1,9 +1,11 @@
 import { useState } from 'react'
 import { supabase } from '../supabaseClient'
 import { ArrowIcon, EyeIcon, EyeOffIcon } from '../components/icons.jsx'
+import useFitScale from '../useFitScale.js'
 import './Login.css'
 
 export default function Login({ onSignupClick, onFindPasswordClick }) {
+  useFitScale(700)
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
   const [showPassword, setShowPassword] = useState(false)

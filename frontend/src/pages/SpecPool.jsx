@@ -207,11 +207,10 @@ export default function SpecPool({ profile, onBack }) {
       const newId = await saveEditLink('techstack', 'usertech', 'resume_usertech', 'techstack_id', {
         level: editing.level || null,
       })
-      setSkills((prev) =>
-        prev.map((s) =>
-          s.techstack_id === oldId ? { techstack_id: newId, level: editing.level, techstack: { name: trimmed } } : s
-        )
-      )
+      // 이름을 기존 다른 기술명으로 바꿔서(merge) oldId/newId가 같은 행이 돼도 중복 없이
+      // 하나만 남도록, 둘 다 지우고 최신 값으로 다시 하나만 넣는다.
+      const row = { techstack_id: newId, level: editing.level, techstack: { name: trimmed } }
+      setSkills((prev) => [...prev.filter((s) => s.techstack_id !== oldId && s.techstack_id !== newId), row])
       setEditing(null)
     } catch (e) {
       setError(e.message)
@@ -228,19 +227,16 @@ export default function SpecPool({ profile, onBack }) {
         issuer: editing.issuer || null,
         grade: editing.grade || null,
       })
-      setCerts((prev) =>
-        prev.map((c) =>
-          c.certificate_id === oldId
-            ? {
-                certificate_id: newId,
-                acquired_date: editing.acquiredDate,
-                issuer: editing.issuer,
-                grade: editing.grade,
-                certificate: { name: trimmed },
-              }
-            : c
-        )
-      )
+      // 이름을 기존 다른 자격증명으로 바꿔서(merge) oldId/newId가 같은 행이 돼도 중복 없이
+      // 하나만 남도록, 둘 다 지우고 최신 값으로 다시 하나만 넣는다.
+      const row = {
+        certificate_id: newId,
+        acquired_date: editing.acquiredDate,
+        issuer: editing.issuer,
+        grade: editing.grade,
+        certificate: { name: trimmed },
+      }
+      setCerts((prev) => [...prev.filter((c) => c.certificate_id !== oldId && c.certificate_id !== newId), row])
       setEditing(null)
     } catch (e) {
       setError(e.message)
