@@ -1,7 +1,9 @@
 package com.futuredrive.backend.supabase;
 
+import java.net.URI;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.core.ParameterizedTypeReference;
+import org.springframework.http.ResponseEntity;
 import org.springframework.stereotype.Component;
 import org.springframework.web.client.RestClient;
 
@@ -19,20 +21,31 @@ import org.springframework.web.client.RestClient;
 public class SupabaseRestClient {
 
   private final RestClient restClient;
+  private final String restBaseUrl;
 
   public SupabaseRestClient(
       @Value("${supabase.url}") String supabaseUrl,
       @Value("${supabase.anon-key}") String anonKey) {
+    this.restBaseUrl = supabaseUrl + "/rest/v1";
     this.restClient = RestClient.builder()
-        .baseUrl(supabaseUrl + "/rest/v1")
         .defaultHeader("apikey", anonKey)
         .build();
   }
 
-  /** pathAndQuery 예: "/user?id=eq.&lt;uuid&gt;&amp;select=*" */
+  /**
+   * pathAndQuery 예: "/user?id=eq.&lt;uuid&gt;&amp;select=*" — 필터 값에 한글 등 non-ASCII가
+   * 들어가서 호출하는 쪽에서 이미 퍼센트 인코딩을 해둔 상태로 넘어올 수 있다. {@code .uri(String)}
+   * 은 내부적으로 UriComponentsBuilder를 거치면서 이미 인코딩된 `%EA` 같은 시퀀스를 다시 한 번
+   * 인코딩해버려(`%25EA`) 깨진다 — 그래서 직접 {@link URI#create}로 만든, 이미 완성된 URI를
+   * 넘겨서 RestClient가 손대지 못하게 한다.
+   */
+  private URI uri(String pathAndQuery) {
+    return URI.create(restBaseUrl + pathAndQuery);
+  }
+
   public <T> T get(String pathAndQuery, String userJwt, ParameterizedTypeReference<T> responseType) {
     return restClient.get()
-        .uri(pathAndQuery)
+        .uri(uri(pathAndQuery))
         .header("Authorization", "Bearer " + userJwt)
         .retrieve()
         .body(responseType);
@@ -40,7 +53,7 @@ public class SupabaseRestClient {
 
   public <T> T patch(String pathAndQuery, String userJwt, Object body, ParameterizedTypeReference<T> responseType) {
     return restClient.patch()
-        .uri(pathAndQuery)
+        .uri(uri(pathAndQuery))
         .header("Authorization", "Bearer " + userJwt)
         // PATCH 기본값은 응답 바디가 비어있다 — 수정된 행을 그대로 돌려받으려면 이 헤더가 필요하다.
         .header("Prefer", "return=representation")
@@ -48,4 +61,32 @@ public class SupabaseRestClient {
         .retrieve()
         .body(responseType);
   }
+
+  /**
+   * 목록 조회용 — PostgREST가 Content-Range 응답 헤더로 돌려주는 전체 개수(count=exact)까지
+   * 같이 받아온다. pathAndQuery에 limit/offset을 직접 넣어서 페이지네이션한다.
+   */
+  public <T> PagedResult<T> getPaged(
+      String pathAndQuery, String userJwt, ParameterizedTypeReference<T> responseType) {
+    ResponseEntity<T> response = restClient.get()
+        .uri(uri(pathAndQuery))
+        .header("Authorization", "Bearer " + userJwt)
+        .header("Prefer", "count=exact")
+        .retrieve()
+        .toEntity(responseType);
+    return new PagedResult<>(response.getBody(), parseTotal(response.getHeaders().getFirst("Content-Range")));
+  }
+
+  private static long parseTotal(String contentRange) {
+    if (contentRange == null) return 0;
+    String[] parts = contentRange.split("/");
+    if (parts.length < 2) return 0;
+    try {
+      return Long.parseLong(parts[1]);
+    } catch (NumberFormatException e) {
+      return 0;
+    }
+  }
+
+  public record PagedResult<T>(T items, long total) {}
 }
