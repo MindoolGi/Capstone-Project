@@ -1,0 +1,18 @@
+server:
+  port: 8080
+
+# .env 파일(backend/.env, 루트 .gitignore로 이미 무시됨)에서 읽어온다.
+# 필요한 값: SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY (frontend/.env의
+# VITE_SUPABASE_PUBLISHABLE_KEY와 같은 값 — publishable/anon 키라 노출돼도 되는 키다).
+supabase:
+  url: ${SUPABASE_URL}
+  anon-key: ${SUPABASE_PUBLISHABLE_KEY}
+
+spring:
+  security:
+    oauth2:
+      resourceserver:
+        jwt:
+          # Supabase가 공개하는 JWKS 엔드포인트로 서명을 검증한다 — 별도 시크릿을
+          # 백엔드에 저장할 필요가 없다 (비대칭키 서명, 공개키만으로 검증 가능).
+          jwk-set-uri: ${SUPABASE_URL}/auth/v1/.well-known/jwks.json
