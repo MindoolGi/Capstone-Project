@@ -1,9 +1,13 @@
 package com.futuredrive.backend.config;
 
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.config.annotation.web.configurers.AbstractHttpConfigurer;
+import org.springframework.security.oauth2.jose.jws.SignatureAlgorithm;
+import org.springframework.security.oauth2.jwt.JwtDecoder;
+import org.springframework.security.oauth2.jwt.NimbusJwtDecoder;
 import org.springframework.security.web.SecurityFilterChain;
 
 /**
@@ -25,5 +29,17 @@ public class SecurityConfig {
             .anyRequest().authenticated())
         .oauth2ResourceServer(oauth2 -> oauth2.jwt(jwt -> {}));
     return http.build();
+  }
+
+  /**
+   * jwk-set-uri 프로퍼티만으로 자동 구성되는 기본 디코더는 RS256을 기대한다 — Supabase는
+   * ES256(비대칭 타원곡선) 서명을 쓰기 때문에 그 기본값으로는 "Another algorithm expected"
+   * 에러로 전부 거부당한다. 알고리즘을 명시해서 디코더를 직접 만들어야 한다.
+   */
+  @Bean
+  public JwtDecoder jwtDecoder(@Value("${spring.security.oauth2.resourceserver.jwt.jwk-set-uri}") String jwkSetUri) {
+    return NimbusJwtDecoder.withJwkSetUri(jwkSetUri)
+        .jwsAlgorithm(SignatureAlgorithm.ES256)
+        .build();
   }
 }
