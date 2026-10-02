@@ -166,6 +166,17 @@ export default function Signup({ onDone }) {
       return
     }
 
+    // 인증번호 발송 시점의 비밀번호로 계정이 이미 만들어져 있는데, 그 뒤에도 비밀번호 입력칸은
+    // 계속 수정 가능하게 열어두고 — 최종 가입 버튼을 누르는 지금 시점에 현재 입력된 값으로
+    // 다시 맞춰준다. 발송 이후 안 바꿨으면 같은 값을 다시 쓰는 것뿐이라 문제 없다.
+    const { error: passwordError } = await supabase.auth.updateUser({ password })
+    if (passwordError) {
+      console.error('비밀번호 반영 실패:', passwordError)
+      setErrors((prev) => ({ ...prev, submit: `비밀번호 저장 실패: ${passwordError.message}` }))
+      setSubmitting(false)
+      return
+    }
+
     const { data: updated, error: updateError } = await supabase
       .from('user')
       .update({ name, birth: birthIso })

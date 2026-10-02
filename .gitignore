@@ -1,2 +1,8 @@
 .env
 __pycache__/
+
+# backend (Spring Boot / Maven)
+backend/target/
+backend/.mvn/wrapper/maven-wrapper.jar
+backend/*.log
+backend/*.pid
