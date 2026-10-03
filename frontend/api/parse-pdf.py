@@ -1,0 +1,198 @@
+"""Future Drive 이력서 PDF 파싱 (FastAPI + PyMuPDF + Gemini) — Vercel Python 함수.
+
+역할: 사용자가 올린 이력서 PDF에서 텍스트를 뽑아(PyMuPDF) Gemini에게 구조화를 맡긴다.
+DB에 저장하지 않고 구조화된 JSON만 돌려준다 — 실제 저장은 프론트가 Resume.jsx의 편집
+화면에 미리 채워 넣고, 사용자가 확인/수정한 뒤 기존 저장 버튼(PUT /resume/{id})으로
+한다. "파싱 결과를 사용자 확인 없이 그대로 DB에 써버리면 안 된다"는 원칙 때문.
+
+CLAUDE.md 2번 항목 "이력서 파싱: PyMuPDF + PaddleOCR" 중 PaddleOCR(스캔본 OCR)은 이번
+버전에 안 넣었다 — PaddleOCR은 모델 파일이 커서(수백 MB) Vercel 서버리스 함수 용량
+제한에 안 맞고, 실제 이력서 PDF는 거의 다 텍스트 레이어가 있는 파일(한글/워드 export)이라
+PyMuPDF만으로 충분하다고 판단함. 텍스트 레이어가 없는 스캔본(사진을 PDF로 만든 경우)은
+텍스트 추출이 거의 안 되므로 422로 명확히 안내한다(조용히 빈 값으로 실패하지 않음).
+
+배포 (Vercel, Root Directory = frontend):
+    frontend/api/ 안에 있어서 Vercel이 자동으로 Python 함수로 배포하고, 같은 도메인의
+    /api/parse-pdf 로 연결된다. 환경 변수는 chat.py/roadmap.py와 동일:
+        GEMINI_API_KEY, SUPABASE_URL, SUPABASE_SERVICE_KEY (+ 선택: GEMINI_MODEL)
+
+로컬 개발:
+    pip install -r frontend/requirements.txt
+    python frontend/api/parse-pdf.py          # http://127.0.0.1:8002
+    (vite.config.js가 /api/parse-pdf 요청을 여기로 프록시)
+"""
+
+import os
+import sys
+from functools import lru_cache
+from pathlib import Path
+from typing import Optional
+
+import pymupdf
+from dotenv import load_dotenv
+from fastapi import FastAPI, Header, HTTPException, Request
+from fastapi.responses import JSONResponse
+from google import genai
+from google.genai import types
+from pydantic import BaseModel
+from supabase import create_client
+
+if hasattr(sys.stdout, "reconfigure"):
+    sys.stdout.reconfigure(encoding="utf-8")
+
+ROOT = Path(__file__).resolve().parents[2]
+load_dotenv(ROOT / ".env")
+
+MODEL = os.getenv("GEMINI_MODEL", "gemini-3.1-flash-lite")
+MIN_TEXT_LENGTH = 50  # 이보다 짧으면 텍스트 레이어가 없는 스캔본으로 간주
+
+# Resume.jsx의 SECTIONS와 같은 의미의 period/periodSub/title/note 자리 설명 — 그대로
+# Gemini에게 알려줘서 프론트가 기대하는 모양 그대로 채워 넣게 한다.
+SYSTEM_PROMPT = """당신은 이력서 PDF 텍스트에서 정보를 추출하는 도구입니다. 아래 형식으로
+JSON을 만드세요. 이력서에 없는 항목은 빈 문자열("") 또는 빈 배열([])로 두세요. 절대 내용을
+지어내지 마세요 — 텍스트에 실제로 있는 내용만 추출하세요.
+
+- personal: name(이름), birth(생년월일, YYYY-MM-DD 형식 — 모르면 빈 문자열), phone(연락처),
+  address(주소).
+- education(학력): 각 항목은 period(입학년도), periodSub(졸업년도 — 재학/졸업예정이면 빈 문자열),
+  title("학교명 / 전공" 형식으로 합쳐서 하나로), note(평균 학점 — 없으면 빈 문자열).
+- career(경력): period(입사년월), periodSub(퇴사년월 — 재직 중이면 빈 문자열),
+  title("회사명 / 직무" 형식으로 합쳐서 하나로), note(담당 업무 요약).
+- project(프로젝트): period(시작일), periodSub(종료일 — 진행 중이면 빈 문자열), title(프로젝트명),
+  note(주요 역할 / 사용 기술).
+- license(자격증): period(취득일), periodSub(발급기관), title(자격증명),
+  note(등급/점수 — 없으면 빈 문자열).
+- skills(보유 기술): 각 항목은 period에 기술명 하나만, title에 숙련도나 짧은 설명(없으면 빈
+  문자열). periodSub와 note는 항상 빈 문자열로 둡니다."""
+
+
+def _require_env(name: str, fallback: Optional[str] = None) -> str:
+    value = os.getenv(name) or (os.getenv(fallback) if fallback else None)
+    if not value:
+        raise RuntimeError(
+            f"환경 변수 {name} 가 없어. 로컬이면 {ROOT / '.env'} 에, "
+            "Vercel이면 Settings → Environment Variables 에 등록해줘."
+        )
+    return value
+
+
+@lru_cache
+def _gemini() -> genai.Client:
+    return genai.Client(api_key=_require_env("GEMINI_API_KEY"))
+
+
+@lru_cache
+def _db():
+    return create_client(
+        _require_env("SUPABASE_URL", fallback="VITE_SUPABASE_URL"),
+        _require_env("SUPABASE_SERVICE_KEY"),
+    )
+
+
+def _verify_user(authorization: Optional[str]) -> str:
+    if not authorization or not authorization.startswith("Bearer "):
+        raise HTTPException(status_code=401, detail="로그인이 필요해요.")
+    client = _db()
+    try:
+        result = client.auth.get_user(authorization.removeprefix("Bearer "))
+    except Exception:
+        result = None
+    if not result or not result.user:
+        raise HTTPException(status_code=401, detail="로그인이 만료됐어요. 다시 로그인해주세요.")
+    return result.user.id
+
+
+# ---------------------------------------------------------------------------
+# 1. PDF → 텍스트
+# ---------------------------------------------------------------------------
+def extract_text(pdf_bytes: bytes) -> str:
+    try:
+        doc = pymupdf.open(stream=pdf_bytes, filetype="pdf")
+    except Exception as e:
+        raise HTTPException(status_code=400, detail=f"PDF 파일을 열 수 없어요: {e}")
+    try:
+        return "\n".join(page.get_text() for page in doc)
+    finally:
+        doc.close()
+
+
+# ---------------------------------------------------------------------------
+# 2. 텍스트 → 구조화된 JSON (Gemini)
+# ---------------------------------------------------------------------------
+class Entry(BaseModel):
+    period: str = ""
+    periodSub: str = ""
+    title: str = ""
+    note: str = ""
+
+
+class Personal(BaseModel):
+    name: str = ""
+    birth: str = ""
+    phone: str = ""
+    address: str = ""
+
+
+class ParsedResume(BaseModel):
+    personal: Personal = Personal()
+    education: list[Entry] = []
+    career: list[Entry] = []
+    project: list[Entry] = []
+    license: list[Entry] = []
+    skills: list[Entry] = []
+
+
+def parse_resume_text(text: str) -> ParsedResume:
+    response = _gemini().models.generate_content(
+        model=MODEL,
+        contents=text,
+        config=types.GenerateContentConfig(
+            system_instruction=SYSTEM_PROMPT,
+            response_mime_type="application/json",
+            response_schema=ParsedResume,
+        ),
+    )
+    return ParsedResume.model_validate_json(response.text)
+
+
+# ---------------------------------------------------------------------------
+# 3. API
+# ---------------------------------------------------------------------------
+app = FastAPI(title="Future Drive Resume Parser")
+
+
+@app.exception_handler(RuntimeError)
+def _config_error(_request: Request, exc: RuntimeError) -> JSONResponse:
+    print(f"[설정 오류] {exc}")
+    return JSONResponse(status_code=500, content={"detail": f"서버 설정 오류: {exc}"})
+
+
+@app.post("/api/parse-pdf", response_model=ParsedResume)
+async def parse_pdf_endpoint(request: Request, authorization: Optional[str] = Header(None)) -> ParsedResume:
+    _verify_user(authorization)
+
+    file_bytes = await request.body()
+    if not file_bytes:
+        raise HTTPException(status_code=400, detail="파일이 비어있어요.")
+
+    text = extract_text(file_bytes)
+    if len(text.strip()) < MIN_TEXT_LENGTH:
+        raise HTTPException(
+            status_code=422,
+            detail="PDF에서 텍스트를 거의 못 찾았어요. 스캔한 이미지 PDF는 아직 지원하지 않아요 "
+            "— 워드/한글에서 PDF로 내보낸 파일로 시도해주세요.",
+        )
+
+    try:
+        return parse_resume_text(text)
+    except HTTPException:
+        raise
+    except Exception as e:
+        print(f"[PDF 파싱 실패] {e}")
+        raise HTTPException(status_code=502, detail="이력서 분석에 실패했어요. 잠시 후 다시 시도해주세요.")
+
+
+if __name__ == "__main__":
+    import uvicorn
+
+    uvicorn.run(app, host="127.0.0.1", port=8002)

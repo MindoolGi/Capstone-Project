@@ -19,6 +19,8 @@ export default function MyPage({
 }) {
   // null = 마이페이지 기본 화면, 'list' = 이력서 목록, 숫자 = 그 id의 이력서 편집 중
   const [resumeView, setResumeView] = useState(null)
+  const [pendingUploadFile, setPendingUploadFile] = useState(null)
+  const [quickUploadError, setQuickUploadError] = useState('')
 
   useEffect(() => {
     // resumeListRequest는 "요청 1건"을 나타내는 카운터라, 처리하자마자 부모(Dashboard)에게
@@ -63,9 +65,28 @@ export default function MyPage({
     }
   }, [profile])
 
-  const handleUpload = (e) => {
-    // TODO: 이력서 업로드 API 연동
-    console.log(e.target.files[0])
+  // 마이페이지 메인 화면의 "UPLOAD FILE"은 특정 이력서를 고르지 않은 상태라, 새 이력서를
+  // 하나 만들고 바로 편집 화면으로 들어가면서 그 파일을 넘겨준다 — Resume.jsx가
+  // initialUploadFile을 받으면 마운트되자마자 자동으로 분석해서 미리 채워준다.
+  const handleUpload = async (e) => {
+    const file = e.target.files[0]
+    e.target.value = ''
+    if (!file || !profile?.id) return
+
+    setQuickUploadError('')
+    const { data, error: insertError } = await supabase
+      .from('resume')
+      .insert({ user_id: profile.id, title: '새 이력서' })
+      .select('id')
+      .single()
+
+    if (insertError) {
+      setQuickUploadError(`이력서 생성 실패: ${insertError.message}`)
+      return
+    }
+
+    setPendingUploadFile(file)
+    setResumeView(data.id)
   }
 
   const openModal = () => {
@@ -248,7 +269,8 @@ export default function MyPage({
         <Resume
           profile={profile}
           resumeId={resumeView}
-          onUpload={handleUpload}
+          initialUploadFile={pendingUploadFile}
+          onInitialUploadConsumed={() => setPendingUploadFile(null)}
           onBack={() => setResumeView('list')}
         />
       ) : (
@@ -329,6 +351,7 @@ export default function MyPage({
               <input type="file" accept="application/pdf" onChange={handleUpload} />
             </label>
           </div>
+          {quickUploadError && <p className="field-error">{quickUploadError}</p>}
         </>
       )}
 

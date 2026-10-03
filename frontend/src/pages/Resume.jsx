@@ -1,4 +1,4 @@
-import { Fragment, useEffect, useState } from 'react'
+import { Fragment, useEffect, useRef, useState } from 'react'
 import { supabase } from '../supabaseClient'
 import './Resume.css'
 
@@ -116,13 +116,15 @@ function toSkillEntry(row) {
   return { period: row.techstack?.name ?? '', periodSub: '', title: row.level ?? '', note: '' }
 }
 
-export default function Resume({ profile, resumeId, onUpload, onBack }) {
+export default function Resume({ profile, resumeId, initialUploadFile, onInitialUploadConsumed, onBack }) {
   const [resumeTitle, setResumeTitle] = useState('')
   const [resume, setResume] = useState(() => emptyResume(profile))
   const [draft, setDraft] = useState(null)
   const [loading, setLoading] = useState(true)
   const [saving, setSaving] = useState(false)
   const [saveError, setSaveError] = useState('')
+  const [uploading, setUploading] = useState(false)
+  const [uploadError, setUploadError] = useState('')
 
   // "경력 수정"에 저장된 마스터 풀 전체 — 이력서 편집 중에 "기존 항목에서 가져오기"용.
   const [pool, setPool] = useState({ project: [], license: [], skills: [] })
@@ -388,6 +390,70 @@ export default function Resume({ profile, resumeId, onUpload, onBack }) {
     }
   }
 
+  // PDF를 frontend/api/parse-pdf.py(FastAPI + PyMuPDF + Gemini)로 보내서 구조화된 내용을
+  // 받아 편집 중인 내용 위에 덮어/이어 붙인다. 저장(handleSave)까지 자동으로 하지 않는다 —
+  // 파싱 결과를 사용자가 확인/수정하고 "저장" 버튼을 직접 눌러야 실제로 반영된다.
+  const processUploadedFile = async (file) => {
+    if (!file) return
+    setUploading(true)
+    setUploadError('')
+    try {
+      const { data: sessionData } = await supabase.auth.getSession()
+      const res = await fetch('/api/parse-pdf', {
+        method: 'POST',
+        headers: {
+          'Content-Type': file.type || 'application/pdf',
+          Authorization: `Bearer ${sessionData.session?.access_token ?? ''}`,
+        },
+        body: file,
+      })
+      const body = await res.json().catch(() => null)
+      if (!res.ok) {
+        throw new Error(
+          typeof body?.detail === 'string'
+            ? body.detail
+            : `이력서 분석에 실패했어요. (HTTP ${res.status})`
+        )
+      }
+
+      setDraft((prev) => {
+        const base = prev ?? resume
+        const next = { ...base }
+
+        if (body.personal) {
+          const values = [body.personal.name, body.personal.birth, body.personal.phone, body.personal.address]
+          next.personal = base.personal.map((entry, i) => (values[i]?.trim() ? { ...entry, title: values[i] } : entry))
+        }
+        for (const key of ['education', 'career', 'project', 'license', 'skills']) {
+          const parsedEntries = (body[key] ?? []).filter((e) => (e.period || e.title || '').trim())
+          if (parsedEntries.length > 0) {
+            next[key] = [...base[key], ...parsedEntries.map((e) => ({ ...EMPTY_ENTRY, ...e }))]
+          }
+        }
+        return next
+      })
+    } catch (e) {
+      console.error('이력서 PDF 분석 실패:', e)
+      setUploadError(e.message)
+    } finally {
+      setUploading(false)
+    }
+  }
+
+  const initialUploadHandledRef = useRef(false)
+  useEffect(() => {
+    if (!initialUploadFile || initialUploadHandledRef.current) return
+    initialUploadHandledRef.current = true
+    processUploadedFile(initialUploadFile).finally(() => onInitialUploadConsumed?.())
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [initialUploadFile])
+
+  const handleUploadChange = (e) => {
+    const file = e.target.files[0]
+    e.target.value = '' // 같은 파일을 다시 골라도 onChange가 또 뜨게
+    processUploadedFile(file)
+  }
+
   const addEntry = (key) =>
     setDraft((prev) => ({ ...prev, [key]: [...prev[key], EMPTY_ENTRY] }))
 
@@ -440,8 +506,8 @@ export default function Resume({ profile, resumeId, onUpload, onBack }) {
           {resumeTitle && <span className="resume-head-subtitle"> · {resumeTitle}</span>}
         </h3>
         <label className="upload-button">
-          UPLOAD FILE (PDF ONLY)
-          <input type="file" accept="application/pdf" onChange={onUpload} />
+          {uploading ? '분석 중...' : 'UPLOAD FILE (PDF ONLY)'}
+          <input type="file" accept="application/pdf" onChange={handleUploadChange} disabled={uploading} />
         </label>
         {editing ? (
           <>
@@ -465,6 +531,7 @@ export default function Resume({ profile, resumeId, onUpload, onBack }) {
       </div>
 
       {saveError && <p className="resume-error">{saveError}</p>}
+      {uploadError && <p className="resume-error">{uploadError}</p>}
 
       {SECTIONS.map((section) => (
         <div className="resume-section" key={section.key}>
