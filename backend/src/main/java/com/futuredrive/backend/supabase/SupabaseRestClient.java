@@ -62,6 +62,14 @@ public class SupabaseRestClient {
         .body(responseType);
   }
 
+  public void delete(String pathAndQuery, String userJwt) {
+    restClient.delete()
+        .uri(uri(pathAndQuery))
+        .header("Authorization", "Bearer " + userJwt)
+        .retrieve()
+        .toBodilessEntity();
+  }
+
   /**
    * 목록 조회용 — PostgREST가 Content-Range 응답 헤더로 돌려주는 전체 개수(count=exact)까지
    * 같이 받아온다. pathAndQuery에 limit/offset을 직접 넣어서 페이지네이션한다.
