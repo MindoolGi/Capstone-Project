@@ -3,6 +3,7 @@ package com.futuredrive.backend.supabase;
 import java.net.URI;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.core.ParameterizedTypeReference;
+import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.stereotype.Component;
 import org.springframework.web.client.RestClient;
@@ -22,11 +23,13 @@ public class SupabaseRestClient {
 
   private final RestClient restClient;
   private final String restBaseUrl;
+  private final String storageBaseUrl;
 
   public SupabaseRestClient(
       @Value("${supabase.url}") String supabaseUrl,
       @Value("${supabase.anon-key}") String anonKey) {
     this.restBaseUrl = supabaseUrl + "/rest/v1";
+    this.storageBaseUrl = supabaseUrl + "/storage/v1";
     this.restClient = RestClient.builder()
         .defaultHeader("apikey", anonKey)
         .build();
@@ -60,6 +63,27 @@ public class SupabaseRestClient {
         .body(body)
         .retrieve()
         .body(responseType);
+  }
+
+  /**
+   * Supabase Storage에 파일을 업로드(있으면 덮어쓰기)한다. PostgREST(/rest/v1)가 아니라
+   * 별도 API(/storage/v1)라 base URL이 다르다. x-upsert 헤더는 supabase-js의
+   * {@code upload(path, file, { upsert: true })}와 동일한 효과 — 이미 있는 경로면 덮어쓴다.
+   */
+  public void uploadToStorage(String bucket, String path, String contentType, byte[] content, String userJwt) {
+    restClient.post()
+        .uri(URI.create(storageBaseUrl + "/object/" + bucket + "/" + path))
+        .header("Authorization", "Bearer " + userJwt)
+        .header("x-upsert", "true")
+        .contentType(MediaType.parseMediaType(contentType))
+        .body(content)
+        .retrieve()
+        .toBodilessEntity();
+  }
+
+  /** 버킷이 public이면 별도 서명 없이 바로 접근 가능한 URL — 네트워크 호출 없이 문자열만 조립한다. */
+  public String publicStorageUrl(String bucket, String path) {
+    return storageBaseUrl + "/object/public/" + bucket + "/" + path;
   }
 
   public void delete(String pathAndQuery, String userJwt) {

@@ -12,7 +12,9 @@ import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PatchMapping;
+import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RestController;
 
 /**
@@ -20,8 +22,6 @@ import org.springframework.web.bind.annotation.RestController;
  * {@code PATCH /user/email}, {@code PATCH /user/password}는 만들지 않는다 — 이메일은
  * 표시만 하고 변경 불가로 결정됐고(CLAUDE.md 8번), 비밀번호는 Supabase Auth가 프론트엔드에서
  * 직접 처리한다(CLAUDE.md 5번) — 둘 다 Spring Boot가 관여할 일이 없다.
- * {@code PUT /user/profile-image}는 PostgREST가 아니라 Supabase Storage API를 거쳐야 해서
- * 별도 클라이언트가 필요 — 아직 미착수.
  */
 @RestController
 public class UserController {
@@ -115,4 +115,27 @@ public class UserController {
   }
 
   public record NameUpdateRequest(@NotBlank String name) {}
+
+  /**
+   * MyPage.jsx와 동일한 경로 관례: 확장자 없이 {@code <uid>/avatar} 고정 경로로 항상
+   * 덮어쓴다(파일이 계속 안 쌓이게). 공개 버킷이라 URL은 서명 없이 바로 접근 가능 — 경로가
+   * 그대로라 브라우저가 옛날 이미지를 캐시할 수 있어서 쿼리스트링으로 캐시를 무효화한다.
+   */
+  @PutMapping("/user/profile-image")
+  public Map<String, Object> uploadProfileImage(
+      @AuthenticationPrincipal Jwt jwt,
+      @RequestHeader("Content-Type") String contentType,
+      @RequestBody byte[] file) {
+    String uid = jwt.getSubject();
+    String token = jwt.getTokenValue();
+    String path = uid + "/avatar";
+
+    supabase.uploadToStorage("avatars", path, contentType, file, token);
+
+    String publicUrl = supabase.publicStorageUrl("avatars", path) + "?v=" + System.currentTimeMillis();
+    List<Map<String, Object>> rows = supabase.patch(
+        "/user?id=eq." + uid, token, Map.of("avatar_url", publicUrl),
+        new ParameterizedTypeReference<>() {});
+    return rows.isEmpty() ? Map.of() : rows.get(0);
+  }
 }
