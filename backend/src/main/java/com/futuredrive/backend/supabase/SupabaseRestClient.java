@@ -65,6 +65,45 @@ public class SupabaseRestClient {
         .body(responseType);
   }
 
+  /** 결과가 필요 없는 단순 insert — resume_project 같은 중간테이블 연결에 쓴다. */
+  public void insert(String pathAndQuery, String userJwt, Object body) {
+    restClient.post()
+        .uri(uri(pathAndQuery))
+        .header("Authorization", "Bearer " + userJwt)
+        .body(body)
+        .retrieve()
+        .toBodilessEntity();
+  }
+
+  /** insert 결과(특히 생성된 id)가 필요할 때 — techstack/certificate 같은 공유 어휘 get-or-create용. */
+  public <T> T insertReturning(
+      String pathAndQuery, String userJwt, Object body, ParameterizedTypeReference<T> responseType) {
+    return restClient.post()
+        .uri(uri(pathAndQuery))
+        .header("Authorization", "Bearer " + userJwt)
+        .header("Prefer", "return=representation")
+        .body(body)
+        .retrieve()
+        .body(responseType);
+  }
+
+  /**
+   * upsert — pathAndQuery에 {@code on_conflict=col1,col2}를 호출하는 쪽에서 직접 붙여야 한다.
+   * project/usertech/usercertificate처럼 본인 소유 행이라 DO UPDATE를 써도 RLS 문제가 없는
+   * 테이블에만 쓴다 — techstack/certificate 같은 공유 어휘 테이블엔 절대 쓰면 안 된다
+   * (update 권한이 없어서 RLS 오류남 — {@link #insertReturning}로 get-or-create 패턴만 쓸 것).
+   */
+  public <T> T upsert(
+      String pathAndQuery, String userJwt, Object body, ParameterizedTypeReference<T> responseType) {
+    return restClient.post()
+        .uri(uri(pathAndQuery))
+        .header("Authorization", "Bearer " + userJwt)
+        .header("Prefer", "resolution=merge-duplicates,return=representation")
+        .body(body)
+        .retrieve()
+        .body(responseType);
+  }
+
   /**
    * Supabase Storage에 파일을 업로드(있으면 덮어쓰기)한다. PostgREST(/rest/v1)가 아니라
    * 별도 API(/storage/v1)라 base URL이 다르다. x-upsert 헤더는 supabase-js의
