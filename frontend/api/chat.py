@@ -50,8 +50,8 @@ MAX_JOBS = 10        # 한 번에 보여줄 공고 수
 MAX_HISTORY = 20     # Gemini에 넘길 이전 대화 수 (너무 길면 토큰 낭비)
 
 
-def _require_env(name: str) -> str:
-    value = os.getenv(name)
+def _require_env(name: str, fallback: Optional[str] = None) -> str:
+    value = os.getenv(name) or (os.getenv(fallback) if fallback else None)
     if not value:
         raise RuntimeError(
             f"환경 변수 {name} 가 없어. 로컬이면 {ROOT / '.env'} 에, "
@@ -69,8 +69,12 @@ def _gemini() -> genai.Client:
 
 @lru_cache
 def _db():
-    # service_role 키 — RLS 우회. 공고 조회와 로그인 토큰 검증에만 쓴다.
-    return create_client(_require_env("SUPABASE_URL"), _require_env("SUPABASE_SERVICE_KEY"))
+    # URL은 공개값이라 프론트용으로 이미 등록된 VITE_SUPABASE_URL을 그대로 써도 된다.
+    # service_role 키는 RLS 우회 키라 반드시 VITE_ 없이 따로 등록 — 공고 조회와 로그인 토큰 검증에만 쓴다.
+    return create_client(
+        _require_env("SUPABASE_URL", fallback="VITE_SUPABASE_URL"),
+        _require_env("SUPABASE_SERVICE_KEY"),
+    )
 
 SYSTEM_PROMPT = f"""당신은 Future Drive의 취업 컨설턴트 전문가입니다.
 IT 직무 취업을 준비하는 사용자의 질문에 친절하고 구체적으로 답합니다.
