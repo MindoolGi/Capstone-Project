@@ -31,6 +31,30 @@ const TODOS = [
 
 const DEFAULT_BIO = '이곳에 자기소개를 해주세요!'
 
+// 챗봇 API(frontend/api/chat.py, FastAPI)에 질문을 보내고 답변을 받는다. 배포에선 Vercel이
+// 같은 도메인의 /api/chat 함수로, 로컬에선 vite.config.js 프록시가 로컬 서버로 연결해준다.
+// 로그인 토큰을 같이 보내서 서버가 로그인 유저인지 확인한다.
+async function requestChatAnswer(message, history) {
+  const { data } = await supabase.auth.getSession()
+  const res = await fetch('/api/chat', {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${data.session?.access_token ?? ''}`,
+    },
+    body: JSON.stringify({ message, history }),
+  })
+  const body = await res.json().catch(() => null)
+  if (!res.ok) {
+    throw new Error(
+      typeof body?.detail === 'string'
+        ? body.detail
+        : `챗봇 서버에 연결하지 못했어요. 잠시 후 다시 시도해주세요. (HTTP ${res.status})`
+    )
+  }
+  return body.answer
+}
+
 export default function Dashboard({ onChangePassword, view, onViewChange }) {
   useFitScale(1600)
   const [question, setQuestion] = useState('')
@@ -48,6 +72,11 @@ export default function Dashboard({ onChangePassword, view, onViewChange }) {
   const [careerProjects, setCareerProjects] = useState(null)
   const [careerHistory, setCareerHistory] = useState(null) // 이력서(resume.parsed_data.career) 기반
   const [careerCerts, setCareerCerts] = useState(null)
+  const [chatSessions, setChatSessions] = useState(null) // null = 로딩 중, 최근 대화가 위로
+  const [activeSessionId, setActiveSessionId] = useState(null) // null = 아직 저장 안 된 새 채팅
+  const [sending, setSending] = useState(false)
+  // 답변을 기다리는 동안 다른 대화로 옮겨갔는지 판단하려면 최신 값이 필요해서 ref로도 들고 있는다
+  const activeSessionRef = useRef(null)
 
   useEffect(() => {
     document.documentElement.dataset.theme = theme
@@ -140,18 +169,131 @@ export default function Dashboard({ onChangePassword, view, onViewChange }) {
     setResumeListRequest((n) => n + 1)
   }
 
-  const handleAsk = (e) => {
+  // 좌측 "채팅 기록" — 사용자가 직접 삭제하기 전까지 chat_session/chat_message에 계속 남는다
+  useEffect(() => {
+    if (!profile?.id) return
+    let cancelled = false
+
+    async function loadChatSessions() {
+      const { data, error } = await supabase
+        .from('chat_session')
+        .select('id, title, updated_at')
+        .eq('user_id', profile.id)
+        .order('updated_at', { ascending: false })
+      if (cancelled) return
+      if (error) console.error('채팅 기록 조회 실패:', error)
+      setChatSessions(data ?? [])
+    }
+
+    loadChatSessions()
+    return () => {
+      cancelled = true
+    }
+  }, [profile?.id])
+
+  const selectSession = (id) => {
+    activeSessionRef.current = id
+    setActiveSessionId(id)
+  }
+
+  const resetChat = () => {
+    selectSession(null)
+    setMessages([])
+  }
+
+  const startNewChat = () => {
+    resetChat()
+    setQuestion('')
+    onViewChange('home')
+  }
+
+  const openSession = async (id) => {
+    selectSession(id)
+    setMessages([])
+    onViewChange('home')
+
+    const { data, error } = await supabase
+      .from('chat_message')
+      .select('role, content')
+      .eq('session_id', id)
+      .order('id')
+    if (activeSessionRef.current !== id) return // 불러오는 사이 다른 대화를 눌렀으면 버린다
+    if (error) {
+      setMessages([{ role: 'ai', text: `대화를 불러오지 못했어요: ${error.message}`, error: true }])
+      return
+    }
+    setMessages(data.map((m) => ({ role: m.role, text: m.content })))
+  }
+
+  const deleteSession = async (id) => {
+    if (!window.confirm('이 채팅 기록을 삭제할까요? 삭제하면 되돌릴 수 없어요.')) return
+
+    // chat_message는 on delete cascade라 대화방만 지우면 같이 지워진다
+    const { error } = await supabase.from('chat_session').delete().eq('id', id)
+    if (error) {
+      window.alert(`삭제 실패: ${error.message}`)
+      return
+    }
+    setChatSessions((prev) => (prev ?? []).filter((s) => s.id !== id))
+    if (activeSessionRef.current === id) resetChat()
+  }
+
+  const handleAsk = async (e) => {
     e.preventDefault()
     const text = question.trim()
-    if (!text) return
+    if (!text || sending || !profile?.id) return
 
-    // TODO: LLM API 연동 — 지금은 입력을 그대로 되돌려주는 임시 응답
-    setMessages((prev) => [
-      ...prev,
-      { role: 'user', text },
-      { role: 'ai', text },
-    ])
+    const history = messages.filter((m) => !m.error).map(({ role, text }) => ({ role, text }))
     setQuestion('')
+    setMessages((prev) => [...prev, { role: 'user', text }])
+    setSending(true)
+
+    let sessionId = activeSessionRef.current
+    try {
+      // 새 채팅의 첫 질문이면 그때 대화방을 만든다 — 질문 없이 빈 대화방이 쌓이지 않게
+      if (!sessionId) {
+        const { data, error } = await supabase
+          .from('chat_session')
+          .insert({ user_id: profile.id, title: text.slice(0, 30) })
+          .select('id, title, updated_at')
+          .single()
+        if (error) throw error
+        sessionId = data.id
+        selectSession(sessionId)
+        setChatSessions((prev) => [data, ...(prev ?? [])])
+      }
+
+      const { error: questionError } = await supabase
+        .from('chat_message')
+        .insert({ session_id: sessionId, user_id: profile.id, role: 'user', content: text })
+      if (questionError) throw questionError
+
+      const answer = await requestChatAnswer(text, history)
+
+      const { error: answerError } = await supabase
+        .from('chat_message')
+        .insert({ session_id: sessionId, user_id: profile.id, role: 'ai', content: answer })
+      if (answerError) throw answerError
+
+      // 방금 대화한 방을 채팅 기록 맨 위로 올린다
+      const updatedAt = new Date().toISOString()
+      await supabase.from('chat_session').update({ updated_at: updatedAt }).eq('id', sessionId)
+      setChatSessions((prev) => {
+        const current = (prev ?? []).find((s) => s.id === sessionId)
+        if (!current) return prev
+        return [{ ...current, updated_at: updatedAt }, ...prev.filter((s) => s.id !== sessionId)]
+      })
+
+      if (activeSessionRef.current === sessionId) {
+        setMessages((prev) => [...prev, { role: 'ai', text: answer }])
+      }
+    } catch (err) {
+      if (activeSessionRef.current === sessionId) {
+        setMessages((prev) => [...prev, { role: 'ai', text: `⚠️ ${err.message}`, error: true }])
+      }
+    } finally {
+      setSending(false)
+    }
   }
 
   const toggle = (index) =>
@@ -241,6 +383,47 @@ export default function Dashboard({ onChangePassword, view, onViewChange }) {
           ))}
         </ul>
 
+        <div className="chat-history">
+          <div className="chat-history-head">
+            <h2 className="section-label">채팅 기록</h2>
+            <button type="button" className="chat-history-new" onClick={startNewChat}>
+              + 새 채팅
+            </button>
+          </div>
+          {chatSessions === null ? (
+            <p className="chat-history-empty">불러오는 중...</p>
+          ) : chatSessions.length === 0 ? (
+            <p className="chat-history-empty">아직 채팅 기록이 없어요. 메인 화면에서 챗봇에게 질문해보세요!</p>
+          ) : (
+            <ul className="chat-history-list">
+              {chatSessions.map((session) => (
+                <li
+                  key={session.id}
+                  className={session.id === activeSessionId ? 'chat-history-item active' : 'chat-history-item'}
+                >
+                  <button
+                    type="button"
+                    className="chat-history-open"
+                    onClick={() => openSession(session.id)}
+                    title={session.title}
+                  >
+                    {session.title}
+                  </button>
+                  <button
+                    type="button"
+                    className="chat-history-delete"
+                    onClick={() => deleteSession(session.id)}
+                    aria-label="채팅 기록 삭제"
+                    title="삭제"
+                  >
+                    ×
+                  </button>
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
+
         <div className="sidebar-footer">
           <button
             type="button"
@@ -280,6 +463,7 @@ export default function Dashboard({ onChangePassword, view, onViewChange }) {
             question={question}
             setQuestion={setQuestion}
             messages={messages}
+            sending={sending}
             onAsk={handleAsk}
             checked={checked}
             onToggle={toggle}
@@ -423,13 +607,28 @@ export default function Dashboard({ onChangePassword, view, onViewChange }) {
   )
 }
 
-function Home({ question, setQuestion, messages, onAsk, checked, onToggle }) {
+// 챗봇 답변의 공고 링크(https://...)를 클릭 가능한 링크로 바꾼다
+const URL_PATTERN = /(https?:\/\/[^\s)]+)/g
+
+function renderWithLinks(text) {
+  return text.split(URL_PATTERN).map((part, i) =>
+    i % 2 === 1 ? (
+      <a key={i} href={part} target="_blank" rel="noreferrer">
+        {part}
+      </a>
+    ) : (
+      part
+    )
+  )
+}
+
+function Home({ question, setQuestion, messages, sending, onAsk, checked, onToggle }) {
   const chatEndRef = useRef(null)
   const inputRef = useRef(null)
 
   useEffect(() => {
     chatEndRef.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' })
-  }, [messages])
+  }, [messages, sending])
 
   // 입력 줄 수에 맞춰 높이 조절
   useEffect(() => {
@@ -457,10 +656,15 @@ function Home({ question, setQuestion, messages, onAsk, checked, onToggle }) {
             <span className="answer-placeholder">궁금한게 있으면 얼마든지 물어보라구!</span>
           ) : (
             messages.map((message, i) => (
-              <div className={`chat-row ${message.role}`} key={i}>
-                <p className="chat-bubble">{message.text}</p>
+              <div className={`chat-row ${message.role}${message.error ? ' error' : ''}`} key={i}>
+                <p className="chat-bubble">{renderWithLinks(message.text)}</p>
               </div>
             ))
+          )}
+          {sending && (
+            <div className="chat-row ai">
+              <p className="chat-bubble chat-bubble-pending">답변을 준비하고 있어요...</p>
+            </div>
           )}
           <div ref={chatEndRef} />
         </div>
@@ -474,7 +678,7 @@ function Home({ question, setQuestion, messages, onAsk, checked, onToggle }) {
             onChange={(e) => setQuestion(e.target.value)}
             onKeyDown={handleKeyDown}
           />
-          <button type="submit" className="ask-button" aria-label="질문 보내기">
+          <button type="submit" className="ask-button" aria-label="질문 보내기" disabled={sending}>
             <ArrowIcon />
           </button>
         </form>

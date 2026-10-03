@@ -400,3 +400,43 @@ alter table usertech add column if not exists level text;           -- 수준/�
 
 alter table project add column if not exists start_date text;       -- 시작일
 alter table project add column if not exists end_date text;         -- 종료일
+
+-- 13. AI 챗봇 채팅 기록 — 2026-10 추가
+--    chat_session = 대화방 하나(메인 화면 좌측 "채팅 기록"에 한 줄씩 표시),
+--    chat_message = 그 안의 질문/답변. 사용자가 직접 지우기 전까지 계속 보관한다.
+--    대화방을 지우면 메시지는 cascade로 같이 지워진다.
+--    저장은 프론트가 직접 하고(본인 것만 CRUD), 챗봇 API(frontend/api/chat.py)는 답변 생성만 한다.
+
+create table if not exists chat_session (
+  id         bigint generated always as identity primary key,
+  user_id    uuid not null references "user"(id) on delete cascade,
+  title      text not null default '새 채팅',
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now()
+);
+
+create table if not exists chat_message (
+  id         bigint generated always as identity primary key,
+  session_id bigint not null references chat_session(id) on delete cascade,
+  user_id    uuid not null references "user"(id) on delete cascade,
+  role       text not null check (role in ('user', 'ai')),
+  content    text not null,
+  created_at timestamptz not null default now()
+);
+
+create index if not exists chat_session_user_updated_idx on chat_session (user_id, updated_at desc);
+create index if not exists chat_message_session_idx on chat_message (session_id, id);
+
+alter table chat_session enable row level security;
+alter table chat_message enable row level security;
+
+create policy "chat_session_all_own" on chat_session
+  for all using (auth.uid() = user_id) with check (auth.uid() = user_id);
+
+-- 남의 대화방 id에 내 메시지를 끼워 넣지 못하게, 대화방 소유자도 같이 확인한다.
+create policy "chat_message_all_own" on chat_message
+  for all using (auth.uid() = user_id)
+  with check (
+    auth.uid() = user_id
+    and exists (select 1 from chat_session s where s.id = session_id and s.user_id = auth.uid())
+  );

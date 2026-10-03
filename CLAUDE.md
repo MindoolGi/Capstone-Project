@@ -72,6 +72,9 @@
 - `acceptedprofile` — 합격자 자소서 (embedding vector(1024), job_id로 Job에 직접 연결)
 - `matchresult` — 매칭 결과/점수 (tech_score, project_score, cert_score, edu_score, total_score, reason). `user_id`는 uuid.
 - `roadmap` — 단계별 학습 로드맵 (user_id, job_id, tech_id 3개 FK, step_order, is_completed). `user_id`는 uuid.
+- `chat_session` / `chat_message` — AI 챗봇 채팅 기록 (2026-10 추가, `docs/supabase_schema.sql` 13번 항목).
+  대화방 1개 = `chat_session`, 그 안의 질문/답변 = `chat_message`(role: `user`/`ai`). 사용자가 직접
+  삭제하기 전까지 보관, 대화방 삭제 시 메시지는 cascade. 저장은 프론트가 직접 함(본인 것만 RLS).
 
 **관계 요약**:
 - 1:N — University→User, Company→Job, User→Resume/Project, Job→AcceptedProfile, User/Job→MatchResult, User/Job/TechStack→RoadMap
@@ -257,7 +260,10 @@ Capstone-Project/
 ├── Claude Code Files/
 │   ├── collect_wanted.py         # 원티드(Wanted) 채용공고 크롤러 — company/techstack/job/jobtech에 직접 적재
 │   └── backfill_company_tags.py  # 이미 수집된 job 행의 company_tags 백필용 1회성 스크립트
-├── frontend/            # React + Vite
+├── frontend/            # React + Vite — Vercel 배포(Root Directory = frontend)
+│   ├── api/chat.py      # AI 챗봇 API(FastAPI + Gemini 자동 함수호출, Vercel Python 함수). POST /api/chat —
+│   │                    #   취업 컨설턴트 역할, 공고 질문이면 search_jobs로 job 테이블을 조회해 최대 10개 나열
+│   ├── requirements.txt # api/chat.py 의존성 (Vercel이 이걸 보고 설치)
 │   └── src/
 │       ├── supabaseClient.js   # Supabase 클라이언트 초기화 (.env 필요, frontend/.env.example 참고)
 │       ├── App.jsx              # 세션 상태(undefined/null/객체) 기반 라우팅
@@ -300,9 +306,15 @@ Capstone-Project/
   목업이라 제거함.
 - **채용공고 DB(`AdminJobs.jsx`)**: 크롤링된 12,000여 건의 채용공고를 검색/필터/페이지네이션으로
   둘러보는 관리자용 탭.
+- **AI 챗봇 + 채팅 기록 (2026-10)**: 메인 화면 채팅이 `frontend/api/chat.py`에 연결됨. 배포에선
+  Vercel Python 함수(`/api/chat`, 키는 Vercel 환경 변수 `GEMINI_API_KEY`/`SUPABASE_URL`/
+  `SUPABASE_SERVICE_KEY`), 로컬에선 `python frontend/api/chat.py`(8000번) + vite `/api` 프록시.
+  Gemini/service_role 키는 절대 `VITE_` 환경 변수로 넣지 말 것(브라우저 번들에 노출됨). 좌측 패널 "채팅 기록"에서 새 채팅/대화 열기/삭제. 프론트가 Supabase 로그인
+  토큰을 `Authorization` 헤더로 보내고 서버가 `auth.get_user`로 검증. 대화 맥락은 프론트가 `history`로
+  매 요청마다 넘겨주는 무상태(stateless) 구조. 원래 계획된 Spring Boot `/chat` API 대신 일단 FastAPI가
+  직접 받는 형태 — SSE 스트리밍은 아직 미적용.
 - 여전히 TODO인 것: 이력서 PDF 업로드 파싱(`Resume.jsx`/`MyPage.jsx`의 `handleUpload`는 `console.log`만
-  함), AI 챗봇 응답(`Dashboard.jsx`의 `handleAsk`는 입력을 그대로 되돌려주는 임시 응답), 목표기업 설정
-  화면.
+  함), 목표기업 설정 화면.
 - 라우팅 라이브러리 없음 — `App.jsx`가 세션 유무로 Login/Signup/FindPassword/Dashboard를 state로 전환,
   `Dashboard.jsx` 내부는 `view` state로 mypage/career/admin-jobs/home을 전환. 그래서 **브라우저 뒤로가기가
   앱 화면 사이를 이동시켜주지 않고 사이트 밖으로 나가버리는 문제가 있음**(알려진 이슈, 발표 후
