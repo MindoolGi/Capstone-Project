@@ -1,4 +1,4 @@
-"""Future Drive AI 챗봇 서버 (FastAPI + Gemini).
+"""Future Drive AI 챗봇 (FastAPI + Gemini) — Vercel Python 함수.
 
 역할: 취업 컨설턴트 전문가. "네트워크 엔지니어 관련 기업 찾아줘" 같은 질문이 오면
 Gemini가 search_jobs 함수를 호출해 Supabase job 테이블에서 실제 공고를 찾아 최대 10개
@@ -7,21 +7,18 @@ Gemini가 search_jobs 함수를 호출해 Supabase job 테이블에서 실제 �
 채팅 기록(chat_session/chat_message)은 프론트엔드가 Supabase에 직접 저장하고, 이 서버는
 매 요청마다 {message, history}를 받아 답변만 만들어 돌려준다 (상태 없음).
 
-준비:
-    pip install fastapi uvicorn google-genai supabase python-dotenv
+배포 (Vercel, Root Directory = frontend):
+    이 파일이 frontend/api/ 안에 있어서 Vercel이 자동으로 Python 함수로 배포하고,
+    사이트와 같은 도메인의 /api/chat 으로 연결된다. 패키지는 frontend/requirements.txt.
+    환경 변수는 Vercel 대시보드(Settings → Environment Variables)에 등록한다:
+        GEMINI_API_KEY, SUPABASE_URL, SUPABASE_SERVICE_KEY (+ 선택: GEMINI_MODEL)
 
-    프로젝트 루트의 .env (.env.example 참고):
-        GEMINI_API_KEY=...
-        GEMINI_MODEL=gemini-3.1-flash-lite   # 선택, 기본값과 동일
-        SUPABASE_URL=https://xxxx.supabase.co
-        SUPABASE_SERVICE_KEY=...             # service_role 키 — 서버 전용
+로컬 개발:
+    pip install -r frontend/requirements.txt
+    프로젝트 루트의 .env 에 위 환경 변수를 채운다 (.env.example 참고)
 
-사용:
-    python chatbot.py          # http://localhost:8000 에서 서버 실행 (프론트는 /api/chat 으로 호출)
-    python chatbot.py --cli    # 서버 없이 터미널에서 바로 대화 테스트
-
-    from chatbot import chat
-    chat("네트워크 엔지니어 관련 기업 찾아줘", [])
+    python frontend/api/chat.py          # http://127.0.0.1:8000 (vite 개발 서버가 /api 를 여기로 프록시)
+    python frontend/api/chat.py --cli    # 서버 없이 터미널에서 바로 대화 테스트
 """
 
 import os
@@ -41,8 +38,10 @@ from supabase import create_client
 if hasattr(sys.stdout, "reconfigure"):
     sys.stdout.reconfigure(encoding="utf-8")
 
-BASE = Path(__file__).resolve().parent
-load_dotenv(BASE / ".env")
+# 로컬에선 프로젝트 루트(.env)에서 읽는다. Vercel엔 .env 파일이 없고, 대시보드에 등록한
+# 환경 변수가 이미 들어와 있어서 이 줄은 아무것도 안 한다.
+ROOT = Path(__file__).resolve().parents[2]
+load_dotenv(ROOT / ".env")
 
 MODEL = os.getenv("GEMINI_MODEL", "gemini-3.1-flash-lite")
 MAX_JOBS = 10        # 한 번에 보여줄 공고 수
@@ -52,7 +51,10 @@ MAX_HISTORY = 20     # Gemini에 넘길 이전 대화 수 (너무 길면 토큰 
 def _require_env(name: str) -> str:
     value = os.getenv(name)
     if not value:
-        raise SystemExit(f"{BASE / '.env'} 에 {name} 가 없어. .env.example 을 참고해서 채워줘.")
+        raise RuntimeError(
+            f"환경 변수 {name} 가 없어. 로컬이면 {ROOT / '.env'} 에, "
+            "Vercel이면 Settings → Environment Variables 에 등록해줘."
+        )
     return value
 
 
@@ -188,7 +190,7 @@ def chat(message: str, history: list) -> str:
 
 
 # ---------------------------------------------------------------------------
-# 3. API 서버
+# 3. API — Vercel은 이 파일의 `app`을 찾아 /api/chat 요청을 그대로(경로 포함) 넘겨준다
 # ---------------------------------------------------------------------------
 app = FastAPI(title="Future Drive Chatbot")
 
@@ -210,7 +212,7 @@ class ChatResponse(BaseModel):
 def _verify_user(authorization: Optional[str]) -> str:
     """프론트가 보낸 Supabase 로그인 토큰을 검증하고 user id를 돌려준다.
 
-    로그인 안 한 사람이 서버를 직접 호출해서 Gemini 사용량을 써버리는 걸 막는 용도.
+    로그인 안 한 사람이 API를 직접 호출해서 Gemini 사용량을 써버리는 걸 막는 용도.
     """
     if not authorization or not authorization.startswith("Bearer "):
         raise HTTPException(status_code=401, detail="로그인이 필요해요.")
@@ -223,7 +225,7 @@ def _verify_user(authorization: Optional[str]) -> str:
     return result.user.id
 
 
-@app.post("/chat", response_model=ChatResponse)
+@app.post("/api/chat", response_model=ChatResponse)
 def chat_endpoint(req: ChatRequest, authorization: Optional[str] = Header(None)) -> ChatResponse:
     _verify_user(authorization)
     message = req.message.strip()

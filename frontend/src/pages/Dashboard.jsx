@@ -30,8 +30,9 @@ const TODOS = [
 
 const DEFAULT_BIO = '이곳에 자기소개를 해주세요!'
 
-// chatbot.py(FastAPI)에 질문을 보내고 답변을 받는다. /api는 vite.config.js의 프록시가
-// 로컬 챗봇 서버로 넘겨준다. 로그인 토큰을 같이 보내서 서버가 로그인 유저인지 확인한다.
+// 챗봇 API(frontend/api/chat.py, FastAPI)에 질문을 보내고 답변을 받는다. 배포에선 Vercel이
+// 같은 도메인의 /api/chat 함수로, 로컬에선 vite.config.js 프록시가 로컬 서버로 연결해준다.
+// 로그인 토큰을 같이 보내서 서버가 로그인 유저인지 확인한다.
 async function requestChatAnswer(message, history) {
   const { data } = await supabase.auth.getSession()
   const res = await fetch('/api/chat', {
@@ -47,7 +48,7 @@ async function requestChatAnswer(message, history) {
     throw new Error(
       typeof body?.detail === 'string'
         ? body.detail
-        : '챗봇 서버에 연결하지 못했어요. chatbot.py가 실행 중인지 확인해주세요.'
+        : '챗봇 서버에 연결하지 못했어요. 잠시 후 다시 시도해주세요.'
     )
   }
   return body.answer

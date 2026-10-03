@@ -405,7 +405,7 @@ alter table project add column if not exists end_date text;         -- 종료일
 --    chat_session = 대화방 하나(메인 화면 좌측 "채팅 기록"에 한 줄씩 표시),
 --    chat_message = 그 안의 질문/답변. 사용자가 직접 지우기 전까지 계속 보관한다.
 --    대화방을 지우면 메시지는 cascade로 같이 지워진다.
---    저장은 프론트가 직접 하고(본인 것만 CRUD), chatbot.py 서버는 답변 생성만 한다.
+--    저장은 프론트가 직접 하고(본인 것만 CRUD), 챗봇 API(frontend/api/chat.py)는 답변 생성만 한다.
 
 create table if not exists chat_session (
   id         bigint generated always as identity primary key,

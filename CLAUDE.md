@@ -253,8 +253,6 @@ total_score = tech_score×0.50 + project_score×0.30 + cert_score×0.10 + edu_sc
 
 ```
 Capstone-Project/
-├── chatbot.py           # AI 챗봇 서버(FastAPI + Gemini 자동 함수호출). POST /chat — 취업 컨설턴트 역할,
-│                        #   공고 질문이면 search_jobs로 job 테이블을 조회해 최대 10개 나열. 루트 .env 필요
 ├── AI/
 │   ├── capture.py       # Playwright로 잡코리아 공고 상세를 스크린샷(Captures/N.jpg)
 │   ├── ocr_engine.py    # PaddleOCR로 스크린샷에서 한글 텍스트 추출 → results.txt
@@ -262,7 +260,10 @@ Capstone-Project/
 ├── Claude Code Files/
 │   ├── collect_wanted.py         # 원티드(Wanted) 채용공고 크롤러 — company/techstack/job/jobtech에 직접 적재
 │   └── backfill_company_tags.py  # 이미 수집된 job 행의 company_tags 백필용 1회성 스크립트
-├── frontend/            # React + Vite
+├── frontend/            # React + Vite — Vercel 배포(Root Directory = frontend)
+│   ├── api/chat.py      # AI 챗봇 API(FastAPI + Gemini 자동 함수호출, Vercel Python 함수). POST /api/chat —
+│   │                    #   취업 컨설턴트 역할, 공고 질문이면 search_jobs로 job 테이블을 조회해 최대 10개 나열
+│   ├── requirements.txt # api/chat.py 의존성 (Vercel이 이걸 보고 설치)
 │   └── src/
 │       ├── supabaseClient.js   # Supabase 클라이언트 초기화 (.env 필요, frontend/.env.example 참고)
 │       ├── App.jsx              # 세션 상태(undefined/null/객체) 기반 라우팅
@@ -305,8 +306,10 @@ Capstone-Project/
   목업이라 제거함.
 - **채용공고 DB(`AdminJobs.jsx`)**: 크롤링된 12,000여 건의 채용공고를 검색/필터/페이지네이션으로
   둘러보는 관리자용 탭.
-- **AI 챗봇 + 채팅 기록 (2026-10)**: 메인 화면 채팅이 `chatbot.py`(`/api/chat` → vite 프록시 →
-  `127.0.0.1:8000`)에 연결됨. 좌측 패널 "채팅 기록"에서 새 채팅/대화 열기/삭제. 프론트가 Supabase 로그인
+- **AI 챗봇 + 채팅 기록 (2026-10)**: 메인 화면 채팅이 `frontend/api/chat.py`에 연결됨. 배포에선
+  Vercel Python 함수(`/api/chat`, 키는 Vercel 환경 변수 `GEMINI_API_KEY`/`SUPABASE_URL`/
+  `SUPABASE_SERVICE_KEY`), 로컬에선 `python frontend/api/chat.py`(8000번) + vite `/api` 프록시.
+  Gemini/service_role 키는 절대 `VITE_` 환경 변수로 넣지 말 것(브라우저 번들에 노출됨). 좌측 패널 "채팅 기록"에서 새 채팅/대화 열기/삭제. 프론트가 Supabase 로그인
   토큰을 `Authorization` 헤더로 보내고 서버가 `auth.get_user`로 검증. 대화 맥락은 프론트가 `history`로
   매 요청마다 넘겨주는 무상태(stateless) 구조. 원래 계획된 Spring Boot `/chat` API 대신 일단 FastAPI가
   직접 받는 형태 — SSE 스트리밍은 아직 미적용.
