@@ -24,11 +24,13 @@ Gemini가 search_jobs 함수를 호출해 Supabase job 테이블에서 실제 �
 import os
 import re
 import sys
+from functools import lru_cache
 from pathlib import Path
 from typing import Literal, Optional
 
 from dotenv import load_dotenv
-from fastapi import FastAPI, Header, HTTPException
+from fastapi import FastAPI, Header, HTTPException, Request
+from fastapi.responses import JSONResponse
 from google import genai
 from google.genai import types
 from pydantic import BaseModel
@@ -58,9 +60,17 @@ def _require_env(name: str) -> str:
     return value
 
 
-gemini = genai.Client(api_key=_require_env("GEMINI_API_KEY"))
-# service_role 키 — RLS 우회. 공고 조회와 로그인 토큰 검증에만 쓴다.
-db = create_client(_require_env("SUPABASE_URL"), _require_env("SUPABASE_SERVICE_KEY"))
+# 클라이언트는 첫 요청 때 만든다. 파일을 불러오는 시점에 만들면 환경 변수가 빠졌을 때
+# 함수 자체가 시작도 못 하고 죽어서(Vercel 500) 화면에선 원인을 알 수 없게 된다.
+@lru_cache
+def _gemini() -> genai.Client:
+    return genai.Client(api_key=_require_env("GEMINI_API_KEY"))
+
+
+@lru_cache
+def _db():
+    # service_role 키 — RLS 우회. 공고 조회와 로그인 토큰 검증에만 쓴다.
+    return create_client(_require_env("SUPABASE_URL"), _require_env("SUPABASE_SERVICE_KEY"))
 
 SYSTEM_PROMPT = f"""당신은 Future Drive의 취업 컨설턴트 전문가입니다.
 IT 직무 취업을 준비하는 사용자의 질문에 친절하고 구체적으로 답합니다.
@@ -103,7 +113,7 @@ def _clean_keyword(keyword: str) -> str:
 def _query_jobs(column: str, keywords: list, career: str, location: str,
                 exclude_ids: list, limit: int) -> list:
     query = (
-        db.table("job")
+        _db().table("job")
         .select(JOB_COLUMNS)
         .eq("is_closed", False)
         .or_(",".join(f"{column}.ilike.%{kw}%" for kw in keywords))
@@ -177,7 +187,7 @@ def chat(message: str, history: list) -> str:
 
     # 파이썬 함수를 tools에 넘기면 SDK가 Gemini의 함수 호출 요청을 받아 직접 실행하고,
     # 그 결과를 다시 Gemini에게 넘겨 최종 답변까지 받아온다 (자동 함수 호출).
-    response = gemini.models.generate_content(
+    response = _gemini().models.generate_content(
         model=MODEL,
         contents=contents,
         config=types.GenerateContentConfig(
@@ -193,6 +203,13 @@ def chat(message: str, history: list) -> str:
 # 3. API — Vercel은 이 파일의 `app`을 찾아 /api/chat 요청을 그대로(경로 포함) 넘겨준다
 # ---------------------------------------------------------------------------
 app = FastAPI(title="Future Drive Chatbot")
+
+
+@app.exception_handler(RuntimeError)
+def _config_error(_request: Request, exc: RuntimeError) -> JSONResponse:
+    # 환경 변수 누락 같은 설정 문제를 채팅창에 그대로 보여준다 (키 값 자체는 안 담김)
+    print(f"[설정 오류] {exc}")
+    return JSONResponse(status_code=500, content={"detail": f"서버 설정 오류: {exc}"})
 
 
 class ChatTurn(BaseModel):
@@ -216,8 +233,9 @@ def _verify_user(authorization: Optional[str]) -> str:
     """
     if not authorization or not authorization.startswith("Bearer "):
         raise HTTPException(status_code=401, detail="로그인이 필요해요.")
+    client = _db()  # 환경 변수 누락(RuntimeError)은 아래에서 삼키지 않고 위 핸들러로 보낸다
     try:
-        result = db.auth.get_user(authorization.removeprefix("Bearer "))
+        result = client.auth.get_user(authorization.removeprefix("Bearer "))
     except Exception:
         result = None
     if not result or not result.user:

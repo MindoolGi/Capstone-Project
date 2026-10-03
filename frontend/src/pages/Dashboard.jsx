@@ -48,7 +48,7 @@ async function requestChatAnswer(message, history) {
     throw new Error(
       typeof body?.detail === 'string'
         ? body.detail
-        : '챗봇 서버에 연결하지 못했어요. 잠시 후 다시 시도해주세요.'
+        : `챗봇 서버에 연결하지 못했어요. 잠시 후 다시 시도해주세요. (HTTP ${res.status})`
     )
   }
   return body.answer
