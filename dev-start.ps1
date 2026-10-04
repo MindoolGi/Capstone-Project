@@ -1,7 +1,8 @@
-# 로컬 개발용 서버 4개를 각각 새 PowerShell 창으로 띄운다.
+# 로컬 개발용 서버 5개를 각각 새 PowerShell 창으로 띄운다.
 #   - frontend/api/chat.py       (8000) — AI 챗봇
 #   - frontend/api/roadmap.py    (8001) — 취업 로드맵 생성
 #   - frontend/api/parse-pdf.py  (8002) — 이력서 PDF 분석
+#   - frontend/api/match.py      (8003) — 적합도 계산
 #   - frontend (vite)            (5173 기본) — 화면
 #
 # 사용법: 프로젝트 루트에서
@@ -24,6 +25,7 @@ function Start-DevWindow($title, $workDir, $command) {
 Start-DevWindow "chat.py (8000)"      $root               "python frontend/api/chat.py"
 Start-DevWindow "roadmap.py (8001)"   $root               "python frontend/api/roadmap.py"
 Start-DevWindow "parse-pdf.py (8002)" $root               "python frontend/api/parse-pdf.py"
+Start-DevWindow "match.py (8003)"     $root               "python frontend/api/match.py"
 Start-DevWindow "vite (frontend)"     (Join-Path $root 'frontend') "npm run dev"
 
-Write-Host "4개 서버를 새 창 4개로 띄웠어 — 각 창을 닫으면 그 서버만 꺼져."
+Write-Host "5개 서버를 새 창 5개로 띄웠어 — 각 창을 닫으면 그 서버만 꺼져."
