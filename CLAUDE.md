@@ -291,6 +291,14 @@ Capstone-Project/
 원티드 크롤러(`collect_wanted.py`)로 채용공고 12,061건을 실제 DB(`company`/`job`/`jobtech`/`techstack`)에
 수집 완료 (2026-09) — 더 이상 "URL 1개씩 수동 입력하는 PoC 수준"이 아님.
 
+**jobtech 커버리지 문제 발견 + 보정 (2026-10)**: 원티드 API의 `skill_tags` 필드(jobtech의
+유일한 원천)를 회사가 안 채운 공고가 많아서, 실제로는 12,061건 중 25.8%(3,111건)만
+jobtech가 있었다 — `description`엔 기술이 명시돼 있어도 구조화된 필드만 비어서 생긴
+문제(크롤러 버그 아님, `raw.job.skill_tags` 원본까지 확인함). `Claude Code Files/
+backfill_jobtech.py`로 jobtech가 0건인 공고만 골라 description을 techstack 사전(997개)과
+매칭해서 보정 — 기존에 있던 jobtech는 전혀 안 건드림(원티드 원본이 본문에 없는 내용을
+담은 경우도 있어서 덮어쓰면 위험). 결과: 커버리지 25.8% → 약 98.8%(145건만 여전히 빔).
+
 **프론트엔드 진행 상황 (2026-09 기준)**:
 - 로그인/회원가입/비밀번호 찾기·변경은 Supabase Auth로 **실제 동작**함:
   `Login.jsx`(이메일+비밀번호), `Signup.jsx`(OTP 인증 후 가입 + `user` 테이블에 이름/생년월일 저장),
