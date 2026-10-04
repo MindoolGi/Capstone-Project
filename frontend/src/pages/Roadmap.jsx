@@ -2,11 +2,16 @@ import { useEffect, useState } from 'react'
 import { supabase } from '../supabaseClient'
 import './Roadmap.css'
 
-// "취업 로드맵 → 목표기업 설정" 화면. 목표 기업(공고)을 고르면 frontend/api/roadmap.py
-// (FastAPI + Gemini)가 jobtech(요구 기술) vs usertech(내 마스터 풀)를 비교해서 부족한 기술을
-// 뽑고 자연어로 설명해준다. 그 결과(스텝 목록)는 roadmap 테이블에 저장되는데, 이 화면은
-// Spring Boot를 거치지 않고 Supabase를 직접 호출한다 — 다른 화면들(Resume.jsx, SpecPool.jsx 등)과
-// 같은 패턴이고, roadmap 테이블 RLS가 이미 본인 것만 되게 막아줘서 그대로 재사용 가능하다.
+// "취업 로드맵 → 목표기업 설정" 화면 (docs/ui-mockups/14_job-roadmap.png 레이아웃 기준).
+// 목표 기업(공고)을 고르면 frontend/api/roadmap.py(FastAPI + Gemini)가 jobtech(요구 기술)
+// vs usertech(내 마스터 풀)를 비교해서 부족한 기술을 뽑고 자연어로 설명해준다. 결과(스텝 목록)는
+// roadmap 테이블에 저장되는데, 이 화면은 Spring Boot를 거치지 않고 Supabase를 직접 호출한다 —
+// 다른 화면들(Resume.jsx, SpecPool.jsx 등)과 같은 패턴이고, roadmap 테이블 RLS가 이미 본인
+// 것만 되게 막아줘서 그대로 재사용 가능하다.
+//
+// 목업에는 "적합도 41%" 같은 점수 막대가 있지만 뺐다 — CLAUDE.md 6번 항목에서 "적합도 점수는
+// 화면에 노출하지 않는다"로 최종 결정됐기 때문(근거 없는 숫자를 보여주는 꼴이라). 대신 그 자리엔
+// 실제 집계값인 "로드맵 완료율"을 넣었다 — 이건 예측이 아니라 사실이라 보여줘도 되는 값.
 //
 // 주의: Gemini가 만든 자연어 설명(explanation)은 roadmap 테이블에 저장되는 값이 아니라 생성
 // 요청 응답에만 들어있다 — 그래서 방금 생성/재생성했을 때만 보이고, 예전에 만든 로드맵을 다시
@@ -19,6 +24,7 @@ export default function Roadmap({ profile, onBack }) {
   const [explanation, setExplanation] = useState('')
   const [actionError, setActionError] = useState('')
 
+  const [addOpen, setAddOpen] = useState(false)
   const [keyword, setKeyword] = useState('')
   const [debouncedKeyword, setDebouncedKeyword] = useState('')
   const [searchResults, setSearchResults] = useState([])
@@ -51,11 +57,16 @@ export default function Roadmap({ profile, onBack }) {
       entry.total += 1
       if (row.is_completed) entry.completed += 1
     }
-    setTargets([...byJob.values()])
+    const list = [...byJob.values()]
+    setTargets(list)
+    return list
   }
 
   useEffect(() => {
-    loadTargets()
+    loadTargets().then((list) => {
+      // 처음 들어왔을 때 설정된 목표가 있으면 첫 번째를 자동으로 열어준다(목업처럼 바로 내용이 보이게).
+      if (list && list.length > 0) openTarget(list[0].jobId)
+    })
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [profile?.id])
 
@@ -103,6 +114,7 @@ export default function Roadmap({ profile, onBack }) {
     setExplanation('')
     setSteps(null)
     setActionError('')
+    setAddOpen(false)
     const { data, error } = await supabase
       .from('roadmap')
       .select('id, step_order, is_completed, techstack(name)')
@@ -148,6 +160,7 @@ export default function Roadmap({ profile, onBack }) {
       )
       setKeyword('')
       setSearchResults([])
+      setAddOpen(false)
       await loadTargets()
     } catch (e) {
       setGenerateError(e.message)
@@ -175,125 +188,149 @@ export default function Roadmap({ profile, onBack }) {
       setActionError(error.message)
       return
     }
+    const list = await loadTargets()
     if (activeJobId === jobId) {
-      setActiveJobId(null)
-      setSteps(null)
-      setExplanation('')
+      if (list && list.length > 0) openTarget(list[0].jobId)
+      else {
+        setActiveJobId(null)
+        setSteps(null)
+        setExplanation('')
+      }
     }
-    loadTargets()
   }
 
   const activeTarget = targets?.find((t) => t.jobId === activeJobId)
+  const completionPct =
+    activeTarget && activeTarget.total > 0 ? Math.round((activeTarget.completed / activeTarget.total) * 100) : null
 
   return (
     <section className="panel cream roadmap">
-      <div className="roadmap-head">
+      <div className="roadmap-topbar">
         <h2 className="roadmap-title">취업 로드맵</h2>
-        <button type="button" className="roadmap-back" onClick={onBack}>
-          뒤로
-        </button>
+        <div className="roadmap-topbar-controls">
+          {targets && targets.length > 0 && (
+            <select
+              className="roadmap-select"
+              value={activeJobId ?? ''}
+              onChange={(e) => openTarget(Number(e.target.value))}
+            >
+              {targets.map((t) => (
+                <option key={t.jobId} value={t.jobId}>
+                  {t.companyName} · {t.title}
+                </option>
+              ))}
+            </select>
+          )}
+          <button type="button" className="roadmap-add-toggle" onClick={() => setAddOpen((v) => !v)}>
+            + 목표 기업 추가
+          </button>
+          <button type="button" className="roadmap-back" onClick={onBack}>
+            뒤로
+          </button>
+        </div>
       </div>
-      <p className="roadmap-subtitle">
-        목표 기업을 고르면 요구 기술과 내 스펙을 비교해서 부족한 부분을 짚어주고, 체크리스트로 관리할 수 있어요.
-      </p>
 
       {actionError && <p className="roadmap-error">{actionError}</p>}
 
-      <div className="roadmap-layout">
-        <aside className="roadmap-targets">
-          <h3 className="roadmap-section-label">목표 기업 목록</h3>
-          {targets === null ? (
-            <p className="roadmap-empty">불러오는 중...</p>
-          ) : targets.length === 0 ? (
-            <p className="roadmap-empty">아직 설정한 목표 기업이 없어요.</p>
-          ) : (
-            <ul className="roadmap-target-list">
-              {targets.map((t) => (
-                <li key={t.jobId}>
-                  <button
-                    type="button"
-                    className={t.jobId === activeJobId ? 'roadmap-target active' : 'roadmap-target'}
-                    onClick={() => openTarget(t.jobId)}
-                  >
-                    <span className="roadmap-target-title">{t.title}</span>
-                    <span className="roadmap-target-company">{t.companyName}</span>
-                    <span className="roadmap-target-progress">
-                      {t.completed}/{t.total} 완료
-                    </span>
+      {addOpen && (
+        <div className="roadmap-search">
+          <input
+            type="text"
+            autoFocus
+            placeholder="회사명 또는 직무명으로 검색"
+            value={keyword}
+            onChange={(e) => setKeyword(e.target.value)}
+          />
+          {searchResults.length > 0 && (
+            <ul className="roadmap-search-results">
+              {searchResults.map((job) => (
+                <li key={job.id}>
+                  <button type="button" onClick={() => generate(job.id)} disabled={generating}>
+                    <span className="roadmap-search-title">{job.title}</span>
+                    <span className="roadmap-search-company">{job.company?.name}</span>
                   </button>
                 </li>
               ))}
             </ul>
           )}
+          {generateError && <p className="roadmap-error">{generateError}</p>}
+        </div>
+      )}
 
-          <div className="roadmap-search">
-            <h3 className="roadmap-section-label">새 목표 기업 추가</h3>
-            <input
-              type="text"
-              placeholder="회사명 또는 직무명 검색"
-              value={keyword}
-              onChange={(e) => setKeyword(e.target.value)}
-            />
-            {searchResults.length > 0 && (
-              <ul className="roadmap-search-results">
-                {searchResults.map((job) => (
-                  <li key={job.id}>
-                    <button type="button" onClick={() => generate(job.id)} disabled={generating}>
-                      <span className="roadmap-search-title">{job.title}</span>
-                      <span className="roadmap-search-company">{job.company?.name}</span>
-                    </button>
-                  </li>
-                ))}
-              </ul>
-            )}
-            {generateError && <p className="roadmap-error">{generateError}</p>}
+      {targets === null ? (
+        <p className="roadmap-empty">불러오는 중...</p>
+      ) : generating ? (
+        <p className="roadmap-empty">분석 중이에요. 잠시만 기다려주세요...</p>
+      ) : !activeJobId ? (
+        <p className="roadmap-empty">
+          아직 설정한 목표 기업이 없어요. "+ 목표 기업 추가"로 관심 있는 공고를 검색해서 추가해보세요.
+        </p>
+      ) : (
+        <>
+          <div className="roadmap-banner">
+            {activeTarget?.companyName} · {activeTarget?.title}
           </div>
-        </aside>
 
-        <div className="roadmap-detail">
-          {generating ? (
-            <p className="roadmap-empty">분석 중이에요. 잠시만 기다려주세요...</p>
-          ) : !activeJobId ? (
-            <p className="roadmap-empty">왼쪽에서 목표 기업을 고르거나 새로 검색해서 추가해보세요.</p>
-          ) : (
-            <>
-              <div className="roadmap-detail-head">
-                <div>
-                  <h3>{activeTarget?.title}</h3>
-                  <p className="roadmap-detail-company">{activeTarget?.companyName}</p>
-                </div>
-                <div className="roadmap-detail-actions">
-                  <button type="button" onClick={() => generate(activeJobId)} disabled={generating}>
-                    다시 분석하기
-                  </button>
-                  <button type="button" className="roadmap-delete" onClick={() => deleteTarget(activeJobId)}>
-                    삭제
-                  </button>
-                </div>
+          {completionPct !== null && (
+            <div className="roadmap-progress">
+              <div className="roadmap-progress-track">
+                <div className="roadmap-progress-fill" style={{ width: `${completionPct}%` }} />
+              </div>
+              <span className="roadmap-progress-label">
+                로드맵 완료율 <b>{completionPct}%</b>
+              </span>
+            </div>
+          )}
+
+          <div className="roadmap-card">
+            <div className="roadmap-card-head">
+              <span className="roadmap-card-icon">📋</span>
+              <span>이러한 학습을 추천해요!</span>
+            </div>
+
+            <div className="roadmap-card-body">
+              <div className="roadmap-checklist-col">
+                {steps === null ? (
+                  <p className="roadmap-empty">불러오는 중...</p>
+                ) : steps.length === 0 ? (
+                  <p className="roadmap-empty">이미 요구 기술을 모두 갖추고 계세요! 🎉</p>
+                ) : (
+                  <ul className="roadmap-steps">
+                    {steps.map((step) => (
+                      <li key={step.id} className={step.is_completed ? 'roadmap-step done' : 'roadmap-step'}>
+                        <label>
+                          <input type="checkbox" checked={step.is_completed} onChange={() => toggleStep(step)} />
+                          <span>{step.techstack?.name}</span>
+                        </label>
+                      </li>
+                    ))}
+                  </ul>
+                )}
               </div>
 
-              {explanation && <p className="roadmap-explanation">{explanation}</p>}
+              <div className="roadmap-comment-col">
+                <div className="roadmap-comment-label">COMMENT</div>
+                {explanation ? (
+                  <p className="roadmap-comment-text">{explanation}</p>
+                ) : (
+                  <p className="roadmap-comment-placeholder">
+                    설명은 생성할 때만 보여줘요. 다시 보려면 아래 "다시 분석하기"를 눌러주세요.
+                  </p>
+                )}
+              </div>
+            </div>
+          </div>
 
-              {steps === null ? (
-                <p className="roadmap-empty">불러오는 중...</p>
-              ) : steps.length === 0 ? (
-                <p className="roadmap-empty">이미 요구 기술을 모두 갖추고 계세요! 🎉</p>
-              ) : (
-                <ul className="roadmap-steps">
-                  {steps.map((step) => (
-                    <li key={step.id} className={step.is_completed ? 'roadmap-step done' : 'roadmap-step'}>
-                      <label>
-                        <input type="checkbox" checked={step.is_completed} onChange={() => toggleStep(step)} />
-                        <span>{step.techstack?.name}</span>
-                      </label>
-                    </li>
-                  ))}
-                </ul>
-              )}
-            </>
-          )}
-        </div>
-      </div>
+          <div className="roadmap-detail-actions">
+            <button type="button" onClick={() => generate(activeJobId)} disabled={generating}>
+              다시 분석하기
+            </button>
+            <button type="button" className="roadmap-delete" onClick={() => deleteTarget(activeJobId)}>
+              삭제
+            </button>
+          </div>
+        </>
+      )}
     </section>
   )
 }

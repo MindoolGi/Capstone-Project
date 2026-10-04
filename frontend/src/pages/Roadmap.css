@@ -1,19 +1,52 @@
 .roadmap {
   display: flex;
   flex-direction: column;
-  gap: 4px;
+  gap: 18px;
 }
 
-.roadmap-head {
+.roadmap-topbar {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 16px;
+  flex-wrap: wrap;
 }
 
 .roadmap-title {
   margin: 0;
   color: var(--text-strong);
+}
+
+.roadmap-topbar-controls {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.roadmap-select {
+  border: 1px solid var(--border);
+  background: var(--surface-raised);
+  color: var(--text);
+  border-radius: 10px;
+  padding: 8px 12px;
+  font-size: 13.5px;
+  max-width: 220px;
+}
+
+.roadmap-add-toggle {
+  border: 1px dashed var(--border-dashed);
+  background: var(--surface-muted);
+  color: var(--text-soft);
+  border-radius: 10px;
+  padding: 8px 14px;
+  font-size: 13px;
+  cursor: pointer;
+}
+
+.roadmap-add-toggle:hover {
+  border-color: var(--text-strong);
+  background: var(--accent-soft-hover);
 }
 
 .roadmap-back {
@@ -25,11 +58,6 @@
   cursor: pointer;
 }
 
-.roadmap-subtitle {
-  margin: 4px 0 24px;
-  color: var(--text-muted);
-}
-
 .roadmap-error {
   background: var(--surface-muted);
   border: 1px solid var(--border-dashed);
@@ -37,84 +65,30 @@
   border-radius: 10px;
   padding: 10px 14px;
   font-size: 13.5px;
-  margin: 0 0 16px;
-}
-
-.roadmap-layout {
-  display: grid;
-  grid-template-columns: 280px minmax(0, 1fr);
-  gap: 28px;
-  align-items: start;
-}
-
-.roadmap-section-label {
-  font-size: 13px;
-  text-transform: uppercase;
-  letter-spacing: 0.06em;
-  color: var(--text-faint);
-  margin: 0 0 10px;
-}
-
-.roadmap-targets {
-  display: flex;
-  flex-direction: column;
-  gap: 28px;
+  margin: 0;
 }
 
 .roadmap-empty {
   color: var(--text-faint);
   font-size: 14px;
-  margin: 0;
+  margin: 4px 0;
 }
 
-.roadmap-target-list {
-  list-style: none;
-  margin: 0;
-  padding: 0;
+/* ── 새 목표 기업 검색 패널 ───────────────────────────── */
+.roadmap-search {
+  border: 1px solid var(--border);
+  background: var(--surface-raised);
+  border-radius: 12px;
+  padding: 14px 16px;
   display: flex;
   flex-direction: column;
   gap: 8px;
 }
 
-.roadmap-target {
-  width: 100%;
-  text-align: left;
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  border: 1px solid var(--border);
-  background: var(--surface-raised);
-  border-radius: 12px;
-  padding: 10px 14px;
-  cursor: pointer;
-}
-
-.roadmap-target.active {
-  border-color: var(--accent);
-  background: var(--accent-soft);
-}
-
-.roadmap-target-title {
-  font-weight: 600;
-  color: var(--text-strong);
-  font-size: 14px;
-}
-
-.roadmap-target-company {
-  color: var(--text-muted);
-  font-size: 12.5px;
-}
-
-.roadmap-target-progress {
-  color: var(--text-faint);
-  font-size: 12px;
-  margin-top: 2px;
-}
-
 .roadmap-search input {
   width: 100%;
   border: 1px solid var(--border);
-  background: var(--surface-raised);
+  background: var(--surface-muted);
   color: var(--text);
   border-radius: 10px;
   padding: 9px 12px;
@@ -123,7 +97,7 @@
 
 .roadmap-search-results {
   list-style: none;
-  margin: 8px 0 0;
+  margin: 0;
   padding: 0;
   display: flex;
   flex-direction: column;
@@ -134,8 +108,8 @@
   width: 100%;
   text-align: left;
   display: flex;
-  flex-direction: column;
-  gap: 2px;
+  align-items: baseline;
+  gap: 8px;
   border: 1px dashed var(--border-dashed);
   background: var(--surface-muted);
   border-radius: 10px;
@@ -153,62 +127,111 @@
   color: var(--text-faint);
 }
 
-.roadmap-detail {
-  background: var(--surface-raised);
+/* ── 선택된 목표 기업 배너 ───────────────────────────── */
+.roadmap-banner {
+  background: linear-gradient(135deg, #2f9e9e, #277f8f);
+  color: #fff;
+  font-weight: 600;
+  font-size: 15px;
+  border-radius: 12px;
+  padding: 14px 20px;
+}
+
+/* ── 완료율(실제 집계값) — 목업의 "적합도 41%" 막대 자리를
+   대신한다. 점수가 아니라 사실(roadmap 완료율)이라 노출 가능. ── */
+.roadmap-progress {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+}
+
+.roadmap-progress-track {
+  flex: 1;
+  height: 14px;
+  border-radius: 999px;
+  background: var(--surface-muted);
+  overflow: hidden;
+}
+
+.roadmap-progress-fill {
+  height: 100%;
+  border-radius: 999px;
+  background: linear-gradient(90deg, var(--accent-check), var(--accent-hover));
+  transition: width 0.3s ease;
+}
+
+.roadmap-progress-label {
+  flex: none;
+  font-size: 13px;
+  color: var(--text-muted);
+}
+
+.roadmap-progress-label b {
+  color: var(--text-strong);
+  font-size: 15px;
+}
+
+/* ── "이러한 학습을 추천해요!" 카드 ───────────────────── */
+.roadmap-card {
+  background: var(--panel-bg);
+  border: 1px solid var(--border);
   border-radius: 16px;
   box-shadow: var(--shadow-sm);
-  padding: 24px 28px;
-  min-height: 260px;
+  overflow: hidden;
 }
 
-.roadmap-detail-head {
+.roadmap-card-head {
   display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: 16px;
-  margin-bottom: 14px;
-}
-
-.roadmap-detail-head h3 {
-  margin: 0 0 4px;
-  color: var(--text-strong);
-}
-
-.roadmap-detail-company {
-  margin: 0;
-  color: var(--text-muted);
-  font-size: 13.5px;
-}
-
-.roadmap-detail-actions {
-  display: flex;
+  align-items: center;
   gap: 8px;
-  flex: none;
-}
-
-.roadmap-detail-actions button {
-  border: 1px solid var(--border);
-  background: var(--surface-raised);
-  color: var(--text-soft);
-  border-radius: 9px;
-  padding: 7px 13px;
-  font-size: 13px;
-  cursor: pointer;
-}
-
-.roadmap-delete {
-  color: #b3261e;
-  border-color: #e3b8b4 !important;
-}
-
-.roadmap-explanation {
+  padding: 14px 20px;
   background: var(--accent-soft);
-  border-radius: 12px;
-  padding: 14px 16px;
+  font-weight: 700;
+  color: var(--text-strong);
+  font-size: 14.5px;
+}
+
+.roadmap-card-icon {
+  font-size: 16px;
+}
+
+.roadmap-card-body {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.1fr);
+  gap: 0;
+}
+
+.roadmap-checklist-col {
+  padding: 18px 20px;
+  border-right: 1px solid var(--border);
+}
+
+.roadmap-comment-col {
+  padding: 18px 20px;
+}
+
+.roadmap-comment-label {
+  font-size: 11px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--text-faint);
+  font-weight: 700;
+  margin-bottom: 8px;
+}
+
+.roadmap-comment-text {
+  margin: 0;
   color: var(--text-soft);
-  font-size: 14px;
+  font-size: 13.5px;
+  line-height: 1.7;
+}
+
+.roadmap-comment-placeholder {
+  margin: 0;
+  color: var(--text-faint);
+  font-size: 13px;
   line-height: 1.6;
-  margin: 0 0 20px;
+  font-style: italic;
 }
 
 .roadmap-steps {
@@ -250,8 +273,32 @@
   accent-color: var(--accent-check);
 }
 
+.roadmap-detail-actions {
+  display: flex;
+  gap: 8px;
+}
+
+.roadmap-detail-actions button {
+  border: 1px solid var(--border);
+  background: var(--surface-raised);
+  color: var(--text-soft);
+  border-radius: 9px;
+  padding: 8px 16px;
+  font-size: 13px;
+  cursor: pointer;
+}
+
+.roadmap-delete {
+  color: #b3261e;
+  border-color: #e3b8b4 !important;
+}
+
 @media (max-width: 900px) {
-  .roadmap-layout {
+  .roadmap-card-body {
     grid-template-columns: 1fr;
+  }
+  .roadmap-checklist-col {
+    border-right: none;
+    border-bottom: 1px solid var(--border);
   }
 }
