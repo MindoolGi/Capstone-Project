@@ -160,7 +160,16 @@ def _explain(analysis: dict) -> str:
 
 def generate_roadmap(uid: str, job_id: int) -> dict:
     analysis = _gap_analysis(uid, job_id)
-    explanation = _explain(analysis)
+    has_requirements = bool(analysis["required"])
+
+    # 크롤링 과정에서 요구 기술(jobtech)이 아예 안 뽑힌 공고가 꽤 있다(제목에 "Java/Spring"이
+    # 있어도 jobtech가 0건인 경우도 흔함) — 이 경우 gap도 항상 비어서, Gemini를 불러
+    # "다 갖추셨어요!"라고 잘못 설명하게 두면 안 된다(실제로는 "비교할 데이터가 없다"가 맞는
+    # 상황). Gemini 호출 자체를 건너뛰고 솔직한 안내만 돌려준다 — 토큰도 아낌.
+    if not has_requirements:
+        explanation = "이 공고는 요구 기술 정보가 등록돼 있지 않아서 비교 분석을 할 수 없어요. 다른 공고를 선택해보세요."
+    else:
+        explanation = _explain(analysis)
 
     # 다시 생성하면 이전 로드맵은 교체한다(Spring Boot의 DELETE /roadmap/{jobId}와 같은 정책).
     _db().table("roadmap").delete().eq("user_id", uid).eq("job_id", job_id).execute()
@@ -192,7 +201,7 @@ def generate_roadmap(uid: str, job_id: int) -> dict:
         ]
         steps.sort(key=lambda s: s["stepOrder"])
 
-    return {"explanation": explanation, "steps": steps}
+    return {"explanation": explanation, "steps": steps, "hasRequirements": has_requirements}
 
 
 # ---------------------------------------------------------------------------
@@ -222,6 +231,7 @@ class RoadmapStep(BaseModel):
 class RoadmapResponse(BaseModel):
     explanation: str
     steps: list[RoadmapStep]
+    hasRequirements: bool
 
 
 @app.post("/api/roadmap", response_model=RoadmapResponse)

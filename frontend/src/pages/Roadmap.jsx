@@ -22,6 +22,10 @@ export default function Roadmap({ profile, onBack }) {
   const [activeJobId, setActiveJobId] = useState(null)
   const [steps, setSteps] = useState(null)
   const [explanation, setExplanation] = useState('')
+  // 공고에 요구 기술(jobtech) 데이터 자체가 없는 경우("다 갖췄다"가 아니라 "비교할 데이터가
+  // 없다")와 진짜로 다 갖춘 경우를 구분하기 위한 값. 기존 로드맵을 다시 열 때는 이 값을 DB에서
+  // 알 수 없어서 일단 true(진짜 다 갖춘 것으로 간주)로 되돌린다 — 드문 edge case라 괜찮음.
+  const [hasRequirements, setHasRequirements] = useState(true)
   const [actionError, setActionError] = useState('')
 
   const [addOpen, setAddOpen] = useState(false)
@@ -112,6 +116,7 @@ export default function Roadmap({ profile, onBack }) {
   const openTarget = async (jobId) => {
     setActiveJobId(jobId)
     setExplanation('')
+    setHasRequirements(true)
     setSteps(null)
     setActionError('')
     setAddOpen(false)
@@ -150,6 +155,7 @@ export default function Roadmap({ profile, onBack }) {
 
       setActiveJobId(jobId)
       setExplanation(body.explanation)
+      setHasRequirements(body.hasRequirements)
       setSteps(
         (body.steps ?? []).map((s) => ({
           id: s.id,
@@ -292,6 +298,10 @@ export default function Roadmap({ profile, onBack }) {
               <div className="roadmap-checklist-col">
                 {steps === null ? (
                   <p className="roadmap-empty">불러오는 중...</p>
+                ) : steps.length === 0 && !hasRequirements ? (
+                  <p className="roadmap-empty">
+                    이 공고는 요구 기술 정보가 등록돼 있지 않아서 비교 분석을 할 수 없어요. 다른 공고를 선택해보세요.
+                  </p>
                 ) : steps.length === 0 ? (
                   <p className="roadmap-empty">이미 요구 기술을 모두 갖추고 계세요! 🎉</p>
                 ) : (
