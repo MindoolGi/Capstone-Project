@@ -29,8 +29,8 @@
 | 영역 | 계획 | 실제(현재) | 비고 |
 |---|---|---|---|
 | 프론트엔드 | React | React + Vite | 구현 진행 중 |
-| 백엔드 | Spring Boot (Java) | **13개 엔드포인트 구현** (2026-10) | User/Job/Resume/Roadmap CRUD 담당, `docs/api-spec.md` 참고. Match API는 아직 |
-| AI 서버 | Python (FastAPI) | **3개 엔드포인트 구현** (2026-10) | Vercel Python 함수(`frontend/api/*.py`)로 챗봇·로드맵생성·PDF파싱 담당 |
+| 백엔드 | Spring Boot (Java) | **13개 엔드포인트 구현** (2026-10) | User/Job/Resume/Roadmap CRUD 담당, `docs/api-spec.md` 참고 |
+| AI 서버 | Python (FastAPI) | **5개 엔드포인트 구현** (2026-10) | Vercel Python 함수(`frontend/api/*.py`)로 챗봇·로드맵생성·PDF파싱·적합도계산 담당 |
 | DB | PostgreSQL(Supabase) + pgvector | 동일 | 17개 테이블(3번 항목 참고) |
 | AI/LLM | (미정, OpenAI 검토) | **Google Gemini (gemini-3.1-flash-lite)** | 비용 효율(무료 티어 有) + 이미 PoC 검증됨. preview 모델이므로 최종 제출 전 정식(GA) 버전 확인 필요 |
 | 크롤링 | Selenium + BeautifulSoup (HTML 파싱) | **Playwright(스크린샷) + PaddleOCR(한국어 OCR)** | 대부분의 채용공고가 이미지로만 되어 있어 HTML 파싱이 불가능해 방식 변경 |
@@ -102,8 +102,10 @@ ERD 다이어그램 이미지는 `docs/erd.png` 참고 (첨부, 구버전 — �
 
 **Job API (2)**: `GET /jobs?category={}&address={}&salary={}&keyword={}`, `GET /jobs/{job_id}`
 
-**Match API (2)**: `POST /match`(적합도 TOP N 조회), `GET /match/top?size={size}`(적합도 계산)
-> ⚠️ 알려진 이슈: 이름과 라우트가 서로 뒤바뀐 것으로 확인됨. `POST /match`가 "계산", `GET /match/top`이 "TOP N 조회"가 되도록 이름 정정 필요.
+**Match API (2)** — 1학기 기획 당시 계획, 구버전: `POST /match`(적합도 TOP N 조회), `GET /match/top?size={size}`(적합도 계산)
+> ⚠️ 이름/라우트 스왑 이슈까지 있던 구버전. **실제로는 `frontend/api/match.py`(FastAPI)로
+> 구현됨 — `POST /api/match`가 계산, `GET /api/match/top`이 TOP N 조회로 이름이 바로잡혔고,
+> 공식 자체도 재설계됨(6번 항목 참고). `docs/api-spec.md`가 최신.
 
 **Chat API (2)**: `POST /chat`(SSE 스트리밍 적용 예정 — 방학 중 계획에 추가됨), `GET /chat/history?session_id={}`
 
@@ -180,7 +182,10 @@ Spring Boot는 이 흐름에 관여하지 않는다 (JWT 검증만 담당).
 - AI 챗봇에 자연어로 질문 → `category`(직무), `address`(거주지 인접순), `salary`(연봉)를 최소조건으로 필터링,
   나머지는 `keyword`로 처리. 경력(`experience`)은 필터링 단계에서만 사용하고 점수화하지 않음.
 
-**2단계 — 적합도 계산** (가중합):
+**2단계 — 적합도 계산** (가중합) — ⚠️ 아래는 **1학기 기획 당시 계획(구버전)**. acceptedprofile
+(합격자소서)이 2026-10 기준 0건이라 `project_score`/`cert_score`를 이 공식대로 계산할
+방법이 없다는 게 확인돼서, 실제 구현(`frontend/api/match.py`)은 다르게 재설계됨 —
+아래 "Match API 재설계" 박스 참고.
 ```
 total_score = tech_score×0.50 + project_score×0.30 + cert_score×0.10 + edu_score×0.10
 ```
@@ -188,6 +193,23 @@ total_score = tech_score×0.50 + project_score×0.30 + cert_score×0.10 + edu_sc
 - `project_score`: BM25×0.4 + SentenceTransformer 임베딩 유사도×0.6 (사용자 프로젝트 설명 vs 합격자소서 프로젝트 내용)
 - `cert_score`: 카테고리 매칭 + NLP 유사도
 - `edu_score`: 학력·전공 키워드 매칭
+
+> **Match API 재설계 (2026-10, 실제 구현 기준)** — acceptedprofile 0건 문제로 위 공식을
+> 버리고 실제로 있는 데이터만으로 다시 짰다:
+> ```
+> total_score = tech_score×0.50 + relevance_score×0.35 + career_score×0.15
+> ```
+> - `tech_score`: 원안과 동일(JobTech vs UserTech)
+> - `relevance_score`: 내 프로젝트 설명 vs **공고 자체의 description** 임베딩 코사인 유사도
+>   (여러 프로젝트 중 최댓값) — 원안의 "합격자소서와의 유사도"를 "공고와의 관련성"으로
+>   재정의(데이터가 없어서). Gemini `gemini-embedding-001` 사용, 1024차원.
+> - `career_score`: 공고 요구 경력("신입"/"N~M년"/"N년 이상") vs 이력서 경력사항 합산 연차,
+>   규칙 기반 파싱
+> - `cert_score`는 뺐음 — 대체할 신호가 마땅치 않아서
+>
+> `POST /api/match`(계산, matchresult 테이블에 저장) / `GET /api/match/top?size=`(조회) —
+> 원래 계획(4번 항목)에 있던 이름/라우트 스왑 문제도 이 과정에서 바로잡힘. 점수는 여전히
+> 화면에 노출 안 함(아래 3단계 원칙 그대로 유지) — 공고 정렬용 내부 지표로만 사용.
 
 **3단계 — 사용자에게 실제로 보여주는 결과물: 점수가 아니라 AI 정성 진단 + 로드맵 — 2026-09 최종 결정**
 - "합격률 예측"이라는 목표 자체를 폐기한다. 라벨(합격/불합격) 데이터가 없어서 애초에 이 프로젝트
@@ -204,9 +226,9 @@ total_score = tech_score×0.50 + project_score×0.30 + cert_score×0.10 + edu_sc
   Spring Boot(`backend/`)가 조회/완료처리/삭제를, `Roadmap.jsx`가 화면을 맡는다(8번 항목 참고).
   다만 `acceptedprofile`(합격자소서, "회사가 중시하는 가치" 분석)은 아직 한 건도 수집되지 않아
   이번 버전엔 반영 안 됨 — `company_tags`만 참고 자료로 곁들임. 자격증 추천도 `roadmap` 테이블에
-  `cert_id` 컬럼이 없어 범위 밖(스키마 확장 필요해지면 나중에). `tech_score` 등 가중합 기반 "적합도
-  랭킹"(Match API)은 여전히 미착수 — 이 로드맵 기능은 그것과 무관하게 jobtech/usertech 비교만으로
-  동작한다.
+  `cert_id` 컬럼이 없어 범위 밖(스키마 확장 필요해지면 나중에). Match API(적합도 랭킹)는
+  2026-10에 공식을 재설계해서 구현 완료(아래 참고) — 이 로드맵 기능 자체는 그것과 무관하게
+  jobtech/usertech 비교만으로 독립적으로 동작한다.
 
 **이력서 여러 개 지원 — "마스터 풀 + 부분집합 선택" 구조로 최종 결정 (2026-09, 팀 논의 후 확정)**
 > ℹ️ 이것도 방향 전환이 있었다: ① 처음엔 "유저당 이력서 1개, project_score는 평균 대신 최댓값
@@ -342,8 +364,8 @@ backfill_jobtech.py`로 jobtech가 0건인 공고만 골라 description을 techs
   앱 화면 사이를 이동시켜주지 않고 사이트 밖으로 나가버리는 문제가 있음**(알려진 이슈, 발표 후
   `react-router-dom` 도입 검토 예정 — 10번 항목 참고). 화면이 늘어날수록(로드맵 추가로 더) 더더욱 필요.
 
-**미착수**: Match API(임베딩 기반 적합도 랭킹), 이력서 PDF 스캔본 OCR. 그 외 Spring Boot 백엔드·
-FastAPI AI 서버는 2026-10 기준 16개 엔드포인트 구현 완료(`docs/api-spec.md` 참고). DB(Supabase)는
+**미착수**: 이력서 PDF 스캔본 OCR. 그 외 Spring Boot 백엔드·FastAPI AI 서버(Match API 포함)는
+2026-10 기준 18개 엔드포인트 구현 완료(`docs/api-spec.md` 참고). DB(Supabase)는
 Auth·프로필(user)·Storage(avatars)·마스터 풀/이력서/로드맵/채팅 구조까지 완료.
 
 ## 9. 알려진 문서 간 불일치 (정리 필요)
@@ -358,7 +380,8 @@ Auth·프로필(user)·Storage(avatars)·마스터 풀/이력서/로드맵/채�
   "두 차례 방향 전환" 중 ①번 단계에 해당하며, 최종적으로 ②번(이메일 전용 로그인 + Supabase 내장
   OTP)으로 바뀌었다. 실제 코드(`Login.jsx`/`Signup.jsx`/`FindPassword.jsx`)와 이 문서의 5번 항목이
   최종본이고, PDF의 해당 항목은 참고용으로만 볼 것.
-- Match API 이름/라우트 스왑 (4번 항목 참고)
+- ~~Match API 이름/라우트 스왑~~ — 1학기 계획(4번 항목) 당시 이슈였고, 실제 구현
+  (`frontend/api/match.py`, 6번 항목)에서는 바로잡혀서 더 이상 해당 없음.
 - 로그인 5회 실패 시 30분 잠금 로직 — 원래는 자체 인증 기준으로 설계된 항목인데, Supabase Auth로
   전환하면서 로그인 시도 제한을 Supabase가 자체적으로 처리함. 앱 차원의 별도 잠금 로직을 유지할지,
   Supabase 기본 정책에 맡길지 팀 논의 필요 (미결정).

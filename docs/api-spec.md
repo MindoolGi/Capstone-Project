@@ -14,7 +14,7 @@
 | | 담당 | 실행 위치 | 인증 |
 |---|---|---|---|
 | **Spring Boot** (`backend/`) | User/Job/Resume/Roadmap의 단순 CRUD | 로컬 `:8080` (배포 미정) | Supabase JWT 검증 후, 호출자 본인의 토큰을 그대로 PostgREST에 포워딩 — RLS가 권한을 담당 |
-| **FastAPI** (`frontend/api/*.py`) | Gemini 호출이 필요한 기능(챗봇, 로드맵 생성, PDF 분석) | Vercel Python 함수 (로컬은 파일마다 별도 포트: 8000/8001/8002) | `auth.get_user(token)`으로 검증, DB 접근은 `service_role` 키(RLS 우회, user_id는 검증된 값만 사용) |
+| **FastAPI** (`frontend/api/*.py`) | Gemini 호출이 필요한 기능(챗봇, 로드맵 생성, PDF 분석, 적합도 계산) | Vercel Python 함수 (로컬은 파일마다 별도 포트: 8000~8003) | `auth.get_user(token)`으로 검증, DB 접근은 `service_role` 키(RLS 우회, user_id는 검증된 값만 사용) |
 
 두 서버 다 **Auth API가 없다** — 로그인/회원가입/비밀번호 찾기·재설정은 프론트가 Supabase Auth
 SDK로 직접 처리한다(CLAUDE.md 5번 항목). 아래 모든 엔드포인트는 `Authorization: Bearer <Supabase
@@ -143,6 +143,8 @@ access_token>` 헤더가 필요하다(명시된 예외 없음).
 | POST | `/api/chat` | `chat.py` | 8000 |
 | POST | `/api/roadmap` | `roadmap.py` | 8001 |
 | POST | `/api/parse-pdf` | `parse-pdf.py` | 8002 |
+| POST | `/api/match` | `match.py` | 8003 |
+| GET | `/api/match/top` | `match.py` | 8003 |
 
 ### `POST /api/chat`
 
@@ -182,16 +184,38 @@ PDF에서 텍스트를 뽑아(PyMuPDF) Gemini가 구조화된 JSON으로 변환�
 텍스트 레이어가 거의 없으면(스캔본 이미지 PDF) `422`로 명확히 거부 — PaddleOCR은 모델이 커서
 Vercel 서버리스 용량 제한에 안 맞아 이번 버전엔 안 넣음(CLAUDE.md 2번 항목 "이력서 파싱" 참고).
 
+### `POST /api/match` / `GET /api/match/top` (적합도 계산)
+
+CLAUDE.md 6번 항목의 원래 가중합 공식은 `acceptedprofile`(합격자소서)과의 비교를 전제로 하는데
+그 테이블이 0건이라 계산 불가 — 실제 있는 데이터만으로 공식을 재설계했다(CLAUDE.md 6번 "Match
+API 재설계" 박스 참고):
+```
+total_score = tech_score×0.50 + relevance_score×0.35 + career_score×0.15
+```
+`relevance_score`는 "합격자소서와의 유사도" 대신 "공고 자체 description과의 유사도"(Gemini
+`gemini-embedding-001` 임베딩, 1024차원), `career_score`는 공고 요구 경력 vs 이력서 경력 합산
+연차. `cert_score`는 뺐음(대체 신호 없음).
+
+`POST /api/match` 요청: `{ "category"?, "address"?, "keyword"?, "limit"? }`(기본 30, 최대 30 —
+공고 1건당 임베딩 1번씩 호출해서 너무 크면 느림). 응답: 점수 순 정렬된 배열, `matchresult`
+테이블에 저장(재계산 시 이전 결과 교체). `GET /api/match/top?size=`는 저장된 결과를 재계산 없이
+조회만.
+```json
+[{ "job_id": 16, "title": "...", "companyName": "...", "techScore": 0.5, "relevanceScore": 0.6,
+   "careerScore": 0.8, "totalScore": 0.58 }]
+```
+점수는 API 응답엔 있지만 **화면에 숫자로 노출하지 않는다**(CLAUDE.md 6번 결정 유지) — 공고
+정렬 순서를 정하는 내부 지표로만 쓸 것.
+
 ---
 
 ## 아직 안 만든 것
 
 | | 막힌 이유 |
 |---|---|
-| **Match API** (`POST /match`, `GET /match/top`) | `project_score` 계산에 BM25 + 문장 임베딩이 필요(CLAUDE.md 6번) — 임베딩 파이프라인 자체가 아직 없음. 화면에 점수를 노출하지 않기로 했어서(CLAUDE.md 6번) 우선순위도 낮음 |
 | `GET /chat/history` | 애초에 API가 필요 없음 — 채팅 기록은 프론트가 Supabase `chat_session`/`chat_message`를 직접 읽음(RLS로 본인 것만) |
 | `PATCH /user/email`, `PATCH /user/password` | 설계상 제외(위 User API 항목 참고) |
-| 목표 기업 설정 화면 | 화면 자체가 미구현이라 로드맵 생성(`POST /api/roadmap`)을 호출할 진입점이 아직 없음 |
+| 이력서 PDF 스캔본(이미지) OCR | PaddleOCR이 Vercel 서버리스 용량 제한에 안 맞아 보류 |
 
 ---
 
