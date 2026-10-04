@@ -171,24 +171,27 @@ def _config_error(_request: Request, exc: RuntimeError) -> JSONResponse:
 async def parse_pdf_endpoint(request: Request, authorization: Optional[str] = Header(None)) -> ParsedResume:
     _verify_user(authorization)
 
-    file_bytes = await request.body()
-    if not file_bytes:
-        raise HTTPException(status_code=400, detail="파일이 비어있어요.")
-
-    text = extract_text(file_bytes)
-    if len(text.strip()) < MIN_TEXT_LENGTH:
-        raise HTTPException(
-            status_code=422,
-            detail="PDF에서 텍스트를 거의 못 찾았어요. 스캔한 이미지 PDF는 아직 지원하지 않아요 "
-            "— 워드/한글에서 PDF로 내보낸 파일로 시도해주세요.",
-        )
-
+    # extract_text/parse_resume_text 안에서 안 잡힌 예외가 하나라도 새면 FastAPI가 바디 없는
+    # 맨 "Internal Server Error" 500을 그대로 내보내서, 프론트가 원인을 전혀 못 보여준다 —
+    # 그래서 이 핸들러 전체를 감싸서 항상 detail이 있는 JSON 에러로 바꿔준다.
     try:
+        file_bytes = await request.body()
+        if not file_bytes:
+            raise HTTPException(status_code=400, detail="파일이 비어있어요.")
+
+        text = extract_text(file_bytes)
+        if len(text.strip()) < MIN_TEXT_LENGTH:
+            raise HTTPException(
+                status_code=422,
+                detail="PDF에서 텍스트를 거의 못 찾았어요. 스캔한 이미지 PDF는 아직 지원하지 않아요 "
+                "— 워드/한글에서 PDF로 내보낸 파일로 시도해주세요.",
+            )
+
         return parse_resume_text(text)
     except HTTPException:
         raise
     except Exception as e:
-        print(f"[PDF 파싱 실패] {e}")
+        print(f"[PDF 파싱 실패] {type(e).__name__}: {e}")
         raise HTTPException(status_code=502, detail="이력서 분석에 실패했어요. 잠시 후 다시 시도해주세요.")
 
 
