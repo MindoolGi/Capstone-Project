@@ -85,6 +85,9 @@ ERD 다이어그램 이미지는 `docs/erd.png` 참고 (첨부, 구버전 — �
 
 ## 4. API 명세 (7그룹 27개 — Notion 보드 기준)
 
+> ⚠️ **이 섹션은 1학기 기획 단계 계획이라 구버전이다.** 실제 구현된 API(Spring Boot + FastAPI
+> 2개 서버로 역할이 나뉨, 2026-10 기준)는 `docs/api-spec.md` 참고 — 그쪽이 최신 실제 구현 기준.
+
 **Auth API — Supabase Auth 도입으로 대부분 삭제 (2026-09 변경)**
 > 원래 계획된 7개(`login`, `register`, `check-id`, `send-code`, `verify-code`, `find-id`, `reset-password`)는
 > 전부 폐기. 로그인/회원가입/비밀번호 찾기·재설정은 **프론트엔드가 Supabase JS SDK로 직접 처리**한다

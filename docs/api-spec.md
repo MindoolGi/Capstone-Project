@@ -1,0 +1,201 @@
+# Future Drive API 명세서 (2026-10 기준, 실제 구현 반영)
+
+> **우선순위 안내**: CLAUDE.md 4번 항목에 있는 "7그룹 27개(Notion 보드 기준)" 명세는 1학기 기획
+> 단계의 계획이고, 실제로는 Auth API가 전부 삭제되는 등 많이 달라졌다. **이 문서가 최신 실제
+> 구현 기준**이고, CLAUDE.md 4번 항목은 참고용(구버전)으로 남겨둔다. 두 문서가 어긋나면 이 문서를
+> 따를 것.
+
+## 아키텍처 요약
+
+서버가 2개로 나뉘어 있다 — 원래는 "백엔드 1개(Spring Boot)"로 계획했지만, Gemini 호출이
+필요한 기능(AI 챗봇, 로드맵 생성, 이력서 PDF 분석)과 아닌 기능(단순 CRUD)이 섞여있어서 자연스럽게
+역할이 나뉘었다.
+
+| | 담당 | 실행 위치 | 인증 |
+|---|---|---|---|
+| **Spring Boot** (`backend/`) | User/Job/Resume/Roadmap의 단순 CRUD | 로컬 `:8080` (배포 미정) | Supabase JWT 검증 후, 호출자 본인의 토큰을 그대로 PostgREST에 포워딩 — RLS가 권한을 담당 |
+| **FastAPI** (`frontend/api/*.py`) | Gemini 호출이 필요한 기능(챗봇, 로드맵 생성, PDF 분석) | Vercel Python 함수 (로컬은 파일마다 별도 포트: 8000/8001/8002) | `auth.get_user(token)`으로 검증, DB 접근은 `service_role` 키(RLS 우회, user_id는 검증된 값만 사용) |
+
+두 서버 다 **Auth API가 없다** — 로그인/회원가입/비밀번호 찾기·재설정은 프론트가 Supabase Auth
+SDK로 직접 처리한다(CLAUDE.md 5번 항목). 아래 모든 엔드포인트는 `Authorization: Bearer <Supabase
+access_token>` 헤더가 필요하다(명시된 예외 없음).
+
+---
+
+## Spring Boot (`backend/`, `:8080`)
+
+### User API
+
+| Method | Path | 설명 |
+|---|---|---|
+| GET | `/user/me` | 내 프로필 전체(`user` 테이블 행 그대로) |
+| GET | `/user/summary` | 대시보드 사이드바용 — 내 스펙/자격증/프로젝트/커리어 요약 |
+| PATCH | `/user/name` | 이름 변경 |
+| PUT | `/user/profile-image` | 프로필 사진 업로드(Supabase Storage `avatars` 버킷 프록시) |
+
+**`GET /user/summary` 응답**
+```json
+{
+  "skills": ["Python", "SQL"],
+  "projects": [{ "title": "...", "description": "...", "start_date": "...", "end_date": "..." }],
+  "certs": [{ "name": "정보처리기사", "grade": "1급" }],
+  "career": [ /* 기본 이력서의 parsed_data.career 그대로 */ ]
+}
+```
+
+**`PATCH /user/name` 요청**: `{ "name": "홍길동" }`
+
+**`PUT /user/profile-image` 요청**: raw 바이너리 바디 + `Content-Type: image/*` (JSON 아님). 응답은
+갱신된 `user` 행(`avatar_url`에 캐시무효화용 `?v=timestamp` 쿼리 포함).
+
+> `PATCH /user/email`, `PATCH /user/password`는 **의도적으로 만들지 않음** — 이메일은 표시만 하고
+> 변경 불가로 결정됐고(CLAUDE.md 8번), 비밀번호는 Supabase Auth를 프론트가 직접 호출한다(CLAUDE.md
+> 5번). 둘 다 Spring Boot가 관여할 일이 없다.
+
+### Job API
+
+| Method | Path | 설명 |
+|---|---|---|
+| GET | `/jobs?category=&address=&salary=&keyword=&page=&size=` | 채용공고 목록(필터+페이지네이션) |
+| GET | `/jobs/{jobId}` | 공고 상세 |
+
+필터는 전부 선택: `category`(정확히 일치), `address`(부분일치), `keyword`(제목·회사명 부분일치),
+`salary`(이 값 이상 **또는 비공개(NULL)** — CLAUDE.md 6번 항목대로 비공개 공고를 안 걸러냄). 기본
+`page=0&size=20`, `source=wanted`, `is_closed=false`만 보여줌.
+
+**`GET /jobs` 응답**
+```json
+{ "items": [ { "id": 1, "title": "...", "category": "518", "address": "...", "salary": null,
+    "career": "신입", "is_closed": false, "due_date": null, "url": "...",
+    "company": { "name": "...", "industry": "..." },
+    "jobtech": [ { "techstack": { "name": "Python" } } ] } ],
+  "total": 12061, "page": 0, "size": 20 }
+```
+
+**`GET /jobs/{jobId}`**: 위 항목 + `description`, `status`, `company_tags`, `posted_at` 포함.
+
+### Resume API
+
+| Method | Path | 설명 |
+|---|---|---|
+| GET | `/resume` | 내 이력서 목록 (`id`, `title`) |
+| GET | `/resume/{resumeId}` | 이력서 상세 |
+| PUT | `/resume/{resumeId}` | 이력서 저장 |
+
+`personal`/`education`/`career`/`project`/`license`/`skills` 전부 같은 모양의 항목
+`{ period, periodSub, title, note }`를 쓴다(Resume.jsx SECTIONS 관례). **`skills`만 예외** —
+`period`에 기술명, `title`에 수준/설명이 들어간다(simple 섹션이라 그런 자리바꿈이 있음).
+
+`project`/`license`/`skills`는 유저 전체 "마스터 풀"(CLAUDE.md 6번 "마스터 풀 + 부분집합" 구조)에서
+이 이력서가 포함하기로 선택한 것만 읽어온다 — `personal`/`education`/`career`만 이력서별 스냅샷.
+
+**`GET /resume/{resumeId}` / `PUT` 요청·응답 공통 모양**
+```json
+{
+  "title": "...",
+  "personal": { "name": "...", "birth": "...", "phone": "...", "address": "..." },
+  "education": [{ "period": "...", "periodSub": "...", "title": "...", "note": "..." }],
+  "career": [{ "period": "...", "periodSub": "...", "title": "...", "note": "..." }],
+  "project": [{ "period": "...", "periodSub": "...", "title": "...", "note": "..." }],
+  "license": [{ "period": "...", "periodSub": "...", "title": "...", "note": "..." }],
+  "skills": [{ "period": "기술명", "periodSub": "", "title": "수준", "note": "" }]
+}
+```
+> `GET` 응답의 `personal`은 Resume.jsx 내부 state에서는 4개 고정 행 배열로 쓰이지만, API 레벨에서는
+> `{name, birth, phone, address}` 플랫 객체로 주고받는다 — UI 전용 표현은 프론트에서만 변환한다.
+
+`PUT`은 중복 제목/이름을 dedupe(첫 번째만 유지)한 뒤 저장하므로, 같은 이름을 두 번 보내도 에러
+없이 하나만 반영된다.
+
+### Roadmap API (생성 제외)
+
+| Method | Path | 설명 |
+|---|---|---|
+| GET | `/roadmap/jobs` | 로드맵을 만들어둔 공고 목록 + 공고별 완료/전체 스텝 개수(실제 집계값) |
+| GET | `/roadmap/{jobId}` | 그 공고의 스텝 전체(순서대로) |
+| PATCH | `/roadmap/{id}/complete` | 스텝 완료/미완료 토글 — 요청 `{ "completed": true }` |
+| DELETE | `/roadmap/{jobId}` | 그 공고의 로드맵 전체 삭제 |
+
+**`GET /roadmap/jobs` 응답**
+```json
+[{ "jobId": 12227, "title": "...", "companyName": "...", "total": 5, "completed": 2 }]
+```
+
+**`GET /roadmap/{jobId}` 응답**
+```json
+[{ "id": 3, "step_order": 1, "is_completed": false, "techstack": { "name": "GitHub" } }]
+```
+
+> **생성(`POST /roadmap`)은 Spring Boot에 없다** — 아래 FastAPI `POST /api/roadmap`이 담당한다
+> (Gemini 설명이 필요해서). 둘이 같은 `roadmap` 테이블을 공유한다 — Python이 만들고 Java가 읽는
+> 구조.
+
+---
+
+## FastAPI / Vercel Python 함수 (`frontend/api/*.py`)
+
+배포 시 `frontend/api/<파일명>.py` 하나당 같은 도메인의 `/api/<파일명>` 함수가 된다(Vercel 자동
+라우팅). 로컬 개발 시엔 파일마다 별도 프로세스/포트로 띄우고 `vite.config.js`가 경로별로
+프록시한다.
+
+| Method | Path | 파일 | 로컬 포트 |
+|---|---|---|---|
+| POST | `/api/chat` | `chat.py` | 8000 |
+| POST | `/api/roadmap` | `roadmap.py` | 8001 |
+| POST | `/api/parse-pdf` | `parse-pdf.py` | 8002 |
+
+### `POST /api/chat`
+
+AI 챗봇 — 취업 컨설턴트 역할. 채용공고 질문이면 Gemini가 `search_jobs` 함수를 자동 호출해 `job`
+테이블에서 실제 공고를 찾아 최대 10개 보여준다(지어내지 않음). 무상태 — 대화 맥락은 매 요청마다
+프론트가 `history`로 넘긴다. 채팅 기록 저장(`chat_session`/`chat_message`)은 이 API가 아니라
+**프론트가 Supabase에 직접** 한다.
+
+요청: `{ "message": "...", "history": [{ "role": "user" | "ai", "text": "..." }] }`
+응답: `{ "answer": "..." }`
+
+### `POST /api/roadmap` (로드맵 생성)
+
+목표 공고(`job_id`)의 `jobtech`(요구 기술)와 내 `usertech`(마스터 풀)를 비교해 부족한 기술을 뽑고,
+Gemini가 자연어로 설명한다. 부족한 기술은 `roadmap` 테이블에 단계별로 저장됨 — 다시 생성하면
+이전 로드맵은 삭제 후 교체. `acceptedprofile`은 아직 데이터가 0건이라 이번 버전엔 참고 안 함
+(company_tags만 설명에 곁들임). 자격증 추천은 `roadmap` 테이블에 `cert_id` 컬럼이 없어 범위 밖.
+
+요청: `{ "job_id": 12227 }`
+응답:
+```json
+{ "explanation": "Django와 Python은 탄탄하게 갖추셨고, GitHub·MySQL 경험을 보완하시면...",
+  "steps": [{ "id": 3, "techId": 17, "techName": "GitHub", "stepOrder": 1, "isCompleted": false }] }
+```
+공고를 못 찾으면 `404`. 이미 요구 기술을 다 갖췄으면 `steps: []` + 격려 메시지.
+
+### `POST /api/parse-pdf` (이력서 PDF 분석)
+
+PDF에서 텍스트를 뽑아(PyMuPDF) Gemini가 구조화된 JSON으로 변환한다. **DB에 저장하지 않고 구조화된
+결과만 반환** — 실제 저장은 사용자가 Resume 편집 화면에서 확인/수정 후 기존 저장(`PUT
+/resume/{id}`)으로 한다.
+
+요청: raw PDF 바이너리 바디 + `Content-Type: application/pdf`
+응답: Resume API와 동일한 `personal`/`education`/`career`/`project`/`license`/`skills` 모양(단,
+`personal`은 `{name, birth, phone, address}` 플랫 객체).
+
+텍스트 레이어가 거의 없으면(스캔본 이미지 PDF) `422`로 명확히 거부 — PaddleOCR은 모델이 커서
+Vercel 서버리스 용량 제한에 안 맞아 이번 버전엔 안 넣음(CLAUDE.md 2번 항목 "이력서 파싱" 참고).
+
+---
+
+## 아직 안 만든 것
+
+| | 막힌 이유 |
+|---|---|
+| **Match API** (`POST /match`, `GET /match/top`) | `project_score` 계산에 BM25 + 문장 임베딩이 필요(CLAUDE.md 6번) — 임베딩 파이프라인 자체가 아직 없음. 화면에 점수를 노출하지 않기로 했어서(CLAUDE.md 6번) 우선순위도 낮음 |
+| `GET /chat/history` | 애초에 API가 필요 없음 — 채팅 기록은 프론트가 Supabase `chat_session`/`chat_message`를 직접 읽음(RLS로 본인 것만) |
+| `PATCH /user/email`, `PATCH /user/password` | 설계상 제외(위 User API 항목 참고) |
+| 목표 기업 설정 화면 | 화면 자체가 미구현이라 로드맵 생성(`POST /api/roadmap`)을 호출할 진입점이 아직 없음 |
+
+---
+
+## 실제 동작 검증 방식
+
+전부 실제 테스트 Supabase 계정(service_role 키로 즉석 생성 → 로그인해서 진짜 JWT 발급 → 호출 →
+테스트 끝나고 계정/데이터 삭제)으로 검증했고, 무인증 요청은 전부 `401`을 반환하는 것까지 확인했다.
