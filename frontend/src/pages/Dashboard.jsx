@@ -481,6 +481,7 @@ export default function Dashboard({ onChangePassword, view, onViewChange }) {
           <Roadmap profile={profile} onBack={() => onViewChange('home')} />
         ) : (
           <Home
+            profile={profile}
             question={question}
             setQuestion={setQuestion}
             messages={messages}
@@ -654,7 +655,7 @@ function renderWithLinks(text) {
   )
 }
 
-function Home({ question, setQuestion, messages, sending, onAsk, checked, onToggle }) {
+function Home({ profile, question, setQuestion, messages, sending, onAsk, checked, onToggle }) {
   const chatEndRef = useRef(null)
   const inputRef = useRef(null)
 
@@ -716,6 +717,8 @@ function Home({ question, setQuestion, messages, sending, onAsk, checked, onTogg
         </form>
       </section>
 
+      <RecommendedJobs profile={profile} />
+
       <section className="panel cream todo">
         <div className="todo-head">
           <h2 className="todo-title">TO-DO LIST</h2>
@@ -737,6 +740,111 @@ function Home({ question, setQuestion, messages, sending, onAsk, checked, onTogg
         </ul>
       </section>
     </>
+  )
+}
+
+// "맞춤 공고 추천" — frontend/api/match.py(FastAPI + Gemini 임베딩)가 계산한 적합도 순으로
+// 공고를 보여준다. 숫자 점수는 화면에 안 보여줌(CLAUDE.md 6번 "적합도 점수 비노출" 결정) —
+// 순서로만 보여주고, 겹치는 기술 태그만 참고용으로 곁들인다.
+// 먼저 저장된 결과(GET /api/match/top, 빠름)를 보고, 아직 계산한 적이 없으면(처음 로그인 등)
+// 그때만 새로 계산한다(POST /api/match, 임베딩 호출이 들어가서 좀 더 걸림).
+function RecommendedJobs({ profile }) {
+  const [items, setItems] = useState(null) // null=로딩 중, [] = 추천할 공고 없음
+  const [refreshing, setRefreshing] = useState(false)
+  const [error, setError] = useState('')
+
+  const authHeader = async () => {
+    const { data: sessionData } = await supabase.auth.getSession()
+    return `Bearer ${sessionData.session?.access_token ?? ''}`
+  }
+
+  const recompute = async () => {
+    setRefreshing(true)
+    setError('')
+    try {
+      const res = await fetch('/api/match', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: await authHeader() },
+        body: JSON.stringify({ limit: 15 }),
+      })
+      const body = await res.json().catch(() => null)
+      if (!res.ok) {
+        throw new Error(
+          typeof body?.detail === 'string' ? body.detail : `추천 공고 계산에 실패했어요. (HTTP ${res.status})`
+        )
+      }
+      setItems(body.slice(0, 5))
+    } catch (e) {
+      setError(e.message)
+    } finally {
+      setRefreshing(false)
+    }
+  }
+
+  useEffect(() => {
+    if (!profile?.id) return
+    let cancelled = false
+
+    async function load() {
+      try {
+        const res = await fetch('/api/match/top?size=5', { headers: { Authorization: await authHeader() } })
+        const body = await res.json().catch(() => null)
+        if (cancelled) return
+        if (res.ok && Array.isArray(body) && body.length > 0) {
+          setItems(body)
+          return
+        }
+      } catch {
+        // 조회 실패해도 아래에서 새로 계산 시도
+      }
+      if (!cancelled) await recompute()
+    }
+
+    load()
+    return () => {
+      cancelled = true
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [profile?.id])
+
+  return (
+    <section className="panel cream recommended">
+      <div className="recommended-head">
+        <h2 className="recommended-title">맞춤 공고 추천</h2>
+        <button type="button" className="more-button" onClick={recompute} disabled={refreshing}>
+          {refreshing ? '분석 중...' : '다시 추천받기'}
+        </button>
+      </div>
+      <p className="recommended-subtitle">내 기술·프로젝트·경력을 바탕으로 관련 있는 공고를 모아봤어.</p>
+
+      {error && <p className="recommended-error">{error}</p>}
+
+      {items === null ? (
+        <p className="recommended-empty">분석 중이에요...</p>
+      ) : items.length === 0 ? (
+        <p className="recommended-empty">추천할 공고가 아직 없어요. 경력 수정에서 기술·프로젝트를 등록해보세요.</p>
+      ) : (
+        <ul className="recommended-list">
+          {items.map((item) => (
+            <li key={item.job_id} className="recommended-item">
+              <a href={item.url} target="_blank" rel="noreferrer" className="recommended-link">
+                <span className="recommended-job-title">{item.title}</span>
+                <span className="recommended-company">{item.companyName}</span>
+              </a>
+              {item.techNames?.length > 0 && (
+                <div className="recommended-tags">
+                  {item.techNames.slice(0, 5).map((name) => (
+                    <span key={name} className="recommended-tag">
+                      {name}
+                    </span>
+                  ))}
+                </div>
+              )}
+            </li>
+          ))}
+        </ul>
+      )}
+    </section>
   )
 }
 

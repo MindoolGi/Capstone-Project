@@ -226,7 +226,7 @@ def compute_matches(uid: str, token: str, filters: dict, limit: int) -> list[dic
 
     query = (
         db.table("job")
-        .select("id,title,career,company(name),jobtech(techstack(name))")
+        .select("id,title,career,url,company(name),jobtech(techstack(name))")
         .eq("is_closed", False)
         .order("id", desc=True)
         .limit(limit)
@@ -258,6 +258,8 @@ def compute_matches(uid: str, token: str, filters: dict, limit: int) -> list[dic
                 "job_id": job["id"],
                 "title": job["title"],
                 "companyName": (job.get("company") or {}).get("name"),
+                "url": job.get("url"),
+                "techNames": sorted(job_tech_names),
                 "techScore": round(t, 4),
                 "relevanceScore": round(r, 4),
                 "careerScore": round(c, 4),
@@ -310,6 +312,8 @@ class MatchItem(BaseModel):
     job_id: int
     title: str
     companyName: Optional[str] = None
+    url: Optional[str] = None
+    techNames: list[str] = []
     techScore: float
     relevanceScore: float
     careerScore: float
@@ -343,7 +347,10 @@ def match_top_endpoint(size: int = 10, authorization: Optional[str] = Header(Non
         rows = (
             _db()
             .table("matchresult")
-            .select("job_id,tech_score,project_score,edu_score,total_score,job(title,company(name))")
+            .select(
+                "job_id,tech_score,project_score,edu_score,total_score,"
+                "job(title,url,company(name),jobtech(techstack(name)))"
+            )
             .eq("user_id", uid)
             .order("total_score", desc=True)
             .limit(size)
@@ -362,6 +369,12 @@ def match_top_endpoint(size: int = 10, authorization: Optional[str] = Header(Non
             job_id=r["job_id"],
             title=(r.get("job") or {}).get("title") or "",
             companyName=((r.get("job") or {}).get("company") or {}).get("name"),
+            url=(r.get("job") or {}).get("url"),
+            techNames=sorted(
+                jt["techstack"]["name"]
+                for jt in ((r.get("job") or {}).get("jobtech") or [])
+                if jt.get("techstack")
+            ),
             techScore=r["tech_score"] or 0,
             relevanceScore=r["project_score"] or 0,
             careerScore=r["edu_score"] or 0,

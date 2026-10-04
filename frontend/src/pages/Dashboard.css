@@ -507,6 +507,97 @@
   cursor: pointer;
 }
 
+/* ── 맞춤 공고 추천 ──────────────────────────── */
+.recommended {
+  padding: 32px 44px 44px;
+}
+
+.recommended-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.recommended-title {
+  margin: 0;
+  font-size: 22px;
+  font-weight: 500;
+  letter-spacing: 0.5px;
+}
+
+.recommended-subtitle {
+  margin: 10px 0 24px;
+  font-size: 14px;
+  color: var(--text-soft);
+}
+
+.recommended-empty {
+  margin: 0;
+  color: var(--text-faint);
+  font-size: 14px;
+}
+
+.recommended-error {
+  margin: 0 0 16px;
+  padding: 10px 14px;
+  border: 1px dashed var(--border-dashed);
+  border-radius: 10px;
+  background: var(--surface-muted);
+  color: var(--text-soft);
+  font-size: 13px;
+}
+
+.recommended-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.recommended-item {
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  padding: 14px 18px;
+  background: var(--surface-raised);
+}
+
+.recommended-link {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  text-decoration: none;
+  color: inherit;
+}
+
+.recommended-job-title {
+  font-weight: 600;
+  color: var(--text-strong);
+  font-size: 15px;
+}
+
+.recommended-company {
+  font-size: 13px;
+  color: var(--text-soft);
+}
+
+.recommended-tags {
+  margin-top: 10px;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.recommended-tag {
+  font-size: 11.5px;
+  padding: 3px 10px;
+  border-radius: 999px;
+  background: var(--accent-soft);
+  color: var(--text-soft);
+}
+
 /* ── 오른쪽 패널 ─────────────────────────────── */
 .side-right {
   padding: 32px 36px 44px;
