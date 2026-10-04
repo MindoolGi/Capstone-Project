@@ -1,0 +1,257 @@
+.roadmap {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.roadmap-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+}
+
+.roadmap-title {
+  margin: 0;
+  color: var(--text-strong);
+}
+
+.roadmap-back {
+  border: 1px solid var(--border);
+  background: var(--surface-raised);
+  color: var(--text-soft);
+  border-radius: 10px;
+  padding: 8px 16px;
+  cursor: pointer;
+}
+
+.roadmap-subtitle {
+  margin: 4px 0 24px;
+  color: var(--text-muted);
+}
+
+.roadmap-error {
+  background: var(--surface-muted);
+  border: 1px solid var(--border-dashed);
+  color: var(--text-soft);
+  border-radius: 10px;
+  padding: 10px 14px;
+  font-size: 13.5px;
+  margin: 0 0 16px;
+}
+
+.roadmap-layout {
+  display: grid;
+  grid-template-columns: 280px minmax(0, 1fr);
+  gap: 28px;
+  align-items: start;
+}
+
+.roadmap-section-label {
+  font-size: 13px;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--text-faint);
+  margin: 0 0 10px;
+}
+
+.roadmap-targets {
+  display: flex;
+  flex-direction: column;
+  gap: 28px;
+}
+
+.roadmap-empty {
+  color: var(--text-faint);
+  font-size: 14px;
+  margin: 0;
+}
+
+.roadmap-target-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.roadmap-target {
+  width: 100%;
+  text-align: left;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  border: 1px solid var(--border);
+  background: var(--surface-raised);
+  border-radius: 12px;
+  padding: 10px 14px;
+  cursor: pointer;
+}
+
+.roadmap-target.active {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+}
+
+.roadmap-target-title {
+  font-weight: 600;
+  color: var(--text-strong);
+  font-size: 14px;
+}
+
+.roadmap-target-company {
+  color: var(--text-muted);
+  font-size: 12.5px;
+}
+
+.roadmap-target-progress {
+  color: var(--text-faint);
+  font-size: 12px;
+  margin-top: 2px;
+}
+
+.roadmap-search input {
+  width: 100%;
+  border: 1px solid var(--border);
+  background: var(--surface-raised);
+  color: var(--text);
+  border-radius: 10px;
+  padding: 9px 12px;
+  font-size: 13.5px;
+}
+
+.roadmap-search-results {
+  list-style: none;
+  margin: 8px 0 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.roadmap-search-results button {
+  width: 100%;
+  text-align: left;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  border: 1px dashed var(--border-dashed);
+  background: var(--surface-muted);
+  border-radius: 10px;
+  padding: 8px 12px;
+  cursor: pointer;
+}
+
+.roadmap-search-title {
+  font-size: 13.5px;
+  color: var(--text-strong);
+}
+
+.roadmap-search-company {
+  font-size: 12px;
+  color: var(--text-faint);
+}
+
+.roadmap-detail {
+  background: var(--surface-raised);
+  border-radius: 16px;
+  box-shadow: var(--shadow-sm);
+  padding: 24px 28px;
+  min-height: 260px;
+}
+
+.roadmap-detail-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16px;
+  margin-bottom: 14px;
+}
+
+.roadmap-detail-head h3 {
+  margin: 0 0 4px;
+  color: var(--text-strong);
+}
+
+.roadmap-detail-company {
+  margin: 0;
+  color: var(--text-muted);
+  font-size: 13.5px;
+}
+
+.roadmap-detail-actions {
+  display: flex;
+  gap: 8px;
+  flex: none;
+}
+
+.roadmap-detail-actions button {
+  border: 1px solid var(--border);
+  background: var(--surface-raised);
+  color: var(--text-soft);
+  border-radius: 9px;
+  padding: 7px 13px;
+  font-size: 13px;
+  cursor: pointer;
+}
+
+.roadmap-delete {
+  color: #b3261e;
+  border-color: #e3b8b4 !important;
+}
+
+.roadmap-explanation {
+  background: var(--accent-soft);
+  border-radius: 12px;
+  padding: 14px 16px;
+  color: var(--text-soft);
+  font-size: 14px;
+  line-height: 1.6;
+  margin: 0 0 20px;
+}
+
+.roadmap-steps {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.roadmap-step {
+  border: 1px solid var(--border);
+  background: var(--surface-raised);
+  border-radius: 10px;
+  padding: 10px 14px;
+}
+
+.roadmap-step.done {
+  opacity: 0.6;
+}
+
+.roadmap-step label {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  cursor: pointer;
+  font-size: 14px;
+  color: var(--text);
+}
+
+.roadmap-step.done label span {
+  text-decoration: line-through;
+}
+
+.roadmap-step input[type='checkbox'] {
+  width: 17px;
+  height: 17px;
+  accent-color: var(--accent-check);
+}
+
+@media (max-width: 900px) {
+  .roadmap-layout {
+    grid-template-columns: 1fr;
+  }
+}

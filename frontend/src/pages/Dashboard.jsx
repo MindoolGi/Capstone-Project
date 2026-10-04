@@ -3,6 +3,7 @@ import { supabase } from '../supabaseClient'
 import MyPage from './MyPage.jsx'
 import AdminJobs from './AdminJobs.jsx'
 import SpecPool from './SpecPool.jsx'
+import Roadmap from './Roadmap.jsx'
 import useFitScale from '../useFitScale.js'
 import './Dashboard.css'
 
@@ -16,7 +17,7 @@ const MENU = [
       { label: '간단 요약' },
     ],
   },
-  { label: '취업 로드맵', items: [{ label: '목표기업 설정' }, { label: '비교분석' }, { label: '추천학습' }] },
+  { label: '취업 로드맵', items: [{ label: '목표기업 설정', view: 'roadmap' }, { label: '비교분석' }, { label: '추천학습' }] },
   { label: 'TO-DO LIST', items: [] },
   { label: '채용공고 DB', view: 'admin-jobs', items: [] },
 ]
@@ -72,6 +73,7 @@ export default function Dashboard({ onChangePassword, view, onViewChange }) {
   const [careerProjects, setCareerProjects] = useState(null)
   const [careerHistory, setCareerHistory] = useState(null) // 이력서(resume.parsed_data.career) 기반
   const [careerCerts, setCareerCerts] = useState(null)
+  const [targetJob, setTargetJob] = useState(undefined) // undefined=로딩 중, null=아직 설정 안 함
   const [chatSessions, setChatSessions] = useState(null) // null = 로딩 중, 최근 대화가 위로
   const [activeSessionId, setActiveSessionId] = useState(null) // null = 아직 저장 안 된 새 채팅
   const [sending, setSending] = useState(false)
@@ -118,7 +120,7 @@ export default function Dashboard({ onChangePassword, view, onViewChange }) {
 
     async function loadCareerSummary() {
       const uid = profile.id
-      const [techRes, projectRes, certRes, resumeRes] = await Promise.all([
+      const [techRes, projectRes, certRes, resumeRes, roadmapRes] = await Promise.all([
         supabase.from('usertech').select('techstack(name)').eq('user_id', uid),
         supabase
           .from('project')
@@ -132,6 +134,15 @@ export default function Dashboard({ onChangePassword, view, onViewChange }) {
           .eq('user_id', uid)
           .order('is_default', { ascending: false })
           .order('id', { ascending: true })
+          .limit(1)
+          .maybeSingle(),
+        // "목표 기업"은 별도 테이블이 없어서(아직 미구현, CLAUDE.md 8번) 취업 로드맵 화면에서
+        // 가장 최근에 만든 로드맵의 공고를 그대로 목표 기업으로 보여준다.
+        supabase
+          .from('roadmap')
+          .select('job_id, job(title, company(name))')
+          .eq('user_id', uid)
+          .order('id', { ascending: false })
           .limit(1)
           .maybeSingle(),
       ])
@@ -153,6 +164,14 @@ export default function Dashboard({ onChangePassword, view, onViewChange }) {
 
       if (resumeRes.error) console.error('경력 조회 실패:', resumeRes.error)
       else setCareerHistory(resumeRes.data?.parsed_data?.career ?? [])
+
+      if (roadmapRes.error) console.error('목표 기업 조회 실패:', roadmapRes.error)
+      else
+        setTargetJob(
+          roadmapRes.data
+            ? { title: roadmapRes.data.job?.title ?? '', companyName: roadmapRes.data.job?.company?.name ?? '' }
+            : null
+        )
     }
 
     loadCareerSummary()
@@ -458,6 +477,8 @@ export default function Dashboard({ onChangePassword, view, onViewChange }) {
           <AdminJobs />
         ) : view === 'career' ? (
           <SpecPool profile={profile} onBack={() => onViewChange('mypage')} />
+        ) : view === 'roadmap' ? (
+          <Roadmap profile={profile} onBack={() => onViewChange('home')} />
         ) : (
           <Home
             question={question}
@@ -517,7 +538,18 @@ export default function Dashboard({ onChangePassword, view, onViewChange }) {
 
         <div className="sidebar-block">
           <h3 className="section-label">🎯 목표 기업</h3>
-          <p className="sidebar-empty">아직 목표 기업을 설정하지 않았어요. 취업 로드맵에서 설정할 수 있어요.</p>
+          {targetJob === undefined ? (
+            <p className="sidebar-empty">불러오는 중...</p>
+          ) : targetJob === null ? (
+            <button type="button" className="sidebar-empty sidebar-empty-button" onClick={() => onViewChange('roadmap')}>
+              아직 목표 기업을 설정하지 않았어요. 취업 로드맵에서 설정할 수 있어요.
+            </button>
+          ) : (
+            <button type="button" className="sidebar-target-job" onClick={() => onViewChange('roadmap')}>
+              <span className="sidebar-target-title">{targetJob.title}</span>
+              <span className="sidebar-target-company">{targetJob.companyName}</span>
+            </button>
+          )}
         </div>
 
         <div className="sidebar-block">

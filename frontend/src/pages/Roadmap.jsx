@@ -1,0 +1,299 @@
+import { useEffect, useState } from 'react'
+import { supabase } from '../supabaseClient'
+import './Roadmap.css'
+
+// "취업 로드맵 → 목표기업 설정" 화면. 목표 기업(공고)을 고르면 frontend/api/roadmap.py
+// (FastAPI + Gemini)가 jobtech(요구 기술) vs usertech(내 마스터 풀)를 비교해서 부족한 기술을
+// 뽑고 자연어로 설명해준다. 그 결과(스텝 목록)는 roadmap 테이블에 저장되는데, 이 화면은
+// Spring Boot를 거치지 않고 Supabase를 직접 호출한다 — 다른 화면들(Resume.jsx, SpecPool.jsx 등)과
+// 같은 패턴이고, roadmap 테이블 RLS가 이미 본인 것만 되게 막아줘서 그대로 재사용 가능하다.
+//
+// 주의: Gemini가 만든 자연어 설명(explanation)은 roadmap 테이블에 저장되는 값이 아니라 생성
+// 요청 응답에만 들어있다 — 그래서 방금 생성/재생성했을 때만 보이고, 예전에 만든 로드맵을 다시
+// 열면 체크리스트만 보인다(설명 문구는 안 남아있음). 의도된 동작.
+
+export default function Roadmap({ profile, onBack }) {
+  const [targets, setTargets] = useState(null) // null=로딩 중, [] = 아직 없음
+  const [activeJobId, setActiveJobId] = useState(null)
+  const [steps, setSteps] = useState(null)
+  const [explanation, setExplanation] = useState('')
+  const [actionError, setActionError] = useState('')
+
+  const [keyword, setKeyword] = useState('')
+  const [debouncedKeyword, setDebouncedKeyword] = useState('')
+  const [searchResults, setSearchResults] = useState([])
+  const [generating, setGenerating] = useState(false)
+  const [generateError, setGenerateError] = useState('')
+
+  const loadTargets = async () => {
+    if (!profile?.id) return
+    const { data, error } = await supabase
+      .from('roadmap')
+      .select('job_id, is_completed, job(title, company(name))')
+      .eq('user_id', profile.id)
+
+    if (error) {
+      setActionError(error.message)
+      return
+    }
+    const byJob = new Map()
+    for (const row of data ?? []) {
+      if (!byJob.has(row.job_id)) {
+        byJob.set(row.job_id, {
+          jobId: row.job_id,
+          title: row.job?.title ?? '',
+          companyName: row.job?.company?.name ?? '',
+          total: 0,
+          completed: 0,
+        })
+      }
+      const entry = byJob.get(row.job_id)
+      entry.total += 1
+      if (row.is_completed) entry.completed += 1
+    }
+    setTargets([...byJob.values()])
+  }
+
+  useEffect(() => {
+    loadTargets()
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [profile?.id])
+
+  // 검색어는 타이핑 끝나고 400ms 뒤에 반영 — AdminJobs.jsx와 동일한 디바운스 패턴
+  useEffect(() => {
+    const id = setTimeout(() => setDebouncedKeyword(keyword.trim()), 400)
+    return () => clearTimeout(id)
+  }, [keyword])
+
+  useEffect(() => {
+    if (!debouncedKeyword) {
+      setSearchResults([])
+      return
+    }
+    let cancelled = false
+
+    async function search() {
+      // PostgREST or()는 join된 컬럼(company.name)을 직접 못 걸러서, 회사명은 먼저 id로 조회
+      // (AdminJobs.jsx와 동일한 2단계 쿼리 우회).
+      const kw = debouncedKeyword.replace(/[%,()]/g, '')
+      const { data: matchedCompanies } = await supabase.from('company').select('id').ilike('name', `%${kw}%`)
+      const companyIds = (matchedCompanies ?? []).map((c) => c.id)
+      const orParts = [`title.ilike.%${kw}%`]
+      if (companyIds.length > 0) orParts.push(`company_id.in.(${companyIds.join(',')})`)
+
+      const { data, error } = await supabase
+        .from('job')
+        .select('id, title, company(name)')
+        .eq('is_closed', false)
+        .or(orParts.join(','))
+        .limit(8)
+
+      if (cancelled) return
+      if (!error) setSearchResults(data ?? [])
+    }
+
+    search()
+    return () => {
+      cancelled = true
+    }
+  }, [debouncedKeyword])
+
+  const openTarget = async (jobId) => {
+    setActiveJobId(jobId)
+    setExplanation('')
+    setSteps(null)
+    setActionError('')
+    const { data, error } = await supabase
+      .from('roadmap')
+      .select('id, step_order, is_completed, techstack(name)')
+      .eq('user_id', profile.id)
+      .eq('job_id', jobId)
+      .order('step_order', { ascending: true })
+    if (error) {
+      setActionError(error.message)
+      return
+    }
+    setSteps(data ?? [])
+  }
+
+  const generate = async (jobId) => {
+    setGenerating(true)
+    setGenerateError('')
+    try {
+      const { data: sessionData } = await supabase.auth.getSession()
+      const res = await fetch('/api/roadmap', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${sessionData.session?.access_token ?? ''}`,
+        },
+        body: JSON.stringify({ job_id: jobId }),
+      })
+      const body = await res.json().catch(() => null)
+      if (!res.ok) {
+        throw new Error(
+          typeof body?.detail === 'string' ? body.detail : `로드맵 생성에 실패했어요. (HTTP ${res.status})`
+        )
+      }
+
+      setActiveJobId(jobId)
+      setExplanation(body.explanation)
+      setSteps(
+        (body.steps ?? []).map((s) => ({
+          id: s.id,
+          step_order: s.stepOrder,
+          is_completed: s.isCompleted,
+          techstack: { name: s.techName },
+        }))
+      )
+      setKeyword('')
+      setSearchResults([])
+      await loadTargets()
+    } catch (e) {
+      setGenerateError(e.message)
+    } finally {
+      setGenerating(false)
+    }
+  }
+
+  const toggleStep = async (step) => {
+    const next = !step.is_completed
+    setSteps((prev) => prev.map((s) => (s.id === step.id ? { ...s, is_completed: next } : s)))
+    const { error } = await supabase.from('roadmap').update({ is_completed: next }).eq('id', step.id)
+    if (error) {
+      setSteps((prev) => prev.map((s) => (s.id === step.id ? { ...s, is_completed: !next } : s)))
+      setActionError(error.message)
+      return
+    }
+    loadTargets() // 완료 개수 갱신
+  }
+
+  const deleteTarget = async (jobId) => {
+    if (!window.confirm('이 목표 기업의 로드맵을 삭제할까요?')) return
+    const { error } = await supabase.from('roadmap').delete().eq('user_id', profile.id).eq('job_id', jobId)
+    if (error) {
+      setActionError(error.message)
+      return
+    }
+    if (activeJobId === jobId) {
+      setActiveJobId(null)
+      setSteps(null)
+      setExplanation('')
+    }
+    loadTargets()
+  }
+
+  const activeTarget = targets?.find((t) => t.jobId === activeJobId)
+
+  return (
+    <section className="panel cream roadmap">
+      <div className="roadmap-head">
+        <h2 className="roadmap-title">취업 로드맵</h2>
+        <button type="button" className="roadmap-back" onClick={onBack}>
+          뒤로
+        </button>
+      </div>
+      <p className="roadmap-subtitle">
+        목표 기업을 고르면 요구 기술과 내 스펙을 비교해서 부족한 부분을 짚어주고, 체크리스트로 관리할 수 있어요.
+      </p>
+
+      {actionError && <p className="roadmap-error">{actionError}</p>}
+
+      <div className="roadmap-layout">
+        <aside className="roadmap-targets">
+          <h3 className="roadmap-section-label">목표 기업 목록</h3>
+          {targets === null ? (
+            <p className="roadmap-empty">불러오는 중...</p>
+          ) : targets.length === 0 ? (
+            <p className="roadmap-empty">아직 설정한 목표 기업이 없어요.</p>
+          ) : (
+            <ul className="roadmap-target-list">
+              {targets.map((t) => (
+                <li key={t.jobId}>
+                  <button
+                    type="button"
+                    className={t.jobId === activeJobId ? 'roadmap-target active' : 'roadmap-target'}
+                    onClick={() => openTarget(t.jobId)}
+                  >
+                    <span className="roadmap-target-title">{t.title}</span>
+                    <span className="roadmap-target-company">{t.companyName}</span>
+                    <span className="roadmap-target-progress">
+                      {t.completed}/{t.total} 완료
+                    </span>
+                  </button>
+                </li>
+              ))}
+            </ul>
+          )}
+
+          <div className="roadmap-search">
+            <h3 className="roadmap-section-label">새 목표 기업 추가</h3>
+            <input
+              type="text"
+              placeholder="회사명 또는 직무명 검색"
+              value={keyword}
+              onChange={(e) => setKeyword(e.target.value)}
+            />
+            {searchResults.length > 0 && (
+              <ul className="roadmap-search-results">
+                {searchResults.map((job) => (
+                  <li key={job.id}>
+                    <button type="button" onClick={() => generate(job.id)} disabled={generating}>
+                      <span className="roadmap-search-title">{job.title}</span>
+                      <span className="roadmap-search-company">{job.company?.name}</span>
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            )}
+            {generateError && <p className="roadmap-error">{generateError}</p>}
+          </div>
+        </aside>
+
+        <div className="roadmap-detail">
+          {generating ? (
+            <p className="roadmap-empty">분석 중이에요. 잠시만 기다려주세요...</p>
+          ) : !activeJobId ? (
+            <p className="roadmap-empty">왼쪽에서 목표 기업을 고르거나 새로 검색해서 추가해보세요.</p>
+          ) : (
+            <>
+              <div className="roadmap-detail-head">
+                <div>
+                  <h3>{activeTarget?.title}</h3>
+                  <p className="roadmap-detail-company">{activeTarget?.companyName}</p>
+                </div>
+                <div className="roadmap-detail-actions">
+                  <button type="button" onClick={() => generate(activeJobId)} disabled={generating}>
+                    다시 분석하기
+                  </button>
+                  <button type="button" className="roadmap-delete" onClick={() => deleteTarget(activeJobId)}>
+                    삭제
+                  </button>
+                </div>
+              </div>
+
+              {explanation && <p className="roadmap-explanation">{explanation}</p>}
+
+              {steps === null ? (
+                <p className="roadmap-empty">불러오는 중...</p>
+              ) : steps.length === 0 ? (
+                <p className="roadmap-empty">이미 요구 기술을 모두 갖추고 계세요! 🎉</p>
+              ) : (
+                <ul className="roadmap-steps">
+                  {steps.map((step) => (
+                    <li key={step.id} className={step.is_completed ? 'roadmap-step done' : 'roadmap-step'}>
+                      <label>
+                        <input type="checkbox" checked={step.is_completed} onChange={() => toggleStep(step)} />
+                        <span>{step.techstack?.name}</span>
+                      </label>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </>
+          )}
+        </div>
+      </div>
+    </section>
+  )
+}
