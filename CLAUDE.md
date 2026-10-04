@@ -29,9 +29,9 @@
 | 영역 | 계획 | 실제(현재) | 비고 |
 |---|---|---|---|
 | 프론트엔드 | React | React + Vite | 구현 진행 중 |
-| 백엔드 | Spring Boot (Java) | 미착수 | Auth/User/Resume/Job/Match/Chat/Roadmap API 담당 |
-| AI 서버 | Python (FastAPI) | 미착수 | 매칭 알고리즘, AI 챗봇 담당 |
-| DB | PostgreSQL(Supabase) + pgvector | 동일 | 14개 테이블 설계 완료 |
+| 백엔드 | Spring Boot (Java) | **13개 엔드포인트 구현** (2026-10) | User/Job/Resume/Roadmap CRUD 담당, `docs/api-spec.md` 참고. Match API는 아직 |
+| AI 서버 | Python (FastAPI) | **3개 엔드포인트 구현** (2026-10) | Vercel Python 함수(`frontend/api/*.py`)로 챗봇·로드맵생성·PDF파싱 담당 |
+| DB | PostgreSQL(Supabase) + pgvector | 동일 | 17개 테이블(3번 항목 참고) |
 | AI/LLM | (미정, OpenAI 검토) | **Google Gemini (gemini-3.1-flash-lite)** | 비용 효율(무료 티어 有) + 이미 PoC 검증됨. preview 모델이므로 최종 제출 전 정식(GA) 버전 확인 필요 |
 | 크롤링 | Selenium + BeautifulSoup (HTML 파싱) | **Playwright(스크린샷) + PaddleOCR(한국어 OCR)** | 대부분의 채용공고가 이미지로만 되어 있어 HTML 파싱이 불가능해 방식 변경 |
 | 이력서 파싱 | PyMuPDF / Tesseract OCR | PyMuPDF + **PaddleOCR** | Tesseract에서 PaddleOCR로 변경 |
@@ -140,7 +140,7 @@ Spring Boot는 이 흐름에 관여하지 않는다 (JWT 검증만 담당).
     기능을 그대로 사용 — 링크 방식 대신 OTP 방식을 택한 것)
   - Spring Boot는 로그인/회원가입 API를 갖지 않는다. 대신 User/Resume/Job/Match/Chat/Roadmap 등
     **보호된 API 호출 시 `Authorization` 헤더로 전달된 Supabase JWT를 검증**해 사용자를 식별한다
-    (Supabase 프로젝트의 JWT 시크릿/JWKS로 서명 검증). — 이 부분은 아직 미착수.
+    (Supabase 프로젝트의 JWT 시크릿/JWKS로 서명 검증). — **구현 완료 (2026-10)**, `docs/api-spec.md` 참고.
 - **DB 연동**: `user` 테이블의 `id`를 Supabase `auth.users.id`와 동일한 UUID로 사용한다.
   - 회원가입(= `auth.users` INSERT) 시 Postgres 트리거가 `public.user`에 프로필 행을 자동 생성.
   - `user.email`은 `auth.users.email`과 동기화되는 **캐시 컬럼**으로 유지한다 (이메일 변경 시 트리거로
@@ -200,7 +200,13 @@ total_score = tech_score×0.50 + project_score×0.30 + cert_score×0.10 + edu_sc
   비교해 **부족한 항목을 뽑고** → Gemini가 그걸 자연어 설명(+ `acceptedprofile`의 "회사가 중시하는
   가치" 분석 결과)과 함께 **로드맵/To-Do-List**(`roadmap` 테이블)로 만들어준다.
   예: "Python·SQL은 갖추셨고, Docker 경험이 부족해 보여요. 정보처리기사도 도움이 될 것 같아요."
-- 이 흐름 전체는 Spring Boot/FastAPI 매칭 파이프라인이 있어야 동작한다 — 아직 미착수.
+- **이 흐름 구현 완료 (2026-10)**: `frontend/api/roadmap.py`(FastAPI + Gemini)가 생성을,
+  Spring Boot(`backend/`)가 조회/완료처리/삭제를, `Roadmap.jsx`가 화면을 맡는다(8번 항목 참고).
+  다만 `acceptedprofile`(합격자소서, "회사가 중시하는 가치" 분석)은 아직 한 건도 수집되지 않아
+  이번 버전엔 반영 안 됨 — `company_tags`만 참고 자료로 곁들임. 자격증 추천도 `roadmap` 테이블에
+  `cert_id` 컬럼이 없어 범위 밖(스키마 확장 필요해지면 나중에). `tech_score` 등 가중합 기반 "적합도
+  랭킹"(Match API)은 여전히 미착수 — 이 로드맵 기능은 그것과 무관하게 jobtech/usertech 비교만으로
+  동작한다.
 
 **이력서 여러 개 지원 — "마스터 풀 + 부분집합 선택" 구조로 최종 결정 (2026-09, 팀 논의 후 확정)**
 > ℹ️ 이것도 방향 전환이 있었다: ① 처음엔 "유저당 이력서 1개, project_score는 평균 대신 최댓값
@@ -303,8 +309,8 @@ Capstone-Project/
   데이터를 보여줌 — 내 스펙(`usertech`)·내 자격증(`usercertificate`)·내 프로젝트(`project`)는 마스터
   풀에서, 내 커리어는 기본 이력서(`resume.is_default`, 없으면 가장 먼저 만든 이력서)의
   `parsed_data.career`에서 가져옴. 데이터가 없으면 "경력 수정/이력서 업로드에서 추가해보세요" 버튼이
-  뜨고 클릭하면 해당 화면으로 이동. **목표 기업은 아직 저장할 테이블/화면이 없어서 항상 안내 문구만
-  표시**(취업 로드맵 → 목표기업 설정 화면이 미구현이라).
+  뜨고 클릭하면 해당 화면으로 이동. **목표 기업**은 별도 저장 테이블이 없어서(여전히 미구현), 취업
+  로드맵 화면에서 가장 최근에 만든 로드맵의 공고를 그대로 보여줌(2026-10) — 클릭하면 로드맵 화면으로.
   예전에 있던 고정값(75%) "예상 달성률" 도넛차트와 더미 Contact(SNS) 목록은 실제 데이터가 없는
   목업이라 제거함.
 - **채용공고 DB(`AdminJobs.jsx`)**: 크롤링된 12,000여 건의 채용공고를 검색/필터/페이지네이션으로
@@ -316,16 +322,21 @@ Capstone-Project/
   토큰을 `Authorization` 헤더로 보내고 서버가 `auth.get_user`로 검증. 대화 맥락은 프론트가 `history`로
   매 요청마다 넘겨주는 무상태(stateless) 구조. 원래 계획된 Spring Boot `/chat` API 대신 일단 FastAPI가
   직접 받는 형태 — SSE 스트리밍은 아직 미적용.
-- 여전히 TODO인 것: 이력서 PDF 업로드 파싱(`Resume.jsx`/`MyPage.jsx`의 `handleUpload`는 `console.log`만
-  함), 목표기업 설정 화면.
+- **이력서 PDF 업로드 파싱 (2026-10)**: `Resume.jsx`/`MyPage.jsx`의 "UPLOAD FILE" 버튼이
+  `frontend/api/parse-pdf.py`(PyMuPDF + Gemini)에 연결됨 — 편집 중인 이력서에 업로드하면 파싱 결과가
+  draft에 병합되고(저장 버튼 눌러야 반영), 마이페이지 메인의 업로드는 새 이력서를 만들고 바로 그
+  화면으로 들어가며 자동 분석. 스캔본(텍스트 레이어 없는 PDF)은 아직 미지원.
+- **취업 로드맵 → 목표기업 설정 (2026-10)**: `Roadmap.jsx` 신설. 공고 검색 → 선택 →
+  `frontend/api/roadmap.py` 호출해서 부족한 기술 분석 + 자연어 설명을 받고, 결과를 체크리스트로
+  관리(완료 토글). "비교분석"/"추천학습" 하위 메뉴는 여전히 미구현(placeholder).
 - 라우팅 라이브러리 없음 — `App.jsx`가 세션 유무로 Login/Signup/FindPassword/Dashboard를 state로 전환,
   `Dashboard.jsx` 내부는 `view` state로 mypage/career/admin-jobs/home을 전환. 그래서 **브라우저 뒤로가기가
   앱 화면 사이를 이동시켜주지 않고 사이트 밖으로 나가버리는 문제가 있음**(알려진 이슈, 발표 후
-  `react-router-dom` 도입 검토 예정 — 10번 항목 참고). 화면이 늘어나면(로드맵 등) 더더욱 필요.
-- "취업 로드맵" 메뉴는 아직 화면이 없어 클릭해도 반응 없음 (의도된 placeholder).
+  `react-router-dom` 도입 검토 예정 — 10번 항목 참고). 화면이 늘어날수록(로드맵 추가로 더) 더더욱 필요.
 
-**미착수**: Spring Boot 백엔드(Supabase JWT 검증 포함), FastAPI AI 서버. DB(Supabase)는 Auth·프로필
-(user)·Storage(avatars)·마스터 풀/이력서 구조까지는 완료.
+**미착수**: Match API(임베딩 기반 적합도 랭킹), 이력서 PDF 스캔본 OCR. 그 외 Spring Boot 백엔드·
+FastAPI AI 서버는 2026-10 기준 16개 엔드포인트 구현 완료(`docs/api-spec.md` 참고). DB(Supabase)는
+Auth·프로필(user)·Storage(avatars)·마스터 풀/이력서/로드맵/채팅 구조까지 완료.
 
 ## 9. 알려진 문서 간 불일치 (정리 필요)
 
