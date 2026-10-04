@@ -236,13 +236,16 @@ class RoadmapResponse(BaseModel):
 
 @app.post("/api/roadmap", response_model=RoadmapResponse)
 def roadmap_endpoint(req: RoadmapRequest, authorization: Optional[str] = Header(None)) -> RoadmapResponse:
-    uid = _verify_user(authorization)
+    # _verify_user를 포함해 핸들러 전체를 감싼다 — 여기서 하나라도 안 잡힌 예외가 새면
+    # FastAPI가 바디 없는 맨 "Internal Server Error" 500을 그대로 내보내서 프론트가 원인을
+    # 전혀 못 보여준다(parse-pdf.py에서 같은 패턴의 버그를 먼저 발견해서 고쳤음).
     try:
+        uid = _verify_user(authorization)
         result = generate_roadmap(uid, req.job_id)
     except HTTPException:
         raise
     except Exception as e:
-        print(f"[roadmap 생성 실패] {e}")
+        print(f"[roadmap 생성 실패] {type(e).__name__}: {e}")
         raise HTTPException(status_code=502, detail="로드맵 생성에 실패했어요. 잠시 후 다시 시도해주세요.")
     return RoadmapResponse(**result)
 

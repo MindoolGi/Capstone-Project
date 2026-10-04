@@ -249,14 +249,19 @@ def _verify_user(authorization: Optional[str]) -> str:
 
 @app.post("/api/chat", response_model=ChatResponse)
 def chat_endpoint(req: ChatRequest, authorization: Optional[str] = Header(None)) -> ChatResponse:
-    _verify_user(authorization)
-    message = req.message.strip()
-    if not message:
-        raise HTTPException(status_code=400, detail="질문이 비어 있어요.")
+    # _verify_user를 포함해 핸들러 전체를 감싼다 — 안 그러면 여기서 안 잡힌 예외가 샐 때
+    # FastAPI가 바디 없는 맨 "Internal Server Error" 500을 내보내서 프론트가 원인을 전혀
+    # 못 보여준다(roadmap.py/parse-pdf.py에서 같은 패턴의 버그를 먼저 발견해서 고쳤음).
     try:
+        _verify_user(authorization)
+        message = req.message.strip()
+        if not message:
+            raise HTTPException(status_code=400, detail="질문이 비어 있어요.")
         answer = chat(message, [turn.model_dump() for turn in req.history])
+    except HTTPException:
+        raise
     except Exception as e:
-        print(f"[chat 실패] {e}")
+        print(f"[chat 실패] {type(e).__name__}: {e}")
         raise HTTPException(status_code=502, detail="AI 응답 생성에 실패했어요. 잠시 후 다시 시도해주세요.")
     return ChatResponse(answer=answer)
 
