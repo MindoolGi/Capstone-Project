@@ -168,9 +168,14 @@ export default function Signup({ onDone }) {
 
     // 인증번호 발송 시점의 비밀번호로 계정이 이미 만들어져 있는데, 그 뒤에도 비밀번호 입력칸은
     // 계속 수정 가능하게 열어두고 — 최종 가입 버튼을 누르는 지금 시점에 현재 입력된 값으로
-    // 다시 맞춰준다. 발송 이후 안 바꿨으면 같은 값을 다시 쓰는 것뿐이라 문제 없다.
+    // 다시 맞춰준다. 발송 이후 안 바꿨으면 같은 값을 다시 쓰는 것뿐이라 "문제 없다"고 생각했는데,
+    // 실제 계정으로 끝까지 테스트해보니 Supabase가 "새 비밀번호가 기존과 같으면" 이 호출 자체를
+    // 422로 거부한다(New password should be different from the old password) — 그 결과 비밀번호
+    // 칸을 다시 안 건드리는(제일 흔한) 경우 매번 여기서 막혀서 이름/생년월일 저장 전에 가입이
+    // 실패하고 있었다. 그 특정 에러만 "이미 이 비밀번호가 맞다"는 뜻으로 보고 무시한다.
     const { error: passwordError } = await supabase.auth.updateUser({ password })
-    if (passwordError) {
+    const isSamePasswordNoop = passwordError?.message?.includes('different from the old password')
+    if (passwordError && !isSamePasswordNoop) {
       console.error('비밀번호 반영 실패:', passwordError)
       setErrors((prev) => ({ ...prev, submit: `비밀번호 저장 실패: ${passwordError.message}` }))
       setSubmitting(false)
