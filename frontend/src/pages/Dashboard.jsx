@@ -53,7 +53,7 @@ async function requestChatAnswer(message, history) {
         : `챗봇 서버에 연결하지 못했어요. 잠시 후 다시 시도해주세요. (HTTP ${res.status})`
     )
   }
-  return body.answer
+  return { answer: body.answer, jobs: body.jobs ?? [] }
 }
 
 export default function Dashboard({ onChangePassword, view, onViewChange }) {
@@ -287,7 +287,7 @@ export default function Dashboard({ onChangePassword, view, onViewChange }) {
         .insert({ session_id: sessionId, user_id: profile.id, role: 'user', content: text })
       if (questionError) throw questionError
 
-      const answer = await requestChatAnswer(text, history)
+      const { answer, jobs } = await requestChatAnswer(text, history)
 
       const { error: answerError } = await supabase
         .from('chat_message')
@@ -304,7 +304,9 @@ export default function Dashboard({ onChangePassword, view, onViewChange }) {
       })
 
       if (activeSessionRef.current === sessionId) {
-        setMessages((prev) => [...prev, { role: 'ai', text: answer }])
+        // jobs는 chat_message에 저장 공간이 없어서(content는 텍스트 한 칸) 이 턴에서만 보여주고,
+        // 채팅 기록을 다시 열었을 때는 텍스트 답변만 남는다.
+        setMessages((prev) => [...prev, { role: 'ai', text: answer, jobs }])
       }
     } catch (err) {
       if (activeSessionRef.current === sessionId) {
@@ -655,6 +657,45 @@ function renderWithLinks(text) {
   )
 }
 
+// 챗봇이 search_jobs로 찾은 공고를 경력 수정(SpecPool) 블록과 같은 느낌의 카드로 보여준다.
+// 숫자 적합도 점수는 안 보여주고(CLAUDE.md 6번), 겹치는 보유 기술명과 회사 태그 같은 사실만 보여준다.
+function ChatJobCards({ jobs }) {
+  return (
+    <ul className="chat-job-cards">
+      {jobs.map((job) => (
+        <li className="chat-job-card" key={job.id}>
+          <a
+            href={job.url}
+            target="_blank"
+            rel="noreferrer"
+            className="chat-job-card-title"
+          >
+            {job.title}
+          </a>
+          <p className="chat-job-card-meta">
+            {[job.company, job.career, job.location].filter(Boolean).join(' · ')}
+          </p>
+          <p className="chat-job-card-url">{job.url}</p>
+          <p className="chat-job-card-fact">
+            {job.matchedSkills?.length > 0
+              ? `내 스펙과 일치: ${job.matchedSkills.join(', ')}`
+              : '내 등록된 기술과 일치하는 요구 기술은 없어요.'}
+          </p>
+          {job.companyTags?.length > 0 && (
+            <div className="chat-job-card-tags">
+              {job.companyTags.map((tag) => (
+                <span key={tag} className="chat-job-card-tag">
+                  {tag}
+                </span>
+              ))}
+            </div>
+          )}
+        </li>
+      ))}
+    </ul>
+  )
+}
+
 function Home({ profile, question, setQuestion, messages, sending, onAsk, checked, onToggle }) {
   const chatEndRef = useRef(null)
   const inputRef = useRef(null)
@@ -690,7 +731,10 @@ function Home({ profile, question, setQuestion, messages, sending, onAsk, checke
           ) : (
             messages.map((message, i) => (
               <div className={`chat-row ${message.role}${message.error ? ' error' : ''}`} key={i}>
-                <p className="chat-bubble">{renderWithLinks(message.text)}</p>
+                <div className="chat-col">
+                  <p className="chat-bubble">{renderWithLinks(message.text)}</p>
+                  {message.jobs?.length > 0 && <ChatJobCards jobs={message.jobs} />}
+                </div>
               </div>
             ))
           )}
