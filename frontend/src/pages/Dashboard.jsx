@@ -366,37 +366,41 @@ export default function Dashboard({ onChangePassword, view, onViewChange }) {
         <h2 className="section-label">MENU</h2>
         <ul className="menu">
           {MENU.map((group) => (
-            <li key={group.label}>
+            <li key={group.label} className={group.items.length > 0 ? 'menu-group has-sub' : 'menu-group'}>
               <button
                 type="button"
-                className={view === group.view ? 'active' : undefined}
+                className={view === group.view ? 'menu-group-title active' : 'menu-group-title'}
                 onClick={() => group.view && onViewChange(group.view)}
               >
-                {group.label}
+                <span>{group.label}</span>
+                {group.items.length > 0 && <span className="menu-chevron" aria-hidden="true" />}
               </button>
+              {/* 하위 항목은 평소엔 접혀 있다가 그룹에 마우스를 올리거나(포커스 포함) 펼쳐진다 — Dashboard.css 참고 */}
               {group.items.length > 0 && (
-                <ul>
-                  {group.items.map((item) => (
-                    <li key={item.label}>
-                      <a
-                        href={`#${item.label}`}
-                        className={item.view && view === item.view ? 'active' : undefined}
-                        onClick={(e) => {
-                          if (item.action === 'resume-list') {
+                <div className="menu-sub">
+                  <ul>
+                    {group.items.map((item) => (
+                      <li key={item.label}>
+                        <a
+                          href={`#${item.label}`}
+                          className={item.view && view === item.view ? 'active' : undefined}
+                          onClick={(e) => {
+                            if (item.action === 'resume-list') {
+                              e.preventDefault()
+                              openResumeList()
+                              return
+                            }
+                            if (!item.view) return // 아직 화면 없는 자리(의도된 placeholder)
                             e.preventDefault()
-                            openResumeList()
-                            return
-                          }
-                          if (!item.view) return // 아직 화면 없는 자리(의도된 placeholder)
-                          e.preventDefault()
-                          onViewChange(item.view)
-                        }}
-                      >
-                        {item.label}
-                      </a>
-                    </li>
-                  ))}
-                </ul>
+                            onViewChange(item.view)
+                          }}
+                        >
+                          {item.label}
+                        </a>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
               )}
             </li>
           ))}

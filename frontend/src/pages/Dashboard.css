@@ -71,46 +71,177 @@
   color: var(--text-strong);
 }
 
+/* 좌측 메뉴 — 그룹에 마우스를 올리면(키보드 포커스 포함) 청록색 카드로 바뀌고 하위 항목이 펼쳐진다.
+   높이 애니메이션은 grid-template-rows 0fr → 1fr 트릭(내용 높이를 몰라도 부드럽게 열림). */
 .menu {
-  margin: 0 0 48px;
-  padding-left: 22px;
-  list-style: disc;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 0 0 40px;
+  padding: 0;
+  list-style: none;
   color: var(--text);
 }
 
-.menu > li {
-  margin-bottom: 22px;
+.menu-group {
+  position: relative;
+  border-radius: 14px;
+  isolation: isolate;
+  transition: box-shadow 0.3s ease, transform 0.3s ease;
 }
 
-.menu ul {
-  margin: 10px 0 0;
-  padding-left: 22px;
-  list-style: circle;
+/* 그라데이션 배경은 transition이 안 돼서, 배경을 가상요소에 깔고 opacity로 페이드 */
+.menu-group::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  border-radius: inherit;
+  background: var(--menu-hover-bg);
+  opacity: 0;
+  transition: opacity 0.3s ease;
 }
 
-.menu ul li {
-  margin-bottom: 8px;
+.menu-group:hover,
+.menu-group:has(:focus-visible) {
+  box-shadow: var(--menu-hover-shadow);
+  transform: translateX(2px);
 }
 
-.menu a,
-.menu button {
-  padding: 0;
+.menu-group:hover::before,
+.menu-group:has(:focus-visible)::before {
+  opacity: 1;
+}
+
+.menu-group-title {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  width: 100%;
+  padding: 11px 16px;
   border: none;
   background: none;
   font-family: inherit;
   font-size: 15px;
+  font-weight: 600;
   color: var(--text);
-  text-decoration: none;
+  text-align: left;
   cursor: pointer;
+  transition: color 0.25s ease;
 }
 
-.menu a:hover,
-.menu button:hover {
-  text-decoration: underline;
+.menu-group-title:focus-visible {
+  outline: none;
 }
 
-.menu button.active {
+.menu-group-title.active {
+  color: var(--menu-active-text);
+}
+
+.menu-group:hover .menu-group-title,
+.menu-group:has(:focus-visible) .menu-group-title {
+  color: var(--menu-hover-text);
+}
+
+.menu-chevron {
+  width: 7px;
+  height: 7px;
+  border-right: 2px solid currentColor;
+  border-bottom: 2px solid currentColor;
+  opacity: 0.6;
+  transform: translateY(-2px) rotate(45deg);
+  transition: transform 0.3s ease, opacity 0.3s ease;
+}
+
+.menu-group:hover .menu-chevron,
+.menu-group:has(:focus-visible) .menu-chevron {
+  opacity: 1;
+  transform: translateY(1px) rotate(225deg);
+}
+
+.menu-sub {
+  display: grid;
+  grid-template-rows: 0fr;
+  transition: grid-template-rows 0.35s cubic-bezier(0.4, 0, 0.2, 1);
+}
+
+.menu-group:hover .menu-sub,
+.menu-group:has(:focus-visible) .menu-sub {
+  grid-template-rows: 1fr;
+}
+
+.menu-sub > ul {
+  min-height: 0;
+  margin: 0;
+  padding: 0 8px;
+  overflow: hidden;
+  list-style: none;
+}
+
+.menu-sub li {
+  opacity: 0;
+  transform: translateY(-6px);
+  transition: opacity 0.2s ease, transform 0.25s ease;
+}
+
+.menu-sub li:last-child {
+  margin-bottom: 8px;
+}
+
+.menu-group:hover .menu-sub li,
+.menu-group:has(:focus-visible) .menu-sub li {
+  opacity: 1;
+  transform: none;
+  transition: opacity 0.3s ease, transform 0.35s ease;
+}
+
+/* 펼칠 때만 위에서부터 한 칸씩 순서대로 나타나게 */
+.menu-group:hover .menu-sub li:nth-child(2),
+.menu-group:has(:focus-visible) .menu-sub li:nth-child(2) {
+  transition-delay: 0.05s;
+}
+
+.menu-group:hover .menu-sub li:nth-child(3),
+.menu-group:has(:focus-visible) .menu-sub li:nth-child(3) {
+  transition-delay: 0.1s;
+}
+
+.menu-sub a {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 7px 10px;
+  border-radius: 9px;
+  font-size: 14px;
+  color: var(--menu-hover-text);
+  text-decoration: none;
+  opacity: 0.85;
+  transition: background-color 0.2s ease, opacity 0.2s ease;
+}
+
+.menu-sub a::before {
+  content: '';
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: currentColor;
+  opacity: 0.6;
+}
+
+.menu-sub a:hover,
+.menu-sub a:focus-visible {
+  outline: none;
+  background: rgba(255, 255, 255, 0.18);
+  opacity: 1;
+}
+
+.menu-sub a.active {
   font-weight: 700;
+  opacity: 1;
+}
+
+.menu-sub a.active::before {
+  opacity: 1;
 }
 
 /* 채팅 기록 */

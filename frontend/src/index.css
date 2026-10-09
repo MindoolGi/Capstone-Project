@@ -29,6 +29,11 @@
   --accent-soft-hover: #e6e1f5;
   --accent-check: #a78bfa;
 
+  --menu-hover-bg: linear-gradient(135deg, #14b8a6, #0d9488);
+  --menu-hover-text: #fff;
+  --menu-hover-shadow: 0 6px 16px rgba(13, 148, 136, 0.28);
+  --menu-active-text: #0d9488;
+
   --shadow-sm: 0 2px 5px rgba(17, 17, 17, 0.12);
   --shadow-md: 0 4px 12px rgba(17, 17, 17, 0.12);
   --shadow-panel: 0 1px 2px rgba(17, 17, 17, 0.05), 0 8px 24px rgba(17, 17, 17, 0.08);
@@ -61,6 +66,11 @@
   --accent-soft: #2e2b3a;
   --accent-soft-hover: #393549;
   --accent-check: #a78bfa;
+
+  --menu-hover-bg: linear-gradient(135deg, #0f9488, #0b7268);
+  --menu-hover-text: #f2fffd;
+  --menu-hover-shadow: 0 6px 16px rgba(0, 0, 0, 0.45);
+  --menu-active-text: #2dd4bf;
 
   --shadow-sm: 0 2px 5px rgba(0, 0, 0, 0.4);
   --shadow-md: 0 4px 12px rgba(0, 0, 0, 0.45);
