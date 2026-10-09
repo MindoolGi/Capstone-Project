@@ -17,9 +17,19 @@ function TechAutocompleteInput({ value, onChange, techNames, placeholder, autoFo
     return () => document.removeEventListener('mousedown', handleClickOutside)
   }, [])
 
-  const trimmed = value.trim().toLowerCase()
-  const suggestions = trimmed
-    ? techNames.filter((n) => n.toLowerCase().includes(trimmed) && n.toLowerCase() !== trimmed).slice(0, 8)
+  // 띄어쓰기 차이(예: 스페이스를 두 번 입력했거나, 사전엔 "Spring Boot"처럼 공백이 있는데
+  // 붙여서 "springboot"라고 입력한 경우 등)로 분명히 있는 이름인데도 목록에 안 뜨던 문제가
+  // 있었다 — 매칭할 땐 공백을 아예 무시(전부 제거)한다. 다만 "이미 정확히 그 이름을 입력했는지"
+  // 판단은 공백을 무시하지 않은 원문으로 한다 — 안 그러면 "react  native"(공백 두 번)처럼
+  // 캐노니컬 표기와 다르게 입력했을 때도 "이미 똑같다"고 보고 제안을 숨겨버려서, 원래
+  // 고치려던 "다르게 입력해서 사전이 쪼개지는" 문제가 그대로 재발한다.
+  const normalize = (s) => s.toLowerCase().replace(/\s+/g, '')
+  const normalizedValue = normalize(value)
+  const rawValue = value.trim().toLowerCase()
+  const suggestions = normalizedValue
+    ? techNames
+        .filter((n) => normalize(n).includes(normalizedValue) && n.toLowerCase() !== rawValue)
+        .slice(0, 8)
     : []
 
   return (
