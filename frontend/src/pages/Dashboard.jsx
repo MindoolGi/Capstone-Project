@@ -4,6 +4,7 @@ import MyPage from './MyPage.jsx'
 import AdminJobs from './AdminJobs.jsx'
 import SpecPool from './SpecPool.jsx'
 import Roadmap from './Roadmap.jsx'
+import Calendar from './Calendar.jsx'
 import useFitScale from '../useFitScale.js'
 import './Dashboard.css'
 
@@ -18,7 +19,7 @@ const MENU = [
     ],
   },
   { label: '취업 로드맵', items: [{ label: '목표기업 설정', view: 'roadmap' }, { label: '비교분석' }, { label: '추천학습' }] },
-  { label: 'TO-DO LIST', items: [{ label: '캘린더' }, { label: '체크리스트' }] },
+  { label: 'TO-DO LIST', items: [{ label: '캘린더', view: 'calendar' }, { label: '체크리스트' }] },
   { label: '채용공고 DB', view: 'admin-jobs', items: [] },
 ]
 
@@ -483,6 +484,8 @@ export default function Dashboard({ onChangePassword, view, onViewChange }) {
           <SpecPool profile={profile} onBack={() => onViewChange('mypage')} />
         ) : view === 'roadmap' ? (
           <Roadmap profile={profile} onBack={() => onViewChange('home')} />
+        ) : view === 'calendar' ? (
+          <Calendar onBack={() => onViewChange('home')} />
         ) : (
           <Home
             profile={profile}
