@@ -352,6 +352,11 @@ backfill_jobtech.py`로 jobtech가 0건인 공고만 골라 description을 techs
   토큰을 `Authorization` 헤더로 보내고 서버가 `auth.get_user`로 검증. 대화 맥락은 프론트가 `history`로
   매 요청마다 넘겨주는 무상태(stateless) 구조. 원래 계획된 Spring Boot `/chat` API 대신 일단 FastAPI가
   직접 받는 형태 — SSE 스트리밍은 아직 미적용.
+  **버그 수정(2026-10)**: 로그인 확인(`_verify_user`)만 하고 그 uid로 사용자 프로필(기술/
+  프로젝트/자격증/경력)을 조회하는 로직이 아예 없어서, "내 기술 요약해줘" 같은 질문에
+  답을 못 하던 버그가 있었음(실사용 중 발견) — 매 요청마다 프로필을 조회해 시스템
+  프롬프트에 끼워 넣도록 고침. "나한테 맞는 공고 찾아줘"처럼 조건 없는 질문도 보유
+  기술로 자동 검색하게 됨.
 - **이력서 PDF 업로드 파싱 (2026-10)**: `Resume.jsx`/`MyPage.jsx`의 "UPLOAD FILE" 버튼이
   `frontend/api/parse-pdf.py`(PyMuPDF + Gemini)에 연결됨 — 편집 중인 이력서에 업로드하면 파싱 결과가
   draft에 병합되고(저장 버튼 눌러야 반영), 마이페이지 메인의 업로드는 새 이력서를 만들고 바로 그
