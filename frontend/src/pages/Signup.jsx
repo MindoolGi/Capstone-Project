@@ -1,7 +1,12 @@
 import { useEffect, useState } from 'react'
-import { supabase } from '../supabaseClient'
+import { ephemeralAuthClient as supabase } from '../supabaseClient'
 import { ArrowIcon, EyeIcon, EyeOffIcon } from '../components/icons.jsx'
 import './Signup.css'
+
+// 가입 과정 전체(인증번호 발송~최종 제출)는 메인 로그인 세션과 완전히 분리된 ephemeralAuthClient로
+// 처리한다(위 import에서 supabase라는 이름으로 그대로 씀) — persistSession:false라 중간에 탭을
+// 닫아도 세션이 브라우저에 남지 않는다. 그래서 가입을 끝내지 않고 이탈해도 "로그인은 됐는데
+// 이름/생년월일이 없는 반쪽 계정" 상태로 대시보드에 들어가는 일이 생기지 않는다.
 
 const NAME_RE = /^[A-Za-z가-힣]{2,10}$/
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
@@ -168,9 +173,14 @@ export default function Signup({ onDone }) {
 
     // 인증번호 발송 시점의 비밀번호로 계정이 이미 만들어져 있는데, 그 뒤에도 비밀번호 입력칸은
     // 계속 수정 가능하게 열어두고 — 최종 가입 버튼을 누르는 지금 시점에 현재 입력된 값으로
-    // 다시 맞춰준다. 발송 이후 안 바꿨으면 같은 값을 다시 쓰는 것뿐이라 문제 없다.
+    // 다시 맞춰준다. 발송 이후 안 바꿨으면 같은 값을 다시 쓰는 것뿐이라 "문제 없다"고 생각했는데,
+    // 실제로 테스트해보니 Supabase가 "새 비밀번호가 기존과 같으면" 이 호출 자체를 422로 거부한다
+    // (New password should be different from the old password) — 그 결과 비밀번호 칸을 안 건드린
+    // (제일 흔한) 경우엔 매번 여기서 막혀서 이름/생년월일 저장까지 못 가고 가입이 실패하고 있었다.
+    // 그 에러만 "이미 이 비밀번호가 맞다"는 뜻이라 성공으로 간주하고 넘어간다.
     const { error: passwordError } = await supabase.auth.updateUser({ password })
-    if (passwordError) {
+    const isSamePasswordNoop = passwordError?.message?.includes('different from the old password')
+    if (passwordError && !isSamePasswordNoop) {
       console.error('비밀번호 반영 실패:', passwordError)
       setErrors((prev) => ({ ...prev, submit: `비밀번호 저장 실패: ${passwordError.message}` }))
       setSubmitting(false)
@@ -197,7 +207,7 @@ export default function Signup({ onDone }) {
       return
     }
 
-    await supabase.auth.signOut() // 가입 직후엔 로그인 화면으로 보낸다(스펙 기준)
+    await supabase.auth.signOut() // 메모리에만 있던 임시 세션 정리(정리 안 해도 탭 닫으면 사라지지만 깔끔하게)
     setSubmitting(false)
     setDone(true)
   }

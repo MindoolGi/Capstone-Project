@@ -50,16 +50,11 @@ export default function App() {
     }
     return (
       <FindPassword
-        onBack={async () => {
-          if (findPasswordFrom === 'login') {
-            // 로그인 전에 들어온 흐름이면, 중간에 임시 세션이 생겼더라도 확실히 지우고
-            // 로그인 화면으로 보낸다.
-            await supabase.auth.signOut()
-          }
-          // 마이페이지에서 온 흐름이면 로그아웃 없이 그대로 두고, 기존 세션이 살아있으니
-          // 아래 라우팅 규칙에 따라 자연스럽게 대시보드로 돌아간다.
-          setView('login')
-        }}
+        // FindPassword는 인증번호 확인~비밀번호 변경을 ephemeralAuthClient(메인 로그인 세션과
+        // 분리된 임시 클라이언트)로 처리해서, 취소해도 여기서 따로 signOut할 메인 세션이 없다.
+        // 로그인 전에 들어왔으면 세션이 null이라 아래 라우팅 규칙대로 Login으로, 마이페이지에서
+        // 들어왔으면 기존 세션이 그대로 살아있어 Dashboard로 자연스럽게 돌아간다.
+        onBack={() => setView('login')}
         onDone={() => setView('login')}
         lockedEmail={findPasswordFrom === 'mypage' ? changePasswordEmail : undefined}
       />

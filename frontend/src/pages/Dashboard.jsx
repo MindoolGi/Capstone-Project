@@ -77,6 +77,11 @@ export default function Dashboard({ onChangePassword, view, onViewChange }) {
   const [chatSessions, setChatSessions] = useState(null) // null = 로딩 중, 최근 대화가 위로
   const [activeSessionId, setActiveSessionId] = useState(null) // null = 아직 저장 안 된 새 채팅
   const [sending, setSending] = useState(false)
+  // sending은 "새 질문을 또 보낼 수 있는지"를 막는 전역 플래그로 그대로 두고(동시에 여러 요청을
+  // 보내진 못하게), "답변 준비 중..." 표시만 이 값으로 어느 대화방의 요청인지 가려서 보여준다 —
+  // 안 그러면 답변을 기다리는 동안 다른 대화로 전환했을 때 그 대화 쪽에 엉뚱하게 "준비 중" 표시가
+  // 뜨는 문제가 있었다.
+  const [sendingSessionId, setSendingSessionId] = useState(null)
   // 답변을 기다리는 동안 다른 대화로 옮겨갔는지 판단하려면 최신 값이 필요해서 ref로도 들고 있는다
   const activeSessionRef = useRef(null)
 
@@ -281,6 +286,7 @@ export default function Dashboard({ onChangePassword, view, onViewChange }) {
         selectSession(sessionId)
         setChatSessions((prev) => [data, ...(prev ?? [])])
       }
+      setSendingSessionId(sessionId)
 
       const { error: questionError } = await supabase
         .from('chat_message')
@@ -314,6 +320,7 @@ export default function Dashboard({ onChangePassword, view, onViewChange }) {
       }
     } finally {
       setSending(false)
+      setSendingSessionId(null)
     }
   }
 
@@ -488,6 +495,7 @@ export default function Dashboard({ onChangePassword, view, onViewChange }) {
             setQuestion={setQuestion}
             messages={messages}
             sending={sending}
+            awaitingHere={sending && sendingSessionId === activeSessionId}
             onAsk={handleAsk}
             checked={checked}
             onToggle={toggle}
@@ -696,13 +704,13 @@ function ChatJobCards({ jobs }) {
   )
 }
 
-function Home({ profile, question, setQuestion, messages, sending, onAsk, checked, onToggle }) {
+function Home({ profile, question, setQuestion, messages, sending, awaitingHere, onAsk, checked, onToggle }) {
   const chatEndRef = useRef(null)
   const inputRef = useRef(null)
 
   useEffect(() => {
     chatEndRef.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' })
-  }, [messages, sending])
+  }, [messages, awaitingHere])
 
   // 입력 줄 수에 맞춰 높이 조절
   useEffect(() => {
@@ -738,7 +746,7 @@ function Home({ profile, question, setQuestion, messages, sending, onAsk, checke
               </div>
             ))
           )}
-          {sending && (
+          {awaitingHere && (
             <div className="chat-row ai">
               <p className="chat-bubble chat-bubble-pending">답변을 준비하고 있어요...</p>
             </div>
