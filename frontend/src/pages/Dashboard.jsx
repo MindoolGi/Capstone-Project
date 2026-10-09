@@ -18,7 +18,7 @@ const MENU = [
     ],
   },
   { label: '취업 로드맵', items: [{ label: '목표기업 설정', view: 'roadmap' }, { label: '비교분석' }, { label: '추천학습' }] },
-  { label: 'TO-DO LIST', items: [] },
+  { label: 'TO-DO LIST', items: [{ label: '캘린더' }, { label: '체크리스트' }] },
   { label: '채용공고 DB', view: 'admin-jobs', items: [] },
 ]
 
