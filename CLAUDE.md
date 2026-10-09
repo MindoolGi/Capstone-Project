@@ -69,7 +69,10 @@
 - `company` — 회사 정보
 - `job` — 채용공고
 - `jobtech` — 공고↔기술스택 중간 테이블 (M:N)
-- `acceptedprofile` — 합격자 자소서 (embedding vector(1024), job_id로 Job에 직접 연결)
+- `acceptedprofile` — 이름은 "합격자 자소서"지만 실제 내용은 합격자소서 스크래핑이 아니라
+  **공고 description + company_tags를 Gemini로 분석해 "이 회사/직무가 중시하는 가치"를 합성한
+  결과**(저작권 리스크 회피, 2026-09 결정). `roadmap.py`가 공고당 한 번만 합성해서 캐싱(2026-10
+  완성, 6번 항목 참고). `content`(text) + `embedding vector(1024)`, `job_id`로 Job에 직접 연결.
 - `matchresult` — 매칭 결과/점수 (tech_score, project_score, cert_score, edu_score, total_score, reason). `user_id`는 uuid.
 - `roadmap` — 단계별 학습 로드맵 (user_id, job_id, tech_id 3개 FK, step_order, is_completed). `user_id`는 uuid.
 - `chat_session` / `chat_message` — AI 챗봇 채팅 기록 (2026-10 추가, `docs/supabase_schema.sql` 13번 항목).
@@ -224,11 +227,21 @@ total_score = tech_score×0.50 + project_score×0.30 + cert_score×0.10 + edu_sc
   예: "Python·SQL은 갖추셨고, Docker 경험이 부족해 보여요. 정보처리기사도 도움이 될 것 같아요."
 - **이 흐름 구현 완료 (2026-10)**: `frontend/api/roadmap.py`(FastAPI + Gemini)가 생성을,
   Spring Boot(`backend/`)가 조회/완료처리/삭제를, `Roadmap.jsx`가 화면을 맡는다(8번 항목 참고).
-  다만 `acceptedprofile`(합격자소서, "회사가 중시하는 가치" 분석)은 아직 한 건도 수집되지 않아
-  이번 버전엔 반영 안 됨 — `company_tags`만 참고 자료로 곁들임. 자격증 추천도 `roadmap` 테이블에
-  `cert_id` 컬럼이 없어 범위 밖(스키마 확장 필요해지면 나중에). Match API(적합도 랭킹)는
-  2026-10에 공식을 재설계해서 구현 완료(아래 참고) — 이 로드맵 기능 자체는 그것과 무관하게
-  jobtech/usertech 비교만으로 독립적으로 동작한다.
+  자격증 추천은 `roadmap` 테이블에 `cert_id` 컬럼이 없어 범위 밖(스키마 확장 필요해지면 나중에).
+  Match API(적합도 랭킹)는 2026-10에 공식을 재설계해서 구현 완료(아래 참고) — 이 로드맵 기능
+  자체는 그것과 무관하게 jobtech/usertech 비교만으로 독립적으로 동작한다.
+- **`acceptedprofile` 채움 (2026-10 완성)** — 처음엔 "합격자소서가 0건이라 반영 안 함"으로
+  남겨뒀던 부분인데, 애초에 저작권 리스크 때문에 실제 합격자소서를 스크래핑할 생각은 없었고
+  (`docs/supabase_schema.sql` 9번 항목에 2026-09에 이미 적어둔 설계), 대신 "공고 description +
+  company_tags를 Gemini로 분석해서 그 회사/직무가 실제로 중시하는 가치를 합성해 넣는다"는
+  계획이었던 걸 이제 구현함. 공고당 한 번만 합성해서 `acceptedprofile.content`/`.embedding`에
+  캐싱(이미 있으면 재사용, 12,061건 전체를 미리 다 돌리지 않고 실제로 목표기업으로 고르는
+  공고에 대해서만 그때그때 채움)하고, 그 내용을 로드맵 설명 프롬프트에 끼워 넣어서 "기술 몇 개
+  겹치는지"가 아니라 "이 회사가 중시하는 가치에 비춰 지원자가 어떻게 보이는지"까지 설명하게
+  바뀜 — 실제 테스트 계정으로 생성해보니 "시리즈B 투자받은 성장기 스타트업이라 능동적·자기주도적
+  인재를 중시한다" 같은 내용을 company_tags(`연봉업계평균이상`/`퇴사율5%이하`/`설립4~9년` 등)에서
+  실제로 추론해냄. 여러 유저가 같은 공고를 목표로 잡아도 캐시가 공유되는 것까지 확인함
+  (2번째 호출부턴 Gemini 합성 호출 자체를 생략해서 응답이 훨씬 빨라짐).
 
 **이력서 여러 개 지원 — "마스터 풀 + 부분집합 선택" 구조로 최종 결정 (2026-09, 팀 논의 후 확정)**
 > ℹ️ 이것도 방향 전환이 있었다: ① 처음엔 "유저당 이력서 1개, project_score는 평균 대신 최댓값
