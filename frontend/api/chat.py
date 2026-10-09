@@ -76,7 +76,7 @@ def _db():
         _require_env("SUPABASE_SERVICE_KEY"),
     )
 
-SYSTEM_PROMPT = f"""당신은 Future Drive의 취업 컨설턴트 전문가입니다.
+BASE_SYSTEM_PROMPT = f"""당신은 Future Drive의 취업 컨설턴트 전문가입니다.
 IT 직무 취업을 준비하는 사용자의 질문에 친절하고 구체적으로 답합니다.
 
 [채용공고 찾기]
@@ -84,6 +84,8 @@ IT 직무 취업을 준비하는 사용자의 질문에 친절하고 구체적�
 - keywords에는 공고 제목에 들어갈 법한 표현을 여러 개 넣으세요.
   띄어쓰기 변형과 영문 표기를 함께 넣으면 좋습니다.
   예) 네트워크엔지니어 → ["네트워크", "Network", "인프라"]
+- "나한테 맞는 공고", "내 기술로 갈 수 있는 곳" 처럼 조건을 직접 안 알려줘도, 아래 [사용자 프로필]에
+  보유 기술이 있으면 그 기술명들을 keywords로 써서 검색하세요.
 - 결과는 search_jobs가 돌려준 공고만 보여주세요. 목록에 없는 회사나 공고, 링크를 절대 지어내지 마세요.
 - 최대 {MAX_JOBS}개까지, 아래 형식으로 번호를 붙여 나열하세요.
     1. 회사명 — 공고명
@@ -94,11 +96,79 @@ IT 직무 취업을 준비하는 사용자의 질문에 친절하고 구체적�
 
 [일반 상담]
 - 직무 설명, 준비 방법, 필요한 기술·자격증 같은 질문은 함수 없이 컨설턴트로서 답하세요.
+- "내가 가진 기술로 뭘 더 준비해야 해?", "내 경력 요약해줘" 같이 **사용자 자신**에 대한 질문은
+  아래 [사용자 프로필]만 근거로 답하세요 — 프로필에 없는 내용(모르는 기술/자격증/경력)은
+  있다고 지어내지 말고, 정보가 부족하면 "경력 수정에서 등록해보라"고 안내하세요.
 - "합격 확률", "적합도 점수" 같은 근거 없는 수치는 만들지 마세요.
 
 [형식]
 - 답변은 채팅 말풍선에 그대로 표시됩니다. 마크다운 기호(**, #, 표)는 쓰지 말고 일반 텍스트로 쓰세요.
 - 한국어로 답하세요."""
+
+
+# ---------------------------------------------------------------------------
+# 0. 사용자 프로필 요약 — chat_endpoint가 uid를 검증만 하고 안 쓰고 있던 버그를 고친 부분.
+#    매 요청마다 가볍게 다시 조회한다(인덱스 조회라 Gemini 호출보다 훨씬 쌈) — 캐싱해서
+#    복잡하게 만들 정도로 느리지 않음. 실패해도 챗봇 자체는 계속 동작해야 하므로 호출부에서
+#    예외를 삼키고 빈 문자열로 대체한다.
+# ---------------------------------------------------------------------------
+def user_profile_summary(uid: Optional[str]) -> str:
+    if not uid:
+        return ""
+    db = _db()
+
+    tech_rows = db.table("usertech").select("techstack(name)").eq("user_id", uid).execute().data or []
+    tech_names = [r["techstack"]["name"] for r in tech_rows if r.get("techstack")]
+
+    project_rows = db.table("project").select("title").eq("user_id", uid).execute().data or []
+    project_titles = [p["title"] for p in project_rows if p.get("title")]
+
+    cert_rows = (
+        db.table("usercertificate").select("grade,certificate(name)").eq("user_id", uid).execute().data or []
+    )
+    cert_names = [
+        f"{r['certificate']['name']}({r['grade']})" if r.get("grade") else r["certificate"]["name"]
+        for r in cert_rows
+        if r.get("certificate")
+    ]
+
+    resume_rows = (
+        db.table("resume")
+        .select("parsed_data")
+        .eq("user_id", uid)
+        .order("is_default", desc=True)
+        .order("id")
+        .limit(1)
+        .execute()
+        .data
+    )
+    career_entries = (resume_rows[0]["parsed_data"].get("career") if resume_rows else None) or []
+    career_lines = [
+        f"{e.get('title', '')} ({e.get('period', '')}~{e.get('periodSub') or '현재'})"
+        for e in career_entries
+        if isinstance(e, dict) and e.get("title")
+    ]
+
+    lines = []
+    if tech_names:
+        lines.append(f"보유 기술: {', '.join(tech_names)}")
+    if project_titles:
+        lines.append(f"프로젝트: {', '.join(project_titles)}")
+    if cert_names:
+        lines.append(f"자격증: {', '.join(cert_names)}")
+    if career_lines:
+        lines.append(f"경력: {'; '.join(career_lines)}")
+    return "\n".join(lines)
+
+
+def build_system_prompt(profile_text: str) -> str:
+    if not profile_text:
+        return (
+            BASE_SYSTEM_PROMPT
+            + "\n\n[사용자 프로필]\n등록된 정보가 없어요. 본인에 대한 질문을 받으면 "
+            "'마이페이지 > 경력 수정'에서 기술/프로젝트/자격증을 먼저 등록해달라고 안내하세요."
+        )
+    return BASE_SYSTEM_PROMPT + f"\n\n[사용자 프로필]\n{profile_text}"
 
 
 # ---------------------------------------------------------------------------
@@ -175,11 +245,18 @@ def search_jobs(keywords: list[str], career: str, location: str) -> dict:
 # ---------------------------------------------------------------------------
 # 2. 대화
 # ---------------------------------------------------------------------------
-def chat(message: str, history: list) -> str:
+def chat(message: str, history: list, uid: Optional[str] = None) -> str:
     """사용자 질문 하나에 대한 답변을 만든다.
 
     history: 이전 대화 [{"role": "user" | "ai", "text": "..."}] (오래된 것부터)
+    uid: 로그인한 사용자 id — 있으면 프로필(기술/프로젝트/자격증/경력)을 조회해 답변에 반영한다.
     """
+    try:
+        profile_text = user_profile_summary(uid)
+    except Exception as e:
+        print(f"[프로필 조회 실패] {type(e).__name__}: {e}")
+        profile_text = ""  # 프로필 조회가 실패해도 챗봇 자체는 계속 동작해야 한다
+
     contents = [
         types.Content(
             role="user" if turn["role"] == "user" else "model",
@@ -195,7 +272,7 @@ def chat(message: str, history: list) -> str:
         model=MODEL,
         contents=contents,
         config=types.GenerateContentConfig(
-            system_instruction=SYSTEM_PROMPT,
+            system_instruction=build_system_prompt(profile_text),
             tools=[search_jobs],
             automatic_function_calling=types.AutomaticFunctionCallingConfig(maximum_remote_calls=3),
         ),
@@ -253,11 +330,11 @@ def chat_endpoint(req: ChatRequest, authorization: Optional[str] = Header(None))
     # FastAPI가 바디 없는 맨 "Internal Server Error" 500을 내보내서 프론트가 원인을 전혀
     # 못 보여준다(roadmap.py/parse-pdf.py에서 같은 패턴의 버그를 먼저 발견해서 고쳤음).
     try:
-        _verify_user(authorization)
+        uid = _verify_user(authorization)
         message = req.message.strip()
         if not message:
             raise HTTPException(status_code=400, detail="질문이 비어 있어요.")
-        answer = chat(message, [turn.model_dump() for turn in req.history])
+        answer = chat(message, [turn.model_dump() for turn in req.history], uid)
     except HTTPException:
         raise
     except Exception as e:
