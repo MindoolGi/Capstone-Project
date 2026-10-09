@@ -8,14 +8,20 @@
 CLAUDE.md 6번 항목 기준: "적합도 점수"는 화면에 노출하지 않기로 했고, 대신 이 자연어
 설명 + 로드맵이 사용자에게 보여주는 실제 결과물이다.
 
-acceptedprofile(2026-10 완성): 실제 합격자소서를 스크래핑하는 대신, 공고 description +
-company_tags를 Gemini로 분석해 "이 회사/직무가 채용 시 중요하게 보는 가치·역량"을 합성한
-결과를 저장한다(docs/supabase_schema.sql 9번 항목에 이미 설계돼 있었고 비어만 있던 걸
-채움) — 합격자 개인 저작물 스크래핑에 따른 저작권 리스크 회피. 공고당 한 번만 합성해서
-job_id로 캐싱(이미 있으면 재사용, 매번 새로 만들지 않음). embedding(gemini-embedding-001,
-1024차원, project 테이블과 동일 모델)도 같이 저장해두지만 이번 버전에서 직접 비교하는
-곳은 없음 — 나중에 "회사 성향과 내 자기소개가 얼마나 비슷한지" 같은 기능을 만들 때 바로
-쓸 수 있게 미리 채워두는 것.
+acceptedprofile(2026-10 완성, 회사 단위로 확장): 실제 합격자소서를 스크래핑하는 대신, 공고
+description + company_tags를 Gemini로 분석해 "이 회사/직무가 채용 시 중요하게 보는
+가치·역량"을 합성한 결과를 저장한다(docs/supabase_schema.sql 9번 항목에 이미 설계돼 있었고
+비어만 있던 걸 채움) — 합격자 개인 저작물 스크래핑에 따른 저작권 리스크 회피. 캐싱을 공고
+단위에서 회사 단위로 확장했다 — 평균 공고/회사가 4건이 넘어서(크롤링 기준), 같은 회사의
+다른 공고에 이미 분석이 있으면 Gemini를 다시 안 부르고 그대로 재사용하고, 회사 자체가
+처음이면 그 회사의 다른 공고 설명까지 몇 건 같이 모아서 더 안정적으로 합성한다
+(_get_or_create_accepted_profile 참고). embedding(gemini-embedding-001, 1024차원, project
+테이블과 동일 모델)도 같이 저장해두지만 이번 버전에서 직접 비교하는 곳은 없음.
+
+자기소개/프로젝트 서술 코칭(2026-10 추가): acceptedprofile로 뽑은 "회사가 중시하는 가치"를
+지원자의 자기소개(user.bio)/프로젝트 설명과 같이 Gemini에 넘겨서, 그 가치를 더 잘 드러내려면
+자기소개·프로젝트 설명을 어떻게 보완하면 좋을지 구체적인 문장 제안까지 하게 했다
+(_user_narrative/_explain 참고) — "기술 몇 개 겹치는지" 비교를 넘어서는 두 번째 확장.
 자격증(certificate) 추천은 roadmap 테이블에 tech_id밖에 없어서(cert_id 컬럼 없음) 이번
 버전 범위 밖 — 스키마 확장은 나중에 필요해지면.
 
@@ -63,9 +69,14 @@ SYSTEM_PROMPT = """당신은 Future Drive의 취업 컨설턴트 전문가입니
 - 갖춘 기술과 부족한 기술을 구체적으로 언급하세요.
 - 아래 [이 회사/직무가 중시하는 가치]가 주어지면, 단순 기술 나열에 그치지 말고 그 가치에
   비춰 지원자의 강점/보완점을 짚어주세요.
+- [지원자의 자기소개]/[지원자의 프로젝트]가 주어지고 [이 회사/직무가 중시하는 가치]도 있다면,
+  그 자기소개·프로젝트 설명에서 이 회사가 중시하는 가치를 더 잘 드러낼 수 있는 구체적인 보완
+  포인트를 한 가지 짚어주세요(예: "프로젝트 설명에 '혼자 주도적으로 ~를 결정했다'는 식의
+  문장을 추가하면 이 회사가 중시하는 자기주도성이 더 잘 드러날 거예요"). 자기소개/프로젝트
+  정보가 없으면 이 부분은 그냥 생략하세요 — 억지로 만들어내지 마세요.
 - 부족한 기술이 없으면 이미 준비가 잘 됐다고 격려해주세요.
 - "합격 확률", "적합도 점수" 같은 근거 없는 수치는 절대 언급하지 마세요.
-- 2~4문장, 마크다운 기호(**, #, 표) 없이 일반 텍스트로, 한국어로 답하세요."""
+- 3~5문장, 마크다운 기호(**, #, 표) 없이 일반 텍스트로, 한국어로 답하세요."""
 
 # acceptedprofile.content 합성용 — 실제 합격자소서 대신 공고 원문 + company_tags에서
 # "이 회사/직무가 실제로 중요하게 보는 가치"를 추론한다(docs/supabase_schema.sql 9번 항목).
@@ -132,20 +143,102 @@ def embed(text: str) -> list[float]:
     return response.embeddings[0].values
 
 
+MAX_SIBLING_JOBS = 3  # 같은 회사의 다른 공고를 합성 프롬프트에 같이 넣을 때 최대 몇 건까지 볼지
+
+
+def _company_sibling_job_ids(company_id: Optional[int], job_id: int) -> list[int]:
+    if not company_id:
+        return []
+    rows = (
+        _db()
+        .table("job")
+        .select("id")
+        .eq("company_id", company_id)
+        .neq("id", job_id)
+        .limit(20)
+        .execute()
+        .data
+        or []
+    )
+    return [r["id"] for r in rows]
+
+
 def _get_or_create_accepted_profile(job_id: int, job: dict) -> str:
-    """acceptedprofile에 이미 있으면 재사용하고, 없으면 그때 처음 합성해서 저장한다
-    (공고당 한 번만 Gemini를 부르면 되고, 이후 누가 같은 공고를 목표로 잡아도 즉시 재사용됨 —
-    12,061건 전체를 미리 다 돌리는 대신, 실제로 목표로 삼는 공고에 대해서만 생기는 lazy 캐싱)."""
+    """acceptedprofile에 이미 있으면 재사용하고, 없으면 그때 처음 합성해서 저장한다 — 공고당
+    한 번만 Gemini를 부르면 되고, 12,061건 전체를 미리 다 돌리는 대신 실제로 목표로 삼는
+    공고에 대해서만 생기는 lazy 캐싱이다.
+
+    2026-10 확장: 평균적으로 회사 하나당 공고가 4건 넘게 있어서(크롤링 기준), 공고 단위로만
+    캐싱하면 같은 회사인데도 공고마다 따로 Gemini를 불러야 했다 — 그래서 두 단계로 캐싱 범위를
+    회사 단위까지 넓혔다.
+    1) 이 공고(job_id) 자체에 이미 분석이 있으면 그대로 재사용(기존 로직, 가장 빠름).
+    2) 없으면 같은 회사의 다른 공고 중 이미 분석된 게 있는지 본다 — 있으면 그 내용을 그대로
+       이 job_id에도 복사해서 저장(Gemini 재호출 없이 공고 간 설명이 일관되게 유지됨).
+    3) 이 회사 자체가 처음이면, 이 공고 하나만 보고 합성하지 않고 같은 회사의 다른 공고
+       설명도 최대 3건 같이 모아서 합성한다 — 공고 하나의 문구에만 의존하지 않아서 더
+       안정적인 "회사가 중시하는 가치" 분석이 나온다.
+    """
     existing = (
         _db().table("acceptedprofile").select("content").eq("job_id", job_id).limit(1).execute().data
     )
     if existing:
         return existing[0].get("content") or ""
 
+    company_id = job.get("company_id")
+    sibling_ids = _company_sibling_job_ids(company_id, job_id)
+
+    if sibling_ids:
+        company_existing = (
+            _db()
+            .table("acceptedprofile")
+            .select("content, embedding")
+            .in_("job_id", sibling_ids)
+            .limit(1)
+            .execute()
+            .data
+        )
+        if company_existing:
+            content = company_existing[0].get("content") or ""
+            if content:
+                try:
+                    _db().table("acceptedprofile").insert(
+                        {
+                            "job_id": job_id,
+                            "content": content,
+                            "embedding": company_existing[0].get("embedding"),
+                        }
+                    ).execute()
+                except Exception as e:
+                    print(f"[acceptedprofile 복사 저장 실패] {type(e).__name__}: {e}")
+                return content
+
+    # 이 회사에 대한 분석이 전혀 없는 첫 케이스 — 이 공고 설명 + 같은 회사의 다른 공고 설명
+    # 몇 건을 같이 모아서(최대 MAX_SIBLING_JOBS건) 합성 프롬프트를 만든다.
+    sibling_descriptions = []
+    if sibling_ids:
+        sibling_rows = (
+            _db()
+            .table("job")
+            .select("title, description")
+            .in_("id", sibling_ids[:MAX_SIBLING_JOBS])
+            .execute()
+            .data
+            or []
+        )
+        sibling_descriptions = [
+            f"[{r.get('title') or ''}] {(r.get('description') or '')[:1500]}" for r in sibling_rows
+        ]
+
+    other_postings = (
+        "\n\n".join(sibling_descriptions) if sibling_descriptions else "다른 공고 정보 없음"
+    )
     prompt = f"""회사: {(job.get("company") or {}).get("name") or ""}
 직무: {job.get("title") or ""}
 회사 특징 태그: {', '.join(job.get("company_tags") or []) or "없음"}
-공고 내용: {(job.get("description") or "")[:4000]}"""
+공고 내용: {(job.get("description") or "")[:4000]}
+
+같은 회사의 다른 공고(참고용):
+{other_postings}"""
 
     try:
         response = _gemini().models.generate_content(
@@ -177,7 +270,7 @@ def _gap_analysis(uid: str, job_id: int) -> dict:
     job_res = (
         _db()
         .table("job")
-        .select("title, description, company_tags, company(name), jobtech(techstack(id, name))")
+        .select("title, description, company_tags, company_id, company(name), jobtech(techstack(id, name))")
         .eq("id", job_id)
         .maybe_single()
         .execute()
@@ -215,17 +308,51 @@ def _gap_analysis(uid: str, job_id: int) -> dict:
     }
 
 
-def _explain(analysis: dict, accepted_profile: str = "") -> str:
+def _user_narrative(uid: str) -> dict:
+    """자기소개(bio)/프로젝트 설명 — 회사가 중시하는 가치에 비춰 "이 서술을 이렇게 보완하면
+    좋겠다"는 코칭을 해주려면 지원자가 실제로 쓴 글이 있어야 한다. 둘 다 선택 입력이라 비어있을
+    수 있고, 그 경우 _explain()이 자연스럽게 그 부분을 생략하도록 빈 문자열을 넘긴다."""
+    bio = ""
+    try:
+        # maybe_single()은 0건이면 응답 객체 자체가 None으로 온다(.data가 아니라) — 먼저 걸러낸다.
+        user_res = _db().table("user").select("bio").eq("id", uid).maybe_single().execute()
+        user_row = user_res.data if user_res else None
+        bio = (user_row or {}).get("bio") or ""
+    except Exception as e:
+        print(f"[자기소개 조회 실패] {type(e).__name__}: {e}")
+
+    projects_text = ""
+    try:
+        project_rows = (
+            _db().table("project").select("title, description").eq("user_id", uid).limit(5).execute().data
+            or []
+        )
+        projects_text = "\n".join(
+            f"- {p.get('title') or ''}: {p.get('description') or ''}"
+            for p in project_rows
+            if p.get("title") or p.get("description")
+        )
+    except Exception as e:
+        print(f"[프로젝트 조회 실패] {type(e).__name__}: {e}")
+
+    return {"bio": bio.strip(), "projects_text": projects_text.strip()}
+
+
+def _explain(analysis: dict, accepted_profile: str = "", narrative: Optional[dict] = None) -> str:
     required_names = list(analysis["required"].values())
     possessed_names = list(analysis["possessed"].values())
     gap_names = list(analysis["gap"].values())
+    narrative = narrative or {}
 
     prompt = f"""목표 공고: {analysis['company_name']} - {analysis['job_title']}
 공고가 요구하는 기술: {', '.join(required_names) or '명시된 기술 없음'}
 지원자가 이미 갖춘 기술: {', '.join(possessed_names) or '없음'}
 부족한 기술: {', '.join(gap_names) or '없음 (요구 기술을 이미 모두 갖췄어요)'}
 회사 특징 태그: {', '.join(analysis['company_tags']) or '정보 없음'}
-이 회사/직무가 중시하는 가치: {accepted_profile or '분석 정보 없음'}"""
+이 회사/직무가 중시하는 가치: {accepted_profile or '분석 정보 없음'}
+지원자의 자기소개: {narrative.get('bio') or '작성하지 않음'}
+지원자의 프로젝트:
+{narrative.get('projects_text') or '없음'}"""
 
     response = _gemini().models.generate_content(
         model=MODEL,
@@ -247,7 +374,8 @@ def generate_roadmap(uid: str, job_id: int) -> dict:
         explanation = "이 공고는 요구 기술 정보가 등록돼 있지 않아서 비교 분석을 할 수 없어요. 다른 공고를 선택해보세요."
     else:
         accepted_profile = _get_or_create_accepted_profile(job_id, analysis["job"])
-        explanation = _explain(analysis, accepted_profile)
+        narrative = _user_narrative(uid)
+        explanation = _explain(analysis, accepted_profile, narrative)
 
     # 다시 생성하면 이전 로드맵은 교체한다(Spring Boot의 DELETE /roadmap/{jobId}와 같은 정책).
     _db().table("roadmap").delete().eq("user_id", uid).eq("job_id", job_id).execute()
