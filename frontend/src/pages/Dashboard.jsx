@@ -5,6 +5,7 @@ import AdminJobs from './AdminJobs.jsx'
 import SpecPool from './SpecPool.jsx'
 import Roadmap from './Roadmap.jsx'
 import Calendar from './Calendar.jsx'
+import ChatbotButton from '../components/ChatbotButton.jsx'
 import useFitScale from '../useFitScale.js'
 import './Dashboard.css'
 
@@ -354,6 +355,7 @@ export default function Dashboard({ onChangePassword, view, onViewChange }) {
   }
 
   return (
+    <>
     <div className="dashboard">
       <aside className="panel side-left">
         <button type="button" className="brand-row" onClick={() => onViewChange('home')}>
@@ -644,6 +646,10 @@ export default function Dashboard({ onChangePassword, view, onViewChange }) {
         </div>
       </aside>
     </div>
+
+    {/* zoom이 걸린 .dashboard 밖에 둬서 화면 배율과 무관하게 오른쪽 아래에 고정 */}
+    <ChatbotButton />
+    </>
   )
 }
 

@@ -1,0 +1,52 @@
+/* .dashboard 바깥에 렌더링해서 zoom(--ui-scale) 영향 없이 항상 뷰포트 오른쪽 아래에 고정된다. */
+.chatbot-fab {
+  --chatbot-blue: #2563eb;
+  --chatbot-blue-hover: #1d4ed8;
+
+  position: fixed;
+  right: 28px;
+  bottom: 28px;
+  z-index: 1000;
+  display: grid;
+  place-items: center;
+  width: 60px;
+  height: 60px;
+  padding: 0;
+  border: none;
+  border-radius: 50%;
+  background: var(--chatbot-blue);
+  color: #fff;
+  box-shadow: 0 6px 18px rgba(37, 99, 235, 0.4);
+  cursor: pointer;
+  transition: transform 0.18s ease, background 0.18s ease, box-shadow 0.18s ease;
+}
+
+.chatbot-fab:hover {
+  background: var(--chatbot-blue-hover);
+  transform: translateY(-2px) scale(1.05);
+  box-shadow: 0 10px 24px rgba(37, 99, 235, 0.5);
+}
+
+.chatbot-fab:active {
+  transform: scale(0.96);
+}
+
+.chatbot-fab:focus-visible {
+  outline: 3px solid #93c5fd;
+  outline-offset: 3px;
+}
+
+:root[data-theme='dark'] .chatbot-fab {
+  --chatbot-blue: #3b82f6;
+  --chatbot-blue-hover: #2563eb;
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.5);
+}
+
+@media (max-width: 960px) {
+  .chatbot-fab {
+    right: 16px;
+    bottom: 16px;
+    width: 54px;
+    height: 54px;
+  }
+}
