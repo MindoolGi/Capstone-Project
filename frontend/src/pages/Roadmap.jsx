@@ -215,10 +215,14 @@ export default function Roadmap({ profile, onBack }) {
         <h2 className="roadmap-title">취업 로드맵</h2>
         <div className="roadmap-topbar-controls">
           {targets && targets.length > 0 && (
+            // 생성 중엔 잠근다 — 안 그러면 로드맵 생성이 끝나는 순간 activeJobId/steps를
+            // 무조건 그 공고 걸로 덮어써서, 그 사이 다른 목표기업으로 전환해놔도 화면이
+            // 도로 튕겨버리는 문제가 있었다.
             <select
               className="roadmap-select"
               value={activeJobId ?? ''}
               onChange={(e) => openTarget(Number(e.target.value))}
+              disabled={generating}
             >
               {targets.map((t) => (
                 <option key={t.jobId} value={t.jobId}>
@@ -227,7 +231,12 @@ export default function Roadmap({ profile, onBack }) {
               ))}
             </select>
           )}
-          <button type="button" className="roadmap-add-toggle" onClick={() => setAddOpen((v) => !v)}>
+          <button
+            type="button"
+            className="roadmap-add-toggle"
+            onClick={() => setAddOpen((v) => !v)}
+            disabled={generating}
+          >
             + 목표 기업 추가
           </button>
           <button type="button" className="roadmap-back" onClick={onBack}>

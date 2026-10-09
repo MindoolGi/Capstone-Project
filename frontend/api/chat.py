@@ -21,6 +21,7 @@ Gemini가 search_jobs 함수를 호출해 Supabase job 테이블에서 실제 �
     python frontend/api/chat.py --cli    # 서버 없이 터미널에서 바로 대화 테스트
 """
 
+import contextvars
 import os
 import re
 import sys
@@ -49,6 +50,14 @@ MODEL = os.getenv("GEMINI_MODEL", "gemini-3.1-flash-lite")
 MAX_JOBS = 10        # 한 번에 보여줄 공고 수
 MAX_HISTORY = 20     # Gemini에 넘길 이전 대화 수 (너무 길면 토큰 낭비)
 
+# search_jobs(keywords, career, location)는 Gemini가 함수 시그니처를 그대로 보고 호출하는
+# 함수라 uid 같은 추가 인자를 몰래 끼워 넣을 수 없다(Gemini가 그 인자까지 채우려고 시도해서
+# 스키마가 깨짐) — 그래서 "이번 요청의 uid/보유 기술"과 "방금 search_jobs가 찾은 공고 원본
+# 데이터(카드 렌더링용)"를 contextvars로 몰래 전달한다. 요청마다 격리돼서(동시 요청이 와도
+# 안 섞임) 전역 변수를 직접 쓰는 것보다 안전하다.
+_request_ctx: contextvars.ContextVar[dict] = contextvars.ContextVar("_request_ctx", default={})
+_last_jobs: contextvars.ContextVar[list] = contextvars.ContextVar("_last_jobs", default=[])
+
 
 def _require_env(name: str, fallback: Optional[str] = None) -> str:
     value = os.getenv(name) or (os.getenv(fallback) if fallback else None)
@@ -76,7 +85,7 @@ def _db():
         _require_env("SUPABASE_SERVICE_KEY"),
     )
 
-SYSTEM_PROMPT = f"""당신은 Future Drive의 취업 컨설턴트 전문가입니다.
+BASE_SYSTEM_PROMPT = f"""당신은 Future Drive의 취업 컨설턴트 전문가입니다.
 IT 직무 취업을 준비하는 사용자의 질문에 친절하고 구체적으로 답합니다.
 
 [채용공고 찾기]
@@ -84,16 +93,19 @@ IT 직무 취업을 준비하는 사용자의 질문에 친절하고 구체적�
 - keywords에는 공고 제목에 들어갈 법한 표현을 여러 개 넣으세요.
   띄어쓰기 변형과 영문 표기를 함께 넣으면 좋습니다.
   예) 네트워크엔지니어 → ["네트워크", "Network", "인프라"]
-- 결과는 search_jobs가 돌려준 공고만 보여주세요. 목록에 없는 회사나 공고, 링크를 절대 지어내지 마세요.
-- 최대 {MAX_JOBS}개까지, 아래 형식으로 번호를 붙여 나열하세요.
-    1. 회사명 — 공고명
-       경력: ... | 지역: ... | 마감: ...
-       주요 기술: ... (없으면 이 줄 생략)
-       링크: (url 그대로)
+- "나한테 맞는 공고", "내 기술로 갈 수 있는 곳" 처럼 조건을 직접 안 알려줘도, 아래 [사용자 프로필]에
+  보유 기술이 있으면 그 기술명들을 keywords로 써서 검색하세요.
+- **공고 목록 자체는 화면에 카드로 따로 표시되니, 회사명/기술/링크를 텍스트로 나열하지 마세요.**
+  당신의 답변은 1~2문장짜리 짧은 소개 멘트만 쓰세요 — 몇 건을 찾았는지, 어떤 기준으로 찾았는지
+  정도만 자연스럽게 언급하면 됩니다. (예: "보유하신 React·TypeScript 기준으로 3건 찾았어요.
+  카드에서 자세히 확인해보세요.")
 - 결과가 0건이면 솔직히 없다고 말하고, 다른 검색어를 제안하세요.
 
 [일반 상담]
 - 직무 설명, 준비 방법, 필요한 기술·자격증 같은 질문은 함수 없이 컨설턴트로서 답하세요.
+- "내가 가진 기술로 뭘 더 준비해야 해?", "내 경력 요약해줘" 같이 **사용자 자신**에 대한 질문은
+  아래 [사용자 프로필]만 근거로 답하세요 — 프로필에 없는 내용(모르는 기술/자격증/경력)은
+  있다고 지어내지 말고, 정보가 부족하면 "경력 수정에서 등록해보라"고 안내하세요.
 - "합격 확률", "적합도 점수" 같은 근거 없는 수치는 만들지 마세요.
 
 [형식]
@@ -102,9 +114,79 @@ IT 직무 취업을 준비하는 사용자의 질문에 친절하고 구체적�
 
 
 # ---------------------------------------------------------------------------
+# 0. 사용자 프로필 요약 — chat_endpoint가 uid를 검증만 하고 안 쓰고 있던 버그를 고친 부분.
+#    매 요청마다 가볍게 다시 조회한다(인덱스 조회라 Gemini 호출보다 훨씬 쌈) — 캐싱해서
+#    복잡하게 만들 정도로 느리지 않음. 실패해도 챗봇 자체는 계속 동작해야 하므로 호출부에서
+#    예외를 삼키고 빈 문자열로 대체한다.
+# ---------------------------------------------------------------------------
+def user_profile_summary(uid: Optional[str]) -> tuple[str, set]:
+    """요약 텍스트(시스템 프롬프트용)와 보유 기술명 집합(search_jobs의 매칭 표시용)을 같이 돌려준다 —
+    둘 다 usertech를 쓰는데 따로 만들면 같은 쿼리를 두 번 날리게 돼서 하나로 합침."""
+    if not uid:
+        return "", set()
+    db = _db()
+
+    tech_rows = db.table("usertech").select("techstack(name)").eq("user_id", uid).execute().data or []
+    tech_names = [r["techstack"]["name"] for r in tech_rows if r.get("techstack")]
+
+    project_rows = db.table("project").select("title").eq("user_id", uid).execute().data or []
+    project_titles = [p["title"] for p in project_rows if p.get("title")]
+
+    cert_rows = (
+        db.table("usercertificate").select("grade,certificate(name)").eq("user_id", uid).execute().data or []
+    )
+    cert_names = [
+        f"{r['certificate']['name']}({r['grade']})" if r.get("grade") else r["certificate"]["name"]
+        for r in cert_rows
+        if r.get("certificate")
+    ]
+
+    resume_rows = (
+        db.table("resume")
+        .select("parsed_data")
+        .eq("user_id", uid)
+        .order("is_default", desc=True)
+        .order("id")
+        .limit(1)
+        .execute()
+        .data
+    )
+    career_entries = (resume_rows[0]["parsed_data"].get("career") if resume_rows else None) or []
+    career_lines = [
+        f"{e.get('title', '')} ({e.get('period', '')}~{e.get('periodSub') or '현재'})"
+        for e in career_entries
+        if isinstance(e, dict) and e.get("title")
+    ]
+
+    lines = []
+    if tech_names:
+        lines.append(f"보유 기술: {', '.join(tech_names)}")
+    if project_titles:
+        lines.append(f"프로젝트: {', '.join(project_titles)}")
+    if cert_names:
+        lines.append(f"자격증: {', '.join(cert_names)}")
+    if career_lines:
+        lines.append(f"경력: {'; '.join(career_lines)}")
+    return "\n".join(lines), set(tech_names)
+
+
+def build_system_prompt(profile_text: str) -> str:
+    if not profile_text:
+        return (
+            BASE_SYSTEM_PROMPT
+            + "\n\n[사용자 프로필]\n등록된 정보가 없어요. 본인에 대한 질문을 받으면 "
+            "'마이페이지 > 경력 수정'에서 기술/프로젝트/자격증을 먼저 등록해달라고 안내하세요."
+        )
+    return BASE_SYSTEM_PROMPT + f"\n\n[사용자 프로필]\n{profile_text}"
+
+
+# ---------------------------------------------------------------------------
 # 1. 공고 검색 (Gemini가 호출하는 함수)
 # ---------------------------------------------------------------------------
-JOB_COLUMNS = "id, title, career, address, due_date, url, company(name), jobtech(techstack(name))"
+JOB_COLUMNS = (
+    "id, title, career, address, due_date, url, company_tags, "
+    "company(name), jobtech(techstack(name))"
+)
 
 
 def _clean_keyword(keyword: str) -> str:
@@ -147,6 +229,7 @@ def search_jobs(keywords: list[str], career: str, location: str) -> dict:
     """
     cleaned = [kw for kw in (_clean_keyword(k) for k in keywords) if kw]
     if not cleaned:
+        _last_jobs.set([])
         return {"count": 0, "jobs": []}
 
     rows = _query_jobs("title", cleaned, career, location, [], MAX_JOBS)
@@ -155,31 +238,59 @@ def search_jobs(keywords: list[str], career: str, location: str) -> dict:
         rows += _query_jobs("description", cleaned, career, location,
                             [r["id"] for r in rows], MAX_JOBS - len(rows))
 
-    jobs = [
-        {
-            "company": (row.get("company") or {}).get("name"),
-            "title": row["title"],
-            "career": row["career"],
-            "location": row["address"],
-            "due_date": row["due_date"] or "상시채용",
-            "skills": [
-                jt["techstack"]["name"] for jt in (row.get("jobtech") or []) if jt.get("techstack")
-            ][:5],
-            "url": row["url"],
-        }
-        for row in rows
-    ]
+    my_tech_names = _request_ctx.get().get("userTechNames", set())
+
+    jobs = []
+    for row in rows:
+        skill_names = [
+            jt["techstack"]["name"] for jt in (row.get("jobtech") or []) if jt.get("techstack")
+        ]
+        jobs.append(
+            {
+                "id": row["id"],
+                "company": (row.get("company") or {}).get("name"),
+                "title": row["title"],
+                "career": row["career"],
+                "location": row["address"],
+                "due_date": row["due_date"] or "상시채용",
+                "skills": skill_names[:5],
+                # 내가 가진 기술과 겹치는 것만 — 프론트 카드에 "내 스펙과 매칭" 표시용(숫자 점수 아님,
+                # 겹치는 실제 기술명 그대로라 CLAUDE.md의 "적합도 점수 비노출" 원칙과 안 부딪힘).
+                "matchedSkills": [s for s in skill_names if s in my_tech_names],
+                # 회사 성향 — 원티드에서 가져온 태그(예: "스타트업", "수평적 문화") 그대로.
+                "companyTags": row.get("company_tags") or [],
+                "url": row["url"],
+            }
+        )
+
+    # Gemini한테는 이 딕셔너리 그대로 반환하지만(프로세 생성용), 카드 렌더링에 필요한 원본은
+    # 응답 텍스트와 별도로 HTTP 응답에 실어 보내야 해서 contextvar에도 저장해둔다.
+    _last_jobs.set(jobs)
     return {"count": len(jobs), "jobs": jobs}
 
 
 # ---------------------------------------------------------------------------
 # 2. 대화
 # ---------------------------------------------------------------------------
-def chat(message: str, history: list) -> str:
+def chat(message: str, history: list, uid: Optional[str] = None) -> tuple[str, list]:
     """사용자 질문 하나에 대한 답변을 만든다.
 
     history: 이전 대화 [{"role": "user" | "ai", "text": "..."}] (오래된 것부터)
+    uid: 로그인한 사용자 id — 있으면 프로필(기술/프로젝트/자격증/경력)을 조회해 답변에 반영한다.
+
+    Returns: (답변 텍스트, search_jobs가 찾은 공고 카드 목록 — 없으면 빈 리스트)
     """
+    try:
+        profile_text, user_tech_names = user_profile_summary(uid)
+    except Exception as e:
+        print(f"[프로필 조회 실패] {type(e).__name__}: {e}")
+        profile_text, user_tech_names = "", set()  # 프로필 조회가 실패해도 챗봇 자체는 계속 동작해야 한다
+
+    # search_jobs가 이번 요청 중에 이 값들을 읽어가도록 세팅. 매 요청마다 새로 세팅/초기화해서
+    # 이전 요청의 흔적이 남지 않게 한다.
+    _request_ctx.set({"userTechNames": user_tech_names})
+    _last_jobs.set([])
+
     contents = [
         types.Content(
             role="user" if turn["role"] == "user" else "model",
@@ -195,12 +306,13 @@ def chat(message: str, history: list) -> str:
         model=MODEL,
         contents=contents,
         config=types.GenerateContentConfig(
-            system_instruction=SYSTEM_PROMPT,
+            system_instruction=build_system_prompt(profile_text),
             tools=[search_jobs],
             automatic_function_calling=types.AutomaticFunctionCallingConfig(maximum_remote_calls=3),
         ),
     )
-    return (response.text or "").strip() or "죄송해요, 답변을 만들지 못했어요. 다시 한 번 물어봐 주세요."
+    answer = (response.text or "").strip() or "죄송해요, 답변을 만들지 못했어요. 다시 한 번 물어봐 주세요."
+    return answer, _last_jobs.get()
 
 
 # ---------------------------------------------------------------------------
@@ -226,8 +338,22 @@ class ChatRequest(BaseModel):
     history: list[ChatTurn] = []
 
 
+class JobCard(BaseModel):
+    id: int
+    company: Optional[str] = None
+    title: str
+    career: Optional[str] = None
+    location: Optional[str] = None
+    due_date: Optional[str] = None
+    skills: list[str] = []
+    matchedSkills: list[str] = []
+    companyTags: list[str] = []
+    url: Optional[str] = None
+
+
 class ChatResponse(BaseModel):
     answer: str
+    jobs: list[JobCard] = []
 
 
 def _verify_user(authorization: Optional[str]) -> str:
@@ -253,17 +379,17 @@ def chat_endpoint(req: ChatRequest, authorization: Optional[str] = Header(None))
     # FastAPI가 바디 없는 맨 "Internal Server Error" 500을 내보내서 프론트가 원인을 전혀
     # 못 보여준다(roadmap.py/parse-pdf.py에서 같은 패턴의 버그를 먼저 발견해서 고쳤음).
     try:
-        _verify_user(authorization)
+        uid = _verify_user(authorization)
         message = req.message.strip()
         if not message:
             raise HTTPException(status_code=400, detail="질문이 비어 있어요.")
-        answer = chat(message, [turn.model_dump() for turn in req.history])
+        answer, jobs = chat(message, [turn.model_dump() for turn in req.history], uid)
     except HTTPException:
         raise
     except Exception as e:
         print(f"[chat 실패] {type(e).__name__}: {e}")
         raise HTTPException(status_code=502, detail="AI 응답 생성에 실패했어요. 잠시 후 다시 시도해주세요.")
-    return ChatResponse(answer=answer)
+    return ChatResponse(answer=answer, jobs=jobs)
 
 
 def _run_cli() -> None:
@@ -273,8 +399,10 @@ def _run_cli() -> None:
         message = input("\n나: ").strip()
         if not message:
             break
-        answer = chat(message, history)
+        answer, jobs = chat(message, history)
         print(f"\n챗봇: {answer}")
+        if jobs:
+            print(f"(공고 {len(jobs)}건: " + ", ".join(j["title"] for j in jobs) + ")")
         history += [{"role": "user", "text": message}, {"role": "ai", "text": answer}]
 
 

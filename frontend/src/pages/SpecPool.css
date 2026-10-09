@@ -218,3 +218,42 @@
   border-color: var(--text-strong);
   background: var(--accent-soft-hover);
 }
+
+/* ── 기술명 자동완성 ─────────────────────────── */
+.tech-autocomplete {
+  position: relative;
+}
+
+.tech-autocomplete-list {
+  position: absolute;
+  z-index: 20;
+  top: calc(100% + 4px);
+  left: 0;
+  right: 0;
+  margin: 0;
+  padding: 6px;
+  list-style: none;
+  max-height: 220px;
+  overflow-y: auto;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--surface-raised);
+  box-shadow: var(--shadow-md);
+}
+
+.tech-autocomplete-option {
+  display: block;
+  width: 100%;
+  padding: 7px 10px;
+  border: none;
+  border-radius: 8px;
+  background: none;
+  text-align: left;
+  font-size: 13.5px;
+  color: var(--text-strong);
+  cursor: pointer;
+}
+
+.tech-autocomplete-option:hover {
+  background: var(--accent-soft-hover);
+}

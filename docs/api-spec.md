@@ -154,7 +154,12 @@ AI 챗봇 — 취업 컨설턴트 역할. 채용공고 질문이면 Gemini가 `s
 **프론트가 Supabase에 직접** 한다.
 
 요청: `{ "message": "...", "history": [{ "role": "user" | "ai", "text": "..." }] }`
-응답: `{ "answer": "..." }`
+응답: `{ "answer": "...", "jobs": [JobCard, ...] }`
+- `answer`는 1~2문장 소개 멘트만(공고 목록을 텍스트로 나열하지 않음 — 그건 `jobs`로 카드 렌더링).
+- `JobCard`: `{ id, company, title, career, location, due_date, skills, matchedSkills, companyTags, url }`.
+  `matchedSkills`는 그 공고의 요구 기술과 로그인한 사용자의 `usertech`가 겹치는 실제 기술명
+  (숫자 적합도 점수 아님 — CLAUDE.md 6번). `companyTags`는 `job.company_tags`(원티드 원본) 그대로.
+  `search_jobs`를 호출하지 않은 답변(일반 상담)이면 `jobs`는 빈 배열.
 
 ### `POST /api/roadmap` (로드맵 생성)
 

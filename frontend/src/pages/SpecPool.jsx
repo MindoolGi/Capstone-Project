@@ -1,6 +1,66 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { supabase } from '../supabaseClient'
 import './SpecPool.css'
+
+// 기술명 입력칸에 이미 techstack 사전에 있는 이름을 자동완성으로 띄워준다 — 같은 기술을
+// "React"/"React.js"처럼 다르게 타이핑해서 사전이 쪼개지는 걸 줄이려는 목적. 사전에 없는
+// 새 이름을 쓰는 것도 그대로 허용한다(목록은 "제안"일 뿐 강제 선택이 아님).
+function TechAutocompleteInput({ value, onChange, techNames, placeholder, autoFocus }) {
+  const [open, setOpen] = useState(false)
+  const wrapRef = useRef(null)
+
+  useEffect(() => {
+    const handleClickOutside = (e) => {
+      if (wrapRef.current && !wrapRef.current.contains(e.target)) setOpen(false)
+    }
+    document.addEventListener('mousedown', handleClickOutside)
+    return () => document.removeEventListener('mousedown', handleClickOutside)
+  }, [])
+
+  const trimmed = value.trim().toLowerCase()
+  const suggestions = trimmed
+    ? techNames.filter((n) => n.toLowerCase().includes(trimmed) && n.toLowerCase() !== trimmed).slice(0, 8)
+    : []
+
+  return (
+    <div className="tech-autocomplete" ref={wrapRef}>
+      <input
+        type="text"
+        className="resume-input"
+        value={value}
+        onChange={(e) => {
+          onChange(e.target.value)
+          setOpen(true)
+        }}
+        onFocus={() => setOpen(true)}
+        onKeyDown={(e) => {
+          if (e.key === 'Escape') setOpen(false)
+        }}
+        placeholder={placeholder}
+        autoFocus={autoFocus}
+        autoComplete="off"
+      />
+      {open && suggestions.length > 0 && (
+        <ul className="tech-autocomplete-list">
+          {suggestions.map((name) => (
+            <li key={name}>
+              <button
+                type="button"
+                className="tech-autocomplete-option"
+                onClick={() => {
+                  onChange(name)
+                  setOpen(false)
+                }}
+              >
+                {name}
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
+  )
+}
 
 // techstack/certificate는 이름 기준 공유 어휘라 authenticated는 select/insert만 되고
 // update 권한이 없다 — 그래서 "있으면 재사용/없으면 생성"만 하고 절대 update는 안 한다.
@@ -35,6 +95,7 @@ export default function SpecPool({ profile, onBack }) {
   const [projects, setProjects] = useState(null)
   const [certs, setCerts] = useState(null)
   const [skills, setSkills] = useState(null)
+  const [techNames, setTechNames] = useState([]) // 자동완성용 — techstack 사전 전체 이름 목록
   const [error, setError] = useState('')
 
   // { type: 'project'|'skill'|'cert', id, ...draft } | null
@@ -52,13 +113,14 @@ export default function SpecPool({ profile, onBack }) {
     if (!profile?.id) return
     const uid = profile.id
 
-    const [projectRes, certRes, skillRes] = await Promise.all([
+    const [projectRes, certRes, skillRes, techstackRes] = await Promise.all([
       supabase.from('project').select('id, title, description, start_date, end_date').eq('user_id', uid).order('id'),
       supabase
         .from('usercertificate')
         .select('certificate_id, acquired_date, issuer, grade, certificate(name)')
         .eq('user_id', uid),
       supabase.from('usertech').select('techstack_id, level, techstack(name)').eq('user_id', uid),
+      supabase.from('techstack').select('name').order('name'),
     ])
 
     if (projectRes.error || certRes.error || skillRes.error) {
@@ -68,6 +130,8 @@ export default function SpecPool({ profile, onBack }) {
     setProjects(projectRes.data)
     setCerts(certRes.data)
     setSkills(skillRes.data)
+    // 자동완성 사전은 실패해도 화면을 막을 정도는 아니라 에러여도 그냥 빈 목록으로 둔다.
+    if (!techstackRes.error) setTechNames((techstackRes.data ?? []).map((t) => t.name))
   }
 
   useEffect(() => {
@@ -609,11 +673,10 @@ export default function SpecPool({ profile, onBack }) {
                 {skills.map((s) =>
                   editing?.type === 'skill' && editing.id === s.techstack_id ? (
                     <li key={s.techstack_id} className="spec-pool-item-editing">
-                      <input
-                        type="text"
-                        className="resume-input"
+                      <TechAutocompleteInput
                         value={editing.name}
-                        onChange={(e) => setEditing({ ...editing, name: e.target.value })}
+                        onChange={(name) => setEditing({ ...editing, name })}
+                        techNames={techNames}
                         placeholder="기술명"
                         autoFocus
                       />
@@ -660,11 +723,10 @@ export default function SpecPool({ profile, onBack }) {
 
             {addingSkill ? (
               <div className="spec-pool-item-editing spec-pool-new-item">
-                <input
-                  type="text"
-                  className="resume-input"
+                <TechAutocompleteInput
                   value={newSkill.name}
-                  onChange={(e) => setNewSkill({ ...newSkill, name: e.target.value })}
+                  onChange={(name) => setNewSkill({ ...newSkill, name })}
+                  techNames={techNames}
                   placeholder="기술명"
                   autoFocus
                 />

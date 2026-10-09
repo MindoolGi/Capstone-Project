@@ -1,8 +1,16 @@
 import { useEffect, useState } from 'react'
-import { supabase } from '../supabaseClient'
+import { supabase, ephemeralAuthClient } from '../supabaseClient'
 import { ArrowIcon, EyeIcon, EyeOffIcon } from '../components/icons.jsx'
 import './Signup.css' // 인증 화면 공통 스타일(카드/필드/버튼) 재사용
 import './FindPassword.css'
+
+// 인증번호 확인~비밀번호 변경은 메인 로그인 세션(supabase)이 아니라 ephemeralAuthClient로
+// 처리한다 — 안 그러면 인증번호만 확인하고 새 비밀번호를 실제로 입력하지 않은 채 탭을 닫아도
+// (recovery 타입 verifyOtp가 그 자체로 정상 로그인 세션을 만들기 때문에) 비밀번호를 바꾸지 않고도
+// 로그인된 상태가 브라우저에 남는 문제가 있었다. ephemeralAuthClient는 persistSession:false라
+// 중간에 이탈하면 그냥 사라진다. 로그인 상태(마이페이지)에서 들어온 흐름이어도 이 화면 안에서는
+// ephemeralAuthClient만 쓰고, 기존 로그인 세션(supabase)은 건드리지 않다가 성공했을 때만 같이
+// 로그아웃한다(기존 스펙 유지: 비밀번호 변경 성공하면 항상 다시 로그인하게 함).
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
 const CODE_TTL = 300 // 인증번호 유효시간(초), 5분
@@ -63,7 +71,7 @@ export default function FindPassword({ onBack, onDone, lockedEmail }) {
     setNotice('')
     // 가입 여부와 상관없이 항상 같은 응답을 준다(이메일 존재 노출 방지). 실제 가입된
     // 계정이면 코드가 오고, 아니면 조용히 아무 일도 안 일어난다.
-    const { error } = await supabase.auth.resetPasswordForEmail(email)
+    const { error } = await ephemeralAuthClient.auth.resetPasswordForEmail(email)
     setSendingCode(false)
 
     if (error) {
@@ -80,7 +88,7 @@ export default function FindPassword({ onBack, onDone, lockedEmail }) {
   async function handleResend() {
     setSendingCode(true)
     setNotice('')
-    const { error } = await supabase.auth.resetPasswordForEmail(email)
+    const { error } = await ephemeralAuthClient.auth.resetPasswordForEmail(email)
     setSendingCode(false)
     if (error) {
       setNotice(`재발송 실패: ${error.message}`)
@@ -93,7 +101,7 @@ export default function FindPassword({ onBack, onDone, lockedEmail }) {
   async function handleVerifyCode() {
     if (code.length !== 8) return
     setVerifyingCode(true)
-    const { error } = await supabase.auth.verifyOtp({ email, token: code, type: 'recovery' })
+    const { error } = await ephemeralAuthClient.auth.verifyOtp({ email, token: code, type: 'recovery' })
     setVerifyingCode(false)
 
     if (error) {
@@ -110,13 +118,16 @@ export default function FindPassword({ onBack, onDone, lockedEmail }) {
     if (!canReset) return
 
     setResetting(true)
-    const { error } = await supabase.auth.updateUser({ password: newPassword })
+    const { error } = await ephemeralAuthClient.auth.updateUser({ password: newPassword })
     if (error) {
       setErrors({ reset: `비밀번호 변경 실패: ${error.message}` })
       setResetting(false)
       return
     }
-    await supabase.auth.signOut() // 임시 세션 종료 후 로그인 화면으로
+    // ephemeralAuthClient의 임시 세션 정리 + (로그인 상태에서 들어온 흐름이면) 기존 로그인
+    // 세션도 같이 로그아웃 — 비밀번호를 바꿨으면 항상 새 비밀번호로 다시 로그인하게 한다(기존 스펙).
+    await ephemeralAuthClient.auth.signOut()
+    await supabase.auth.signOut()
     setResetting(false)
     setDone(true)
   }
