@@ -394,8 +394,18 @@
   gap: 36px;
 }
 
+/* 맞춤 공고 추천/TO-DO LIST를 메인 화면에서 빼면서(2026-10) .welcome(채팅)이 .center의
+   유일한 자식이 됐다 — flex:1로 세로 공간을 전부 채우고, 그 안의 .answer-area도 flex:1로
+   같이 늘려야 실제로 "채팅창이 화면을 꽉 채운" 모양이 된다(안 그러면 고정 높이만큼만 차지하고
+   나머지는 빈 공간으로 남는다). min-height:0은 flex 자식이 내용 길이만큼 넘치지 않고 부모
+   높이 안에서 제대로 스크롤되게 하기 위한 필수 보정(flex 기본값 min-height:auto 때문에 안
+   주면 overflow-y:auto가 무시되고 컨테이너가 계속 늘어난다).  */
 .welcome {
   padding: 28px 32px 32px;
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
 }
 
 .welcome-title {
@@ -414,7 +424,8 @@
 }
 
 .answer-area {
-  height: 420px;
+  flex: 1;
+  min-height: 0;
   padding: 22px 26px;
   border-radius: 14px;
   background: var(--surface-sunken);
@@ -649,164 +660,6 @@
   transform: none;
 }
 
-.todo {
-  padding: 32px 44px 44px;
-}
-
-.todo-head {
-  display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
-}
-
-.todo-title {
-  margin: 0;
-  font-size: 22px;
-  font-weight: 500;
-  letter-spacing: 0.5px;
-}
-
-.more-button {
-  padding: 7px 16px;
-  border: none;
-  border-radius: 14px;
-  background: var(--accent-soft);
-  box-shadow: var(--shadow-sm);
-  font-family: inherit;
-  font-size: 13px;
-  color: var(--text-soft);
-  cursor: pointer;
-  transition: background 0.15s ease, box-shadow 0.15s ease;
-}
-
-.more-button:hover {
-  background: var(--accent-soft-hover);
-  box-shadow: var(--shadow-md);
-}
-
-.todo-subtitle {
-  margin: 10px 0 34px;
-  font-size: 14px;
-  color: var(--text-soft);
-}
-
-.todo-list {
-  margin: 0;
-  padding: 0 0 0 20px;
-  list-style: none;
-}
-
-.todo-list li {
-  margin-bottom: 24px;
-}
-
-.todo-list label {
-  display: flex;
-  align-items: flex-start;
-  gap: 20px;
-  font-size: 14px;
-  line-height: 1.5;
-  cursor: pointer;
-}
-
-.todo-list input[type='checkbox'] {
-  flex: none;
-  width: 17px;
-  height: 17px;
-  accent-color: var(--accent-check);
-  cursor: pointer;
-}
-
-/* ── 맞춤 공고 추천 ──────────────────────────── */
-.recommended {
-  padding: 32px 44px 44px;
-}
-
-.recommended-head {
-  display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: 12px;
-}
-
-.recommended-title {
-  margin: 0;
-  font-size: 22px;
-  font-weight: 500;
-  letter-spacing: 0.5px;
-}
-
-.recommended-subtitle {
-  margin: 10px 0 24px;
-  font-size: 14px;
-  color: var(--text-soft);
-}
-
-.recommended-empty {
-  margin: 0;
-  color: var(--text-faint);
-  font-size: 14px;
-}
-
-.recommended-error {
-  margin: 0 0 16px;
-  padding: 10px 14px;
-  border: 1px dashed var(--border-dashed);
-  border-radius: 10px;
-  background: var(--surface-muted);
-  color: var(--text-soft);
-  font-size: 13px;
-}
-
-.recommended-list {
-  margin: 0;
-  padding: 0;
-  list-style: none;
-  display: flex;
-  flex-direction: column;
-  gap: 14px;
-}
-
-.recommended-item {
-  border: 1px solid var(--border);
-  border-radius: 14px;
-  padding: 14px 18px;
-  background: var(--surface-raised);
-}
-
-.recommended-link {
-  display: flex;
-  flex-direction: column;
-  gap: 3px;
-  text-decoration: none;
-  color: inherit;
-}
-
-.recommended-job-title {
-  font-weight: 600;
-  color: var(--text-strong);
-  font-size: 15px;
-}
-
-.recommended-company {
-  font-size: 13px;
-  color: var(--text-soft);
-}
-
-.recommended-tags {
-  margin-top: 10px;
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-}
-
-.recommended-tag {
-  font-size: 11.5px;
-  padding: 3px 10px;
-  border-radius: 999px;
-  background: var(--accent-soft);
-  color: var(--text-soft);
-}
 
 /* ── 오른쪽 패널 ─────────────────────────────── */
 .side-right {
