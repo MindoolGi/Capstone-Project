@@ -440,3 +440,28 @@ create policy "chat_message_all_own" on chat_message
     auth.uid() = user_id
     and exists (select 1 from chat_session s where s.id = session_id and s.user_id = auth.uid())
   );
+
+-- 14. 로드맵 설명(자연어) 영속화 — 2026-10 추가
+--    예전엔 Gemini가 만든 설명(explanation)을 생성 요청 응답에만 담아 돌려주고 DB엔 저장하지
+--    않았다 — roadmap 테이블이 기술 1건당 1행인 체크리스트라 공고당 한 번뿐인 설명 텍스트를
+--    넣을 자리가 애매했고, 이미 요구 기술을 다 갖춰서 steps가 0건일 땐 애초에 저장할 행 자체가
+--    없었기 때문(당시엔 "의도된 동작"으로 문서화해뒀었다). 그 결과 로드맵을 다시 열 때마다
+--    설명이 사라져서, 그냥 보기만 할 때도 매번 Gemini를 다시 불러야 했다 — 사용자 피드백으로
+--    발견("분석을 맨날 다시해야 하는데")해서 고침. (user_id, job_id) 기준 1행만 갖는 별도
+--    테이블로 분리해서 steps 개수와 무관하게 항상 저장/복원 가능하게 함.
+--    쓰기는 frontend/api/roadmap.py가 서비스 롤로 하고(upsert), 읽기는 Roadmap.jsx가
+--    roadmap 테이블처럼 Supabase를 직접 호출하므로 select 정책만 열어준다.
+
+create table if not exists roadmap_summary (
+  user_id          uuid not null references "user"(id) on delete cascade,
+  job_id           bigint not null references job(id) on delete cascade,
+  explanation      text,
+  has_requirements boolean not null default true,
+  updated_at       timestamptz not null default now(),
+  primary key (user_id, job_id)
+);
+
+alter table roadmap_summary enable row level security;
+
+create policy "roadmap_summary_select_own" on roadmap_summary
+  for select using (auth.uid() = user_id);

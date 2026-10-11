@@ -13,9 +13,11 @@ import './Roadmap.css'
 // 화면에 노출하지 않는다"로 최종 결정됐기 때문(근거 없는 숫자를 보여주는 꼴이라). 대신 그 자리엔
 // 실제 집계값인 "로드맵 완료율"을 넣었다 — 이건 예측이 아니라 사실이라 보여줘도 되는 값.
 //
-// 주의: Gemini가 만든 자연어 설명(explanation)은 roadmap 테이블에 저장되는 값이 아니라 생성
-// 요청 응답에만 들어있다 — 그래서 방금 생성/재생성했을 때만 보이고, 예전에 만든 로드맵을 다시
-// 열면 체크리스트만 보인다(설명 문구는 안 남아있음). 의도된 동작.
+// Gemini가 만든 자연어 설명(explanation)은 roadmap(체크리스트, 기술 1건당 1행) 테이블엔
+// 저장할 자리가 마땅찮아서(공고당 한 번뿐인 텍스트) 별도 roadmap_summary 테이블((user_id,
+// job_id) 기준 1행)에 저장된다 — frontend/api/roadmap.py가 생성할 때마다 upsert하고,
+// 여기서는 목표기업을 열 때마다 그대로 복원한다(2026-10, 예전엔 응답에만 담겨서 로드맵을
+// 다시 열 때마다 사라져 매번 재생성해야 했음 — 사용자 피드백으로 발견해 고침).
 
 export default function Roadmap({ profile, onBack }) {
   const [targets, setTargets] = useState(null) // null=로딩 중, [] = 아직 없음
@@ -23,8 +25,8 @@ export default function Roadmap({ profile, onBack }) {
   const [steps, setSteps] = useState(null)
   const [explanation, setExplanation] = useState('')
   // 공고에 요구 기술(jobtech) 데이터 자체가 없는 경우("다 갖췄다"가 아니라 "비교할 데이터가
-  // 없다")와 진짜로 다 갖춘 경우를 구분하기 위한 값. 기존 로드맵을 다시 열 때는 이 값을 DB에서
-  // 알 수 없어서 일단 true(진짜 다 갖춘 것으로 간주)로 되돌린다 — 드문 edge case라 괜찮음.
+  // 없다")와 진짜로 다 갖춘 경우를 구분하기 위한 값 — roadmap_summary에 같이 저장돼 있어서
+  // 기존 로드맵을 다시 열 때도 정확히 복원된다.
   const [hasRequirements, setHasRequirements] = useState(true)
   const [actionError, setActionError] = useState('')
 
@@ -120,17 +122,34 @@ export default function Roadmap({ profile, onBack }) {
     setSteps(null)
     setActionError('')
     setAddOpen(false)
-    const { data, error } = await supabase
-      .from('roadmap')
-      .select('id, step_order, is_completed, techstack(name)')
-      .eq('user_id', profile.id)
-      .eq('job_id', jobId)
-      .order('step_order', { ascending: true })
+
+    const [{ data, error }, summaryRes] = await Promise.all([
+      supabase
+        .from('roadmap')
+        .select('id, step_order, is_completed, techstack(name)')
+        .eq('user_id', profile.id)
+        .eq('job_id', jobId)
+        .order('step_order', { ascending: true }),
+      supabase
+        .from('roadmap_summary')
+        .select('explanation, has_requirements')
+        .eq('user_id', profile.id)
+        .eq('job_id', jobId)
+        .maybeSingle(),
+    ])
     if (error) {
       setActionError(error.message)
       return
     }
     setSteps(data ?? [])
+
+    // roadmap_summary 조회 실패/없음은 조용히 무시한다 — 설명 없이 체크리스트만 보이는
+    // 정도라 치명적이지 않고(아주 옛날에 생성해서 요약이 없는 경우 등), 새로 "재생성"하면
+    // 바로 채워진다.
+    if (!summaryRes.error && summaryRes.data) {
+      setExplanation(summaryRes.data.explanation || '')
+      setHasRequirements(summaryRes.data.has_requirements ?? true)
+    }
   }
 
   const generate = async (jobId) => {

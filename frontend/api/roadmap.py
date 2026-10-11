@@ -25,6 +25,13 @@ description + company_tags를 Gemini로 분석해 "이 회사/직무가 채용 �
 자격증(certificate) 추천은 roadmap 테이블에 tech_id밖에 없어서(cert_id 컬럼 없음) 이번
 버전 범위 밖 — 스키마 확장은 나중에 필요해지면.
 
+설명(explanation) 영속화(2026-10 추가): 예전엔 Gemini가 만든 설명을 응답에만 담아 돌려주고
+DB엔 저장 안 해서, 로드맵을 다시 열 때마다(목표기업 다시 선택 등) 설명이 사라져 보기만
+할 때도 매번 다시 생성해야 했다(사용자 피드백으로 발견). roadmap 테이블은 기술 1건당 1행이라
+설명 텍스트 넣을 자리가 마땅찮고 steps가 0건이면 저장할 행 자체가 없어서, 별도
+roadmap_summary 테이블((user_id, job_id) 기준 1행)에 매 생성마다 upsert — Roadmap.jsx가
+목표기업을 다시 열 때 여기서 복원한다(docs/supabase_schema.sql 14번 항목).
+
 배포 (Vercel, Root Directory = frontend):
     frontend/api/ 안에 있어서 Vercel이 자동으로 Python 함수로 배포하고, 같은 도메인의
     /api/roadmap 으로 연결된다. 환경 변수는 chat.py와 동일(Vercel 대시보드에 등록):
@@ -406,6 +413,25 @@ def generate_roadmap(uid: str, job_id: int) -> dict:
             for row in inserted
         ]
         steps.sort(key=lambda s: s["stepOrder"])
+
+    # roadmap(체크리스트)은 기술 1건당 1행이라 steps가 0건(이미 다 갖췄거나 요구 기술 정보가
+    # 없는 경우)이면 저장할 행 자체가 없다 — explanation은 그래서 steps와 별도로, (user_id,
+    # job_id) 기준 1행만 갖는 roadmap_summary에 항상 upsert한다. 이게 없으면 로드맵을 다시 열
+    # 때마다 설명이 사라져서 보기만 할 때도 매번 Gemini를 또 불러야 했다(사용자 피드백으로 발견).
+    try:
+        _db().table("roadmap_summary").upsert(
+            {
+                "user_id": uid,
+                "job_id": job_id,
+                "explanation": explanation,
+                "has_requirements": has_requirements,
+            },
+            on_conflict="user_id,job_id",
+        ).execute()
+    except Exception as e:
+        # 저장 실패해도 방금 만든 결과는 이번 응답엔 그대로 나간다 — 다음에 다시 열 때만 캐시가 없어서
+        # (또는 이번 생성에서는 재생성처럼) 다시 생성해야 하는 정도라 치명적이지 않다.
+        print(f"[roadmap_summary 저장 실패] {type(e).__name__}: {e}")
 
     return {"explanation": explanation, "steps": steps, "hasRequirements": has_requirements}
 

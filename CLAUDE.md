@@ -78,6 +78,9 @@
 - `chat_session` / `chat_message` — AI 챗봇 채팅 기록 (2026-10 추가, `docs/supabase_schema.sql` 13번 항목).
   대화방 1개 = `chat_session`, 그 안의 질문/답변 = `chat_message`(role: `user`/`ai`). 사용자가 직접
   삭제하기 전까지 보관, 대화방 삭제 시 메시지는 cascade. 저장은 프론트가 직접 함(본인 것만 RLS).
+- `roadmap_summary` — 로드맵의 Gemini 자연어 설명 저장용 (2026-10 추가, `docs/supabase_schema.sql`
+  14번 항목). `(user_id, job_id)` 기준 1행(`roadmap`처럼 기술 1건당 1행이 아님). 쓰기는
+  `frontend/api/roadmap.py`가 service_role로 upsert, 읽기는 `Roadmap.jsx`가 본인 것만(RLS select).
 
 **관계 요약**:
 - 1:N — University→User, Company→Job, User→Resume/Project, Job→AcceptedProfile, User/Job→MatchResult, User/Job/TechStack→RoadMap
@@ -399,6 +402,11 @@ backfill_jobtech.py`로 jobtech가 0건인 공고만 골라 description을 techs
 - **취업 로드맵 → 목표기업 설정 (2026-10)**: `Roadmap.jsx` 신설. 공고 검색 → 선택 →
   `frontend/api/roadmap.py` 호출해서 부족한 기술 분석 + 자연어 설명을 받고, 결과를 체크리스트로
   관리(완료 토글). "비교분석"/"추천학습" 하위 메뉴는 여전히 미구현(placeholder).
+  **설명 영속화 버그 수정(2026-10)**: Gemini 설명이 DB에 저장 안 되고 생성 응답에만 있어서,
+  로드맵을 다시 열 때마다 사라져 보기만 할 때도 매번 재생성(Gemini 재호출)해야 했음 — 사용자가
+  "분석을 맨날 다시해야 하는데" 발견. `roadmap_summary` 테이블(위 3번 항목) 추가해서 생성할 때마다
+  저장하고, 다시 열 때 복원하도록 고침. 실제 테스트 계정으로 저장/본인조회/타인조회차단(RLS)까지
+  확인함.
 - 라우팅 라이브러리 없음 — `App.jsx`가 세션 유무로 Login/Signup/FindPassword/Dashboard를 state로 전환,
   `Dashboard.jsx` 내부는 `view` state로 mypage/career/admin-jobs/home을 전환. 그래서 **브라우저 뒤로가기가
   앱 화면 사이를 이동시켜주지 않고 사이트 밖으로 나가버리는 문제가 있음**(알려진 이슈, 발표 후
