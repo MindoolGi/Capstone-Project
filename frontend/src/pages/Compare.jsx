@@ -1,7 +1,5 @@
 import { useEffect, useState } from 'react'
 import { supabase } from '../supabaseClient'
-import useJobSearch from '../useJobSearch.js'
-import { generateRoadmap } from '../roadmapApi.js'
 import './Roadmap.css'
 
 // "취업 로드맵 → 비교분석" 화면.
@@ -9,9 +7,11 @@ import './Roadmap.css'
 // 쪼갰다가, 실제로 써보니 "목표기업 설정"이 검색해서 고르면 바로 비교분석으로 넘기기만
 // 할 뿐 그 자체로는 할 일이 없어서(사용자 피드백 "이러면 목표기업 설정이 있을 필요가
 // 없어보여") 다시 이 화면 하나로 합쳤다 — 검색해서 새로 추가하는 것도, 기존 걸 보는 것도
-// 전부 여기서 한다. 대신 Dashboard.jsx 사이드바에서도 똑같은 검색으로 바로 설정할 수 있게
-// 돼서(useJobSearch/roadmapApi.js로 로직 공유), 꼭 이 화면에 들어오지 않아도 된다.
-export default function Compare({ profile, onBack }) {
+// 전부 여기서 한다. Dashboard.jsx 사이드바 "🎯 목표 기업"은 이미 생성해둔 목표기업들
+// 중에서 고르는 선택 바라 검색은 필요 없고, 새 공고 검색/추가는 이 화면의 역할로만 남았다
+// (그래서 검색 로직은 여기에만 있음 — 처음엔 useJobSearch.js/roadmapApi.js로 분리해서
+// 사이드바와도 공유했었는데, 사이드바가 검색 기능 자체를 안 쓰게 바뀌면서 다시 여기로 합침).
+export default function Compare({ profile, openJobId, onOpenJobIdConsumed, onBack }) {
   const [targets, setTargets] = useState(null) // null=로딩 중, [] = 아직 없음
   const [activeJobId, setActiveJobId] = useState(null)
   const [steps, setSteps] = useState(null)
@@ -24,9 +24,49 @@ export default function Compare({ profile, onBack }) {
 
   const [addOpen, setAddOpen] = useState(false)
   const [keyword, setKeyword] = useState('')
-  const searchResults = useJobSearch(addOpen ? keyword : '')
+  const [debouncedKeyword, setDebouncedKeyword] = useState('')
+  const [searchResults, setSearchResults] = useState([])
   const [generating, setGenerating] = useState(false)
   const [generateError, setGenerateError] = useState('')
+
+  // 검색어는 타이핑 끝나고 400ms 뒤에 반영 — AdminJobs.jsx와 동일한 디바운스 패턴
+  useEffect(() => {
+    const id = setTimeout(() => setDebouncedKeyword(keyword.trim()), 400)
+    return () => clearTimeout(id)
+  }, [keyword])
+
+  useEffect(() => {
+    if (!debouncedKeyword) {
+      setSearchResults([])
+      return
+    }
+    let cancelled = false
+
+    async function search() {
+      // PostgREST or()는 join된 컬럼(company.name)을 직접 못 걸러서, 회사명은 먼저 id로 조회
+      // (AdminJobs.jsx와 동일한 2단계 쿼리 우회).
+      const kw = debouncedKeyword.replace(/[%,()]/g, '')
+      const { data: matchedCompanies } = await supabase.from('company').select('id').ilike('name', `%${kw}%`)
+      const companyIds = (matchedCompanies ?? []).map((c) => c.id)
+      const orParts = [`title.ilike.%${kw}%`]
+      if (companyIds.length > 0) orParts.push(`company_id.in.(${companyIds.join(',')})`)
+
+      const { data, error } = await supabase
+        .from('job')
+        .select('id, title, company(name)')
+        .eq('is_closed', false)
+        .or(orParts.join(','))
+        .limit(8)
+
+      if (cancelled) return
+      if (!error) setSearchResults(data ?? [])
+    }
+
+    search()
+    return () => {
+      cancelled = true
+    }
+  }, [debouncedKeyword])
 
   const loadTargets = async () => {
     if (!profile?.id) return
@@ -60,12 +100,20 @@ export default function Compare({ profile, onBack }) {
   }
 
   useEffect(() => {
+    if (openJobId) {
+      // 사이드바 선택 바에서 이미 생성해둔 특정 목표기업을 골라서 들어온 경우 — 그 공고를
+      // 바로 연다(새로 생성하는 게 아니라 기존 분석을 여는 거라 openTarget을 쓴다).
+      loadTargets().then(() => openTarget(openJobId))
+      onOpenJobIdConsumed?.()
+      return
+    }
+
     loadTargets().then((list) => {
       // 처음 들어왔을 때 설정된 목표가 있으면 첫 번째를 자동으로 열어준다.
       if (list && list.length > 0) openTarget(list[0].jobId)
     })
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [profile?.id])
+  }, [profile?.id, openJobId])
 
   const openTarget = async (jobId) => {
     setActiveJobId(jobId)
@@ -108,7 +156,22 @@ export default function Compare({ profile, onBack }) {
     setGenerating(true)
     setGenerateError('')
     try {
-      const body = await generateRoadmap(jobId)
+      const { data: sessionData } = await supabase.auth.getSession()
+      const res = await fetch('/api/roadmap', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${sessionData.session?.access_token ?? ''}`,
+        },
+        body: JSON.stringify({ job_id: jobId }),
+      })
+      const body = await res.json().catch(() => null)
+      if (!res.ok) {
+        throw new Error(
+          typeof body?.detail === 'string' ? body.detail : `로드맵 생성에 실패했어요. (HTTP ${res.status})`
+        )
+      }
+
       setActiveJobId(jobId)
       setExplanation(body.explanation)
       setHasRequirements(body.hasRequirements)

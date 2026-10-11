@@ -7,8 +7,6 @@ import Compare from './Compare.jsx'
 import Calendar from './Calendar.jsx'
 import ChatbotButton from '../components/ChatbotButton.jsx'
 import useFitScale from '../useFitScale.js'
-import useJobSearch from '../useJobSearch.js'
-import { generateRoadmap } from '../roadmapApi.js'
 import './Dashboard.css'
 
 const MENU = [
@@ -64,17 +62,15 @@ export default function Dashboard({ onChangePassword, view, onViewChange }) {
   const [bioError, setBioError] = useState('')
   const [profile, setProfile] = useState(null) // { id, email, name, birth, ... } — user 테이블 본인 행
   const [resumeListRequest, setResumeListRequest] = useState(0) // 증가할 때마다 MyPage가 이력서 목록으로 이동
-  // 사이드바 "🎯 목표 기업"에서 바로 검색해서 설정하는 기능용 상태
-  const [targetSearchOpen, setTargetSearchOpen] = useState(false)
-  const [targetKeyword, setTargetKeyword] = useState('')
-  const targetSearchResults = useJobSearch(targetSearchOpen ? targetKeyword : '')
-  const [settingTarget, setSettingTarget] = useState(false)
-  const [targetSetError, setTargetSetError] = useState('')
+  // 사이드바 "🎯 목표 기업" — 이미 비교분석에서 생성해둔 목표기업들 중에서 바로 고를 수 있게
+  // 하는 선택 바(비교분석 상단 드롭다운과 같은 패턴). 새 공고를 검색해서 추가하는 건 비교분석
+  // 화면("+ 목표 기업 추가")의 역할로 남겨두고, 여기서는 "이미 생성된 것들 중 고르기"만 한다.
+  const [targets, setTargets] = useState(null) // null = 로딩 중, [] = 아직 하나도 없음
+  const [openCompareJobId, setOpenCompareJobId] = useState(null) // 사이드바에서 고른 job_id — Compare가 받아서 바로 그 목표기업을 열고 소비함
   const [careerSkills, setCareerSkills] = useState(null) // null = 로딩 중, [] = 아직 없음
   const [careerProjects, setCareerProjects] = useState(null)
   const [careerHistory, setCareerHistory] = useState(null) // 이력서(resume.parsed_data.career) 기반
   const [careerCerts, setCareerCerts] = useState(null)
-  const [targetJob, setTargetJob] = useState(undefined) // undefined=로딩 중, null=아직 설정 안 함
   const [chatSessions, setChatSessions] = useState(null) // null = 로딩 중, 최근 대화가 위로
   const [activeSessionId, setActiveSessionId] = useState(null) // null = 아직 저장 안 된 새 채팅
   const [sending, setSending] = useState(false)
@@ -142,15 +138,13 @@ export default function Dashboard({ onChangePassword, view, onViewChange }) {
           .order('id', { ascending: true })
           .limit(1)
           .maybeSingle(),
-        // "목표 기업"은 별도 테이블이 없어서(아직 미구현, CLAUDE.md 8번) 취업 로드맵 화면에서
-        // 가장 최근에 만든 로드맵의 공고를 그대로 목표 기업으로 보여준다.
+        // "목표 기업" 목록 — 별도 저장 테이블이 없어서(아직 미구현, CLAUDE.md 8번) 비교분석에서
+        // 생성해둔 roadmap 행들을 job_id 기준으로 묶어서 그대로 보여준다(최근 만든 순).
         supabase
           .from('roadmap')
           .select('job_id, job(title, company(name))')
           .eq('user_id', uid)
-          .order('id', { ascending: false })
-          .limit(1)
-          .maybeSingle(),
+          .order('id', { ascending: false }),
       ])
       if (cancelled) return
 
@@ -171,13 +165,17 @@ export default function Dashboard({ onChangePassword, view, onViewChange }) {
       if (resumeRes.error) console.error('경력 조회 실패:', resumeRes.error)
       else setCareerHistory(resumeRes.data?.parsed_data?.career ?? [])
 
-      if (roadmapRes.error) console.error('목표 기업 조회 실패:', roadmapRes.error)
-      else
-        setTargetJob(
-          roadmapRes.data
-            ? { title: roadmapRes.data.job?.title ?? '', companyName: roadmapRes.data.job?.company?.name ?? '' }
-            : null
-        )
+      if (roadmapRes.error) console.error('목표 기업 목록 조회 실패:', roadmapRes.error)
+      else {
+        const seen = new Set()
+        const list = []
+        for (const row of roadmapRes.data ?? []) {
+          if (seen.has(row.job_id)) continue
+          seen.add(row.job_id)
+          list.push({ jobId: row.job_id, title: row.job?.title ?? '', companyName: row.job?.company?.name ?? '' })
+        }
+        setTargets(list)
+      }
     }
 
     loadCareerSummary()
@@ -194,37 +192,9 @@ export default function Dashboard({ onChangePassword, view, onViewChange }) {
     setResumeListRequest((n) => n + 1)
   }
 
-  // loadCareerSummary 전체(기술/프로젝트/자격증/경력까지)를 다시 돌 필요 없이 "목표 기업"
-  // 칸만 가볍게 갱신 — 사이드바에서 바로 목표기업을 설정한 직후에 쓴다.
-  const refreshTargetJob = async () => {
-    if (!profile?.id) return
-    const { data, error } = await supabase
-      .from('roadmap')
-      .select('job_id, job(title, company(name))')
-      .eq('user_id', profile.id)
-      .order('id', { ascending: false })
-      .limit(1)
-      .maybeSingle()
-    if (error) {
-      console.error('목표 기업 조회 실패:', error)
-      return
-    }
-    setTargetJob(data ? { title: data.job?.title ?? '', companyName: data.job?.company?.name ?? '' } : null)
-  }
-
-  const handleSetTarget = async (jobId) => {
-    setSettingTarget(true)
-    setTargetSetError('')
-    try {
-      await generateRoadmap(jobId)
-      setTargetSearchOpen(false)
-      setTargetKeyword('')
-      await refreshTargetJob()
-    } catch (e) {
-      setTargetSetError(e.message)
-    } finally {
-      setSettingTarget(false)
-    }
+  const handlePickTarget = (jobId) => {
+    setOpenCompareJobId(jobId)
+    onViewChange('compare')
   }
 
   // 좌측 "채팅 기록" — 사용자가 직접 삭제하기 전까지 chat_session/chat_message에 계속 남는다
@@ -527,7 +497,12 @@ export default function Dashboard({ onChangePassword, view, onViewChange }) {
         ) : view === 'career' ? (
           <SpecPool profile={profile} onBack={() => onViewChange('mypage')} />
         ) : view === 'compare' ? (
-          <Compare profile={profile} onBack={() => onViewChange('home')} />
+          <Compare
+            profile={profile}
+            openJobId={openCompareJobId}
+            onOpenJobIdConsumed={() => setOpenCompareJobId(null)}
+            onBack={() => onViewChange('home')}
+          />
         ) : view === 'calendar' ? (
           <Calendar onBack={() => onViewChange('home')} />
         ) : (
@@ -588,71 +563,28 @@ export default function Dashboard({ onChangePassword, view, onViewChange }) {
 
         <div className="sidebar-block">
           <h3 className="section-label">🎯 목표 기업</h3>
-          {targetJob === undefined ? (
+          {targets === null ? (
             <p className="sidebar-empty">불러오는 중...</p>
-          ) : targetSearchOpen ? (
-            // 비교분석 화면까지 안 가도 여기서 바로 검색해서 설정할 수 있게 — useJobSearch/
-            // generateRoadmap을 Compare.jsx의 "+ 목표 기업 추가"와 그대로 공유한다.
-            <div className="target-search">
-              <input
-                type="text"
-                autoFocus
-                placeholder="회사명 또는 직무명으로 검색"
-                value={targetKeyword}
-                onChange={(e) => setTargetKeyword(e.target.value)}
-                disabled={settingTarget}
-              />
-              {settingTarget ? (
-                <p className="sidebar-empty">분석 중이에요. 잠시만요...</p>
-              ) : (
-                <>
-                  {targetSearchResults.length > 0 && (
-                    <ul className="target-search-results">
-                      {targetSearchResults.map((job) => (
-                        <li key={job.id}>
-                          <button type="button" onClick={() => handleSetTarget(job.id)}>
-                            <span className="target-search-title">{job.title}</span>
-                            <span className="target-search-company">{job.company?.name}</span>
-                          </button>
-                        </li>
-                      ))}
-                    </ul>
-                  )}
-                  {targetSetError && <p className="field-error">{targetSetError}</p>}
-                  <button
-                    type="button"
-                    className="target-search-cancel"
-                    onClick={() => {
-                      setTargetSearchOpen(false)
-                      setTargetKeyword('')
-                      setTargetSetError('')
-                    }}
-                  >
-                    취소
-                  </button>
-                </>
-              )}
-            </div>
-          ) : targetJob === null ? (
-            <button type="button" className="sidebar-empty sidebar-empty-button" onClick={() => setTargetSearchOpen(true)}>
-              아직 목표 기업을 설정하지 않았어요. 눌러서 바로 검색해보세요.
+          ) : targets.length === 0 ? (
+            <button type="button" className="sidebar-empty sidebar-empty-button" onClick={() => onViewChange('compare')}>
+              아직 설정한 목표 기업이 없어요. 비교분석에서 공고를 검색해 추가해보세요.
             </button>
           ) : (
-            <div className="sidebar-target-row">
-              <button type="button" className="sidebar-target-job" onClick={() => onViewChange('compare')}>
-                <span className="sidebar-target-title">{targetJob.title}</span>
-                <span className="sidebar-target-company">{targetJob.companyName}</span>
-              </button>
-              <button
-                type="button"
-                className="sidebar-target-change"
-                onClick={() => setTargetSearchOpen(true)}
-                aria-label="목표 기업 변경"
-                title="목표 기업 변경"
-              >
-                변경
-              </button>
-            </div>
+            // 비교분석 화면 상단의 선택 바와 같은 패턴 — 이미 비교분석에서 생성해둔 목표기업들
+            // 중에서 고르면 바로 그 공고의 비교분석으로 이동한다. 새 공고를 검색해서 추가하는 건
+            // 비교분석 화면("+ 목표 기업 추가")의 역할이라 여기서는 다루지 않는다.
+            <select
+              key={targets[0].jobId}
+              className="sidebar-target-select"
+              defaultValue={targets[0].jobId}
+              onChange={(e) => handlePickTarget(Number(e.target.value))}
+            >
+              {targets.map((t) => (
+                <option key={t.jobId} value={t.jobId}>
+                  {t.companyName} · {t.title}
+                </option>
+              ))}
+            </select>
           )}
         </div>
 
