@@ -725,32 +725,40 @@ function Home({ question, setQuestion, messages, sending, awaitingHere, onAsk })
     onAsk(e)
   }
 
+  const hasMessages = messages.length > 0
+
   return (
     <>
-      <section className="panel cream welcome">
-        <h2 className="welcome-title">WELCOME</h2>
-        <p className="welcome-subtitle">무엇이든 물어보세요!</p>
+      {/* 메시지가 없을 땐 ChatGPT 홈 화면처럼 제목+입력창만 패널 중앙에 띄우고, 메시지가
+          쌓이기 시작하면 그 자리를 그대로 대화 로그가 차지한다 — 예전엔 "패널 안에 또
+          테두리/그림자 있는 박스(.answer-area)"가 중첩돼서 "틀에 갇힌 위젯"처럼 보였는데,
+          그 안쪽 박스 자체를 없애고 메시지가 패널 배경 위에 바로 쌓이게 바꿨다. */}
+      <section className={`panel cream welcome${hasMessages ? '' : ' welcome-empty'}`}>
+        {!hasMessages && (
+          <>
+            <h2 className="welcome-title">WELCOME</h2>
+            <p className="welcome-subtitle">무엇이든 물어보세요!</p>
+          </>
+        )}
 
-        <div className="answer-area">
-          {messages.length === 0 ? (
-            <span className="answer-placeholder">궁금한게 있으면 얼마든지 물어보라구!</span>
-          ) : (
-            messages.map((message, i) => (
+        {hasMessages && (
+          <div className="answer-area">
+            {messages.map((message, i) => (
               <div className={`chat-row ${message.role}${message.error ? ' error' : ''}`} key={i}>
                 <div className="chat-col">
                   <p className="chat-bubble">{renderWithLinks(message.text)}</p>
                   {message.jobs?.length > 0 && <ChatJobCards jobs={message.jobs} />}
                 </div>
               </div>
-            ))
-          )}
-          {awaitingHere && (
-            <div className="chat-row ai">
-              <p className="chat-bubble chat-bubble-pending">답변을 준비하고 있어요...</p>
-            </div>
-          )}
-          <div ref={chatEndRef} />
-        </div>
+            ))}
+            {awaitingHere && (
+              <div className="chat-row ai">
+                <p className="chat-bubble chat-bubble-pending">답변을 준비하고 있어요...</p>
+              </div>
+            )}
+            <div ref={chatEndRef} />
+          </div>
+        )}
 
         <form className="ask-row" onSubmit={onAsk}>
           <textarea
