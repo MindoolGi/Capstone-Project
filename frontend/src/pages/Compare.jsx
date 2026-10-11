@@ -1,20 +1,17 @@
 import { useEffect, useState } from 'react'
 import { supabase } from '../supabaseClient'
+import useJobSearch from '../useJobSearch.js'
+import { generateRoadmap } from '../roadmapApi.js'
 import './Roadmap.css'
 
-// "취업 로드맵 → 비교분석" 화면 (2026-10, Roadmap.jsx에서 분리).
-// 예전엔 "목표기업 설정" 화면 하나가 공고 검색/선택부터 갭 분석·Gemini 설명·체크리스트까지
-// 전부 떠맡고 있었다 — 사용자 피드백으로 "목표기업 설정은 고르는 것만, 자세한 비교는
-// 비교분석에서"로 역할을 나누기로 함. 목표기업 고르는 건 Roadmap.jsx(이제 가벼운 검색
-// 화면)가 맡고, 여기서는 이미 고른(또는 예전에 분석해본) 공고를 깊게 들여다본다.
-// CSS는 Roadmap.css를 그대로 재사용(같은 카드/체크리스트 스타일이라 클래스명도 roadmap-*
-// 그대로 씀 — FindPassword.jsx가 Signup.css를 재사용하는 것과 같은 패턴).
-//
-// initialJobId: Roadmap.jsx에서 방금 고른 새 목표기업의 job_id(아직 분석 전 — 바로 생성함).
-// 한 번 쓰고 나면 onInitialJobIdConsumed로 부모(Dashboard)에게 알려서 비워야 한다 — 안 그러면
-// 이 화면에 다른 경로로 다시 들어올 때마다 예전 job_id로 또 생성해버린다(resumeListRequest와
-// 같은 "소비(consume)" 패턴, CLAUDE.md 10번 항목에 적힌 그 버그를 반복하지 않기 위함).
-export default function Compare({ profile, initialJobId, onInitialJobIdConsumed, onBack }) {
+// "취업 로드맵 → 비교분석" 화면.
+// 2026-10에 한 번 "목표기업 설정"(검색/선택)과 "비교분석"(분석/체크리스트)을 별개 메뉴로
+// 쪼갰다가, 실제로 써보니 "목표기업 설정"이 검색해서 고르면 바로 비교분석으로 넘기기만
+// 할 뿐 그 자체로는 할 일이 없어서(사용자 피드백 "이러면 목표기업 설정이 있을 필요가
+// 없어보여") 다시 이 화면 하나로 합쳤다 — 검색해서 새로 추가하는 것도, 기존 걸 보는 것도
+// 전부 여기서 한다. 대신 Dashboard.jsx 사이드바에서도 똑같은 검색으로 바로 설정할 수 있게
+// 돼서(useJobSearch/roadmapApi.js로 로직 공유), 꼭 이 화면에 들어오지 않아도 된다.
+export default function Compare({ profile, onBack }) {
   const [targets, setTargets] = useState(null) // null=로딩 중, [] = 아직 없음
   const [activeJobId, setActiveJobId] = useState(null)
   const [steps, setSteps] = useState(null)
@@ -25,6 +22,9 @@ export default function Compare({ profile, initialJobId, onInitialJobIdConsumed,
   const [hasRequirements, setHasRequirements] = useState(true)
   const [actionError, setActionError] = useState('')
 
+  const [addOpen, setAddOpen] = useState(false)
+  const [keyword, setKeyword] = useState('')
+  const searchResults = useJobSearch(addOpen ? keyword : '')
   const [generating, setGenerating] = useState(false)
   const [generateError, setGenerateError] = useState('')
 
@@ -59,12 +59,21 @@ export default function Compare({ profile, initialJobId, onInitialJobIdConsumed,
     return list
   }
 
+  useEffect(() => {
+    loadTargets().then((list) => {
+      // 처음 들어왔을 때 설정된 목표가 있으면 첫 번째를 자동으로 열어준다.
+      if (list && list.length > 0) openTarget(list[0].jobId)
+    })
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [profile?.id])
+
   const openTarget = async (jobId) => {
     setActiveJobId(jobId)
     setExplanation('')
     setHasRequirements(true)
     setSteps(null)
     setActionError('')
+    setAddOpen(false)
 
     const [{ data, error }, summaryRes] = await Promise.all([
       supabase
@@ -99,22 +108,7 @@ export default function Compare({ profile, initialJobId, onInitialJobIdConsumed,
     setGenerating(true)
     setGenerateError('')
     try {
-      const { data: sessionData } = await supabase.auth.getSession()
-      const res = await fetch('/api/roadmap', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${sessionData.session?.access_token ?? ''}`,
-        },
-        body: JSON.stringify({ job_id: jobId }),
-      })
-      const body = await res.json().catch(() => null)
-      if (!res.ok) {
-        throw new Error(
-          typeof body?.detail === 'string' ? body.detail : `로드맵 생성에 실패했어요. (HTTP ${res.status})`
-        )
-      }
-
+      const body = await generateRoadmap(jobId)
       setActiveJobId(jobId)
       setExplanation(body.explanation)
       setHasRequirements(body.hasRequirements)
@@ -126,6 +120,8 @@ export default function Compare({ profile, initialJobId, onInitialJobIdConsumed,
           techstack: { name: s.techName },
         }))
       )
+      setKeyword('')
+      setAddOpen(false)
       await loadTargets()
     } catch (e) {
       setGenerateError(e.message)
@@ -133,27 +129,6 @@ export default function Compare({ profile, initialJobId, onInitialJobIdConsumed,
       setGenerating(false)
     }
   }
-
-  useEffect(() => {
-    if (!profile?.id) return
-
-    if (initialJobId) {
-      // 방금 "목표기업 설정"에서 새로 고른 공고 — 아직 분석한 적 없으니 바로 생성한다.
-      // loadTargets()를 generate()와 별개로 먼저 불러둬야 한다 — 안 그러면 generate()가
-      // (Gemini 호출 실패 등으로) 중간에 에러로 끝났을 때 targets가 계속 null로 남아서
-      // "불러오는 중..."에 영원히 멈춰있는 것처럼 보인다.
-      loadTargets()
-      generate(initialJobId)
-      onInitialJobIdConsumed?.()
-      return
-    }
-
-    loadTargets().then((list) => {
-      // 들어왔을 때 이미 설정된 목표가 있으면 첫 번째를 자동으로 열어준다.
-      if (list && list.length > 0) openTarget(list[0].jobId)
-    })
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [profile?.id, initialJobId])
 
   const toggleStep = async (step) => {
     const next = !step.is_completed
@@ -210,6 +185,14 @@ export default function Compare({ profile, initialJobId, onInitialJobIdConsumed,
               ))}
             </select>
           )}
+          <button
+            type="button"
+            className="roadmap-add-toggle"
+            onClick={() => setAddOpen((v) => !v)}
+            disabled={generating}
+          >
+            + 목표 기업 추가
+          </button>
           <button type="button" className="roadmap-back" onClick={onBack}>
             뒤로
           </button>
@@ -217,13 +200,39 @@ export default function Compare({ profile, initialJobId, onInitialJobIdConsumed,
       </div>
 
       {actionError && <p className="roadmap-error">{actionError}</p>}
-      {generateError && <p className="roadmap-error">{generateError}</p>}
 
-      {targets === null || generating ? (
-        <p className="roadmap-empty">{generating ? '분석 중이에요. 잠시만 기다려주세요...' : '불러오는 중...'}</p>
+      {addOpen && (
+        <div className="roadmap-search">
+          <input
+            type="text"
+            autoFocus
+            placeholder="회사명 또는 직무명으로 검색"
+            value={keyword}
+            onChange={(e) => setKeyword(e.target.value)}
+          />
+          {searchResults.length > 0 && (
+            <ul className="roadmap-search-results">
+              {searchResults.map((job) => (
+                <li key={job.id}>
+                  <button type="button" onClick={() => generate(job.id)} disabled={generating}>
+                    <span className="roadmap-search-title">{job.title}</span>
+                    <span className="roadmap-search-company">{job.company?.name}</span>
+                  </button>
+                </li>
+              ))}
+            </ul>
+          )}
+          {generateError && <p className="roadmap-error">{generateError}</p>}
+        </div>
+      )}
+
+      {targets === null ? (
+        <p className="roadmap-empty">불러오는 중...</p>
+      ) : generating ? (
+        <p className="roadmap-empty">분석 중이에요. 잠시만 기다려주세요...</p>
       ) : !activeJobId ? (
         <p className="roadmap-empty">
-          아직 설정한 목표 기업이 없어요. "취업 로드맵 &gt; 목표기업 설정"에서 먼저 관심 있는 공고를 골라주세요.
+          아직 설정한 목표 기업이 없어요. "+ 목표 기업 추가"로 관심 있는 공고를 검색해서 추가해보세요.
         </p>
       ) : (
         <>
