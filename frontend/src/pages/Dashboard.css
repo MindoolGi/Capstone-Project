@@ -9,6 +9,11 @@
   padding: 28px;
   display: grid;
   grid-template-columns: 420px minmax(0, 1fr) 400px;
+  /* minmax(0, 1fr)가 핵심 — auto(기본값)면 행이 자식 콘텐츠 크기에 맞춰 커져버려서
+     .dashboard의 height가 무용지물이 되고(그 안의 모든 overflow-y:auto가 먹통이 된다),
+     0을 하한으로 주면 행 자체가 .dashboard 높이 밖으로 못 나간다 — "flex/grid 자식이
+     내용 때문에 끝없이 늘어나서 내부 스크롤이 안 먹는" 문제의 정석적인 해결법. */
+  grid-template-rows: minmax(0, 1fr);
   gap: 36px;
   align-items: stretch;
   background: var(--bg-canvas);
@@ -400,6 +405,11 @@
   display: flex;
   flex-direction: column;
   gap: 36px;
+  /* 이게 빠져있던 게 스크롤이 전혀 안 되던 진짜 원인 — grid-template-rows로 행 높이를
+     고정해도, 그 안의 .center(flex 컨테이너)가 기본값 min-height:auto 때문에 자식
+     콘텐츠 크기만큼 계속 커지려고 해서 결국 .dashboard의 overflow:hidden에 다 잘려
+     보이지도 않고, 어디서도 스크롤바가 안 뜨는 상태가 됐었다. */
+  min-height: 0;
 }
 
 /* 맞춤 공고 추천/TO-DO LIST를 메인 화면에서 빼면서(2026-10) .welcome(채팅)이 .center의
