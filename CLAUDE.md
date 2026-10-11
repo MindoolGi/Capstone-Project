@@ -426,6 +426,13 @@ backfill_jobtech.py`로 jobtech가 0건인 공고만 골라 description을 techs
   자체를 더 이상 안 하게 되면서 쓰는 곳이 `Compare.jsx` 하나뿐이 됐음 — 안 쓰는 분리 모듈을
   남겨두지 않고 다시 `Compare.jsx` 안으로 합침(필요해지면 그때 다시 분리). ③(추천학습)은
   아직 미착수(placeholder 그대로).
+  **목표기업관리 화면 추가 (2026-10)**: 비교분석에서도 활성 목표기업 하나는 "삭제" 버튼으로
+  지울 수 있지만, 여러 개를 한눈에 보면서 정리하려면 매번 드롭다운으로 바꿔가며 들어가야 해서
+  불편했다(사용자 요청) — `TargetManager.jsx` 신설. 목표기업 전체를 ResumeList.jsx와 같은
+  행(row) + 원형 삭제 버튼 리스트로 보여주고, 각 행을 누르면 그 공고의 비교분석으로 바로
+  이동한다(사이드바 선택 바와 같은 `handlePickTarget`/`openJobId` 흐름 재사용). "취업
+  로드맵" 메뉴에 "목표기업관리" 항목 추가. 패널/상단바는 `Roadmap.css` 재사용, 목록 스타일만
+  `TargetManager.css`로 새로 추가.
   새 스키마는 필요 없었음 — 기존 `roadmap`/`roadmap_summary` 테이블 재사용.
 - 라우팅 라이브러리 없음 — `App.jsx`가 세션 유무로 Login/Signup/FindPassword/Dashboard를 state로 전환,
   `Dashboard.jsx` 내부는 `view` state로 mypage/career/admin-jobs/home을 전환. 그래서 **브라우저 뒤로가기가
