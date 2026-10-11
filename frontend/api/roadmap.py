@@ -32,6 +32,12 @@ DB엔 저장 안 해서, 로드맵을 다시 열 때마다(목표기업 다시 �
 roadmap_summary 테이블((user_id, job_id) 기준 1행)에 매 생성마다 upsert — Roadmap.jsx가
 목표기업을 다시 열 때 여기서 복원한다(docs/supabase_schema.sql 14번 항목).
 
+추천학습(2026-10 추가): POST /api/roadmap/learning — roadmap(비교분석)이 "무엇이 부족한지"를
+보여준다면, 이건 그 각 기술을 "어떻게" 공부하면 좋을지 Gemini가 만들어주는 구체적인 실행
+항목(기술당 2~4개)이다. roadmap을 다시 분석하지 않고, 이미 저장된 부족한 기술 목록을 그대로
+읽어서 learning_todo 테이블에 저장한다(docs/supabase_schema.sql 16번 항목) — 그래서 비교분석을
+먼저 한 번 돌려야 의미가 있다. 캘린더(조원이 추가한 Calendar.jsx) 연동은 이번 버전 범위 밖.
+
 배포 (Vercel, Root Directory = frontend):
     frontend/api/ 안에 있어서 Vercel이 자동으로 Python 함수로 배포하고, 같은 도메인의
     /api/roadmap 으로 연결된다. 환경 변수는 chat.py와 동일(Vercel 대시보드에 등록):
@@ -46,6 +52,7 @@ roadmap_summary 테이블((user_id, job_id) 기준 1행)에 매 생성마다 ups
     두 서버를 동시에 띄워야 한다)
 """
 
+import json
 import os
 import sys
 from functools import lru_cache
@@ -84,6 +91,20 @@ SYSTEM_PROMPT = """당신은 Future Drive의 취업 컨설턴트 전문가입니
 - 부족한 기술이 없으면 이미 준비가 잘 됐다고 격려해주세요.
 - "합격 확률", "적합도 점수" 같은 근거 없는 수치는 절대 언급하지 마세요.
 - 3~5문장, 마크다운 기호(**, #, 표) 없이 일반 텍스트로, 한국어로 답하세요."""
+
+# 추천학습(learning_todo) 생성용 — 비교분석(roadmap)이 "무엇이 부족한지"를 보여준다면,
+# 여기는 "어떻게 공부하면 좋을지" 기술마다 구체적인 실행 항목을 만든다.
+LEARNING_PLAN_SYSTEM_PROMPT = """당신은 Future Drive의 취업 컨설턴트 전문가입니다. 지원자에게
+부족한 기술 목록이 주어지면, 기술마다 실제로 바로 실행할 수 있는 구체적인 학습 할 일을
+2~4개씩 만드세요.
+
+- "공식 문서 읽기"처럼 막연한 할 일이 아니라, "OO 공식 튜토리얼의 OO 섹션 따라하기",
+  "OO으로 간단한 OO 프로젝트 만들어보기"처럼 구체적이고 바로 시작할 수 있는 작업으로 쓰세요.
+- 각 할 일은 20~40자 정도의 짧은 한 문장으로 쓰세요.
+- 반드시 아래 JSON 형식으로만 답하세요 — 다른 설명이나 마크다운 코드 블록 표시 없이 JSON
+  배열만 출력하세요.
+
+[{"techName": "기술명", "todos": ["할 일1", "할 일2", "할 일3"]}, ...]"""
 
 # acceptedprofile.content 합성용 — 실제 합격자소서 대신 공고 원문 + company_tags에서
 # "이 회사/직무가 실제로 중요하게 보는 가치"를 추론한다(docs/supabase_schema.sql 9번 항목).
@@ -436,6 +457,94 @@ def generate_roadmap(uid: str, job_id: int) -> dict:
     return {"explanation": explanation, "steps": steps, "hasRequirements": has_requirements}
 
 
+def _parse_learning_json(text: str) -> list[dict]:
+    text = (text or "").strip()
+    # Gemini가 가끔 ```json ... ``` 코드블록으로 감싸서 줄 때가 있어 방어적으로 벗겨낸다.
+    if text.startswith("```"):
+        text = text.strip("`")
+        if text.lower().startswith("json"):
+            text = text[4:]
+        text = text.strip()
+    return json.loads(text)
+
+
+def generate_learning_plan(uid: str, job_id: int) -> dict:
+    """비교분석(roadmap 테이블)에 이미 저장된 부족한 기술 목록을 바탕으로, 기술마다 구체적인
+    학습 할 일을 Gemini로 만들어 learning_todo에 저장한다. roadmap 자체를 다시 분석하지
+    않는다 — "무엇이 부족한지"는 비교분석의 역할이고, 여기는 "어떻게 공부할지"만 맡는다.
+    그래서 비교분석을 먼저 돌려서 roadmap에 기술이 있어야만 의미가 있다.
+    """
+    gap_res = (
+        _db()
+        .table("roadmap")
+        .select("tech_id, techstack(name)")
+        .eq("user_id", uid)
+        .eq("job_id", job_id)
+        .execute()
+    )
+    gap_rows = gap_res.data or []
+
+    tech_by_name: dict[str, int] = {}
+    for row in gap_rows:
+        name = (row.get("techstack") or {}).get("name")
+        if name:
+            tech_by_name[name] = row["tech_id"]
+
+    # 부족한 기술 자체가 없으면(비교분석을 아직 안 돌렸거나, 이미 다 갖춘 경우) 만들 게 없다 —
+    # Gemini를 부르지 않고 바로 빈 목록을 돌려준다(토큰도 아낌).
+    if not tech_by_name:
+        _db().table("learning_todo").delete().eq("user_id", uid).eq("job_id", job_id).execute()
+        return {"todos": []}
+
+    response = _gemini().models.generate_content(
+        model=MODEL,
+        contents=f"부족한 기술 목록: {', '.join(tech_by_name.keys())}",
+        config=types.GenerateContentConfig(system_instruction=LEARNING_PLAN_SYSTEM_PROMPT),
+    )
+    parsed = _parse_learning_json(response.text or "")
+
+    rows_to_insert = []
+    step_order = 1
+    for item in parsed:
+        tech_id = tech_by_name.get((item or {}).get("techName"))
+        if not tech_id:
+            continue  # Gemini가 목록에 없는 이름을 냈거나 살짝 다르게 썼으면 조용히 건너뜀
+        for todo_text in item.get("todos") or []:
+            rows_to_insert.append(
+                {
+                    "user_id": uid,
+                    "job_id": job_id,
+                    "tech_id": tech_id,
+                    "content": todo_text,
+                    "step_order": step_order,
+                    "is_completed": False,
+                }
+            )
+            step_order += 1
+
+    # 다시 생성하면 이전 학습 계획은 교체한다(roadmap/roadmap_summary와 같은 정책).
+    _db().table("learning_todo").delete().eq("user_id", uid).eq("job_id", job_id).execute()
+
+    todos = []
+    if rows_to_insert:
+        inserted = _db().table("learning_todo").insert(rows_to_insert).execute().data or []
+        name_by_tech_id = {tid: name for name, tid in tech_by_name.items()}
+        todos = [
+            {
+                "id": row["id"],
+                "techId": row["tech_id"],
+                "techName": name_by_tech_id.get(row["tech_id"], ""),
+                "content": row["content"],
+                "stepOrder": row["step_order"],
+                "isCompleted": row["is_completed"],
+            }
+            for row in inserted
+        ]
+        todos.sort(key=lambda t: t["stepOrder"])
+
+    return {"todos": todos}
+
+
 # ---------------------------------------------------------------------------
 # 2. API
 # ---------------------------------------------------------------------------
@@ -480,6 +589,32 @@ def roadmap_endpoint(req: RoadmapRequest, authorization: Optional[str] = Header(
         print(f"[roadmap 생성 실패] {type(e).__name__}: {e}")
         raise HTTPException(status_code=502, detail="로드맵 생성에 실패했어요. 잠시 후 다시 시도해주세요.")
     return RoadmapResponse(**result)
+
+
+class LearningTodo(BaseModel):
+    id: int
+    techId: int
+    techName: str
+    content: str
+    stepOrder: int
+    isCompleted: bool
+
+
+class LearningPlanResponse(BaseModel):
+    todos: list[LearningTodo]
+
+
+@app.post("/api/roadmap/learning", response_model=LearningPlanResponse)
+def learning_endpoint(req: RoadmapRequest, authorization: Optional[str] = Header(None)) -> LearningPlanResponse:
+    try:
+        uid = _verify_user(authorization)
+        result = generate_learning_plan(uid, req.job_id)
+    except HTTPException:
+        raise
+    except Exception as e:
+        print(f"[추천학습 생성 실패] {type(e).__name__}: {e}")
+        raise HTTPException(status_code=502, detail="학습 계획 생성에 실패했어요. 잠시 후 다시 시도해주세요.")
+    return LearningPlanResponse(**result)
 
 
 if __name__ == "__main__":

@@ -142,6 +142,7 @@ access_token>` 헤더가 필요하다(명시된 예외 없음).
 |---|---|---|---|
 | POST | `/api/chat` | `chat.py` | 8000 |
 | POST | `/api/roadmap` | `roadmap.py` | 8001 |
+| POST | `/api/roadmap/learning` | `roadmap.py` | 8001 |
 | POST | `/api/parse-pdf` | `parse-pdf.py` | 8002 |
 | POST | `/api/match` | `match.py` | 8003 |
 | GET | `/api/match/top` | `match.py` | 8003 |
@@ -177,6 +178,22 @@ description+company_tags를 Gemini로 분석해 "이 회사/직무가 중시하�
   "steps": [{ "id": 3, "techId": 17, "techName": "GitHub", "stepOrder": 1, "isCompleted": false }] }
 ```
 공고를 못 찾으면 `404`. 이미 요구 기술을 다 갖췄으면 `steps: []` + 격려 메시지.
+
+### `POST /api/roadmap/learning` (추천학습 — 기술별 구체적 학습 To-Do 생성, 2026-10 추가)
+
+위 로드맵(`roadmap` 테이블)이 "무엇이 부족한지"를 뽑는다면, 이건 그 각 기술을 "어떻게" 공부하면
+좋을지 Gemini가 기술당 2~4개씩 구체적인 할 일을 만든다 — **먼저 `POST /api/roadmap`을 한 번
+돌려서 `roadmap`에 부족한 기술이 있어야** 의미가 있다(여기서 갭 분석을 다시 하지 않음). 결과는
+`learning_todo` 테이블((user_id, job_id) 여러 행, 기술당 여러 할 일)에 저장되고, 다시 생성하면
+이전 것은 삭제 후 교체. 조회/완료 토글은 `roadmap`과 같은 패턴으로 프론트가 Supabase를 직접
+호출(RLS로 본인 것만).
+
+요청: `{ "job_id": 12227 }`
+응답:
+```json
+{ "todos": [{ "id": 5, "techId": 17, "techName": "GitHub", "content": "GitHub Actions로 간단한 CI 파이프라인 만들어보기", "stepOrder": 1, "isCompleted": false }] }
+```
+부족한 기술이 없으면(비교분석을 아직 안 돌렸거나 이미 다 갖춘 경우) `todos: []`, Gemini 호출 없이 바로 반환.
 
 ### `POST /api/parse-pdf` (이력서 PDF 분석)
 

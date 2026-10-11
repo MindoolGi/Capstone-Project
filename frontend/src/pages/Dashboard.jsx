@@ -5,6 +5,7 @@ import AdminJobs from './AdminJobs.jsx'
 import SpecPool from './SpecPool.jsx'
 import Compare from './Compare.jsx'
 import TargetManager from './TargetManager.jsx'
+import RecommendedLearning from './RecommendedLearning.jsx'
 import Calendar from './Calendar.jsx'
 import ChatbotButton from '../components/ChatbotButton.jsx'
 import useFitScale from '../useFitScale.js'
@@ -20,7 +21,7 @@ const MENU = [
       { label: '간단 요약' },
     ],
   },
-  { label: '취업 로드맵', items: [{ label: '비교분석', view: 'compare' }, { label: '목표기업관리', view: 'manage-targets' }, { label: '추천학습' }] },
+  { label: '취업 로드맵', items: [{ label: '비교분석', view: 'compare' }, { label: '목표기업관리', view: 'manage-targets' }, { label: '추천학습', view: 'learning' }] },
   { label: 'TO-DO LIST', items: [{ label: '캘린더', view: 'calendar' }, { label: '체크리스트' }] },
   { label: '채용공고 DB', view: 'admin-jobs', items: [] },
 ]
@@ -506,6 +507,8 @@ export default function Dashboard({ onChangePassword, view, onViewChange }) {
           />
         ) : view === 'manage-targets' ? (
           <TargetManager profile={profile} onOpenCompare={handlePickTarget} onBack={() => onViewChange('home')} />
+        ) : view === 'learning' ? (
+          <RecommendedLearning profile={profile} onBack={() => onViewChange('home')} />
         ) : view === 'calendar' ? (
           <Calendar onBack={() => onViewChange('home')} />
         ) : (

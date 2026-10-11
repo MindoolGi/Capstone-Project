@@ -30,7 +30,7 @@
 |---|---|---|---|
 | 프론트엔드 | React | React + Vite | 구현 진행 중 |
 | 백엔드 | Spring Boot (Java) | **13개 엔드포인트 구현** (2026-10) | User/Job/Resume/Roadmap CRUD 담당, `docs/api-spec.md` 참고 |
-| AI 서버 | Python (FastAPI) | **5개 엔드포인트 구현** (2026-10) | Vercel Python 함수(`frontend/api/*.py`)로 챗봇·로드맵생성·PDF파싱·적합도계산 담당 |
+| AI 서버 | Python (FastAPI) | **6개 엔드포인트 구현** (2026-10) | Vercel Python 함수(`frontend/api/*.py`)로 챗봇·로드맵생성·추천학습·PDF파싱·적합도계산 담당 |
 | DB | PostgreSQL(Supabase) + pgvector | 동일 | 17개 테이블(3번 항목 참고) |
 | AI/LLM | (미정, OpenAI 검토) | **Google Gemini (gemini-3.1-flash-lite)** | 비용 효율(무료 티어 有) + 이미 PoC 검증됨. preview 모델이므로 최종 제출 전 정식(GA) 버전 확인 필요 |
 | 크롤링 | Selenium + BeautifulSoup (HTML 파싱) | **Playwright(스크린샷) + PaddleOCR(한국어 OCR)** | 대부분의 채용공고가 이미지로만 되어 있어 HTML 파싱이 불가능해 방식 변경 |
@@ -80,7 +80,11 @@
   삭제하기 전까지 보관, 대화방 삭제 시 메시지는 cascade. 저장은 프론트가 직접 함(본인 것만 RLS).
 - `roadmap_summary` — 로드맵의 Gemini 자연어 설명 저장용 (2026-10 추가, `docs/supabase_schema.sql`
   14번 항목). `(user_id, job_id)` 기준 1행(`roadmap`처럼 기술 1건당 1행이 아님). 쓰기는
-  `frontend/api/roadmap.py`가 service_role로 upsert, 읽기는 `Roadmap.jsx`가 본인 것만(RLS select).
+  `frontend/api/roadmap.py`가 service_role로 upsert, 읽기는 `Compare.jsx`가 본인 것만(RLS select).
+- `learning_todo` — "추천학습" 체크리스트 (2026-10 추가, `docs/supabase_schema.sql` 16번 항목).
+  `roadmap`이 뽑은 부족한 기술마다 Gemini가 만든 구체적 학습 할 일 2~4개씩(여러 행). 쓰기는
+  `frontend/api/roadmap.py`(`POST /api/roadmap/learning`)가 service_role로, 조회/완료토글은
+  `RecommendedLearning.jsx`가 `roadmap`과 같은 패턴으로 본인 것만(RLS all) 직접 한다.
 
 **관계 요약**:
 - 1:N — University→User, Company→Job, User→Resume/Project, Job→AcceptedProfile, User/Job→MatchResult, User/Job/TechStack→RoadMap
@@ -425,7 +429,7 @@ backfill_jobtech.py`로 jobtech가 0건인 공고만 골라 description을 techs
   `useJobSearch.js`/`roadmapApi.js`로 분리해서 사이드바와 공유했었는데, 사이드바가 검색
   자체를 더 이상 안 하게 되면서 쓰는 곳이 `Compare.jsx` 하나뿐이 됐음 — 안 쓰는 분리 모듈을
   남겨두지 않고 다시 `Compare.jsx` 안으로 합침(필요해지면 그때 다시 분리). ③(추천학습)은
-  아직 미착수(placeholder 그대로).
+  아래에서 착수.
   **목표기업관리 화면 추가 (2026-10)**: 비교분석에서도 활성 목표기업 하나는 "삭제" 버튼으로
   지울 수 있지만, 여러 개를 한눈에 보면서 정리하려면 매번 드롭다운으로 바꿔가며 들어가야 해서
   불편했다(사용자 요청) — `TargetManager.jsx` 신설. 목표기업 전체를 ResumeList.jsx와 같은
@@ -433,6 +437,17 @@ backfill_jobtech.py`로 jobtech가 0건인 공고만 골라 description을 techs
   이동한다(사이드바 선택 바와 같은 `handlePickTarget`/`openJobId` 흐름 재사용). "취업
   로드맵" 메뉴에 "목표기업관리" 항목 추가. 패널/상단바는 `Roadmap.css` 재사용, 목록 스타일만
   `TargetManager.css`로 새로 추가.
+  **③ 추천학습 착수 (2026-10)**: `RecommendedLearning.jsx` + `POST /api/roadmap/learning` 신설.
+  비교분석(`roadmap` 테이블)이 "무엇이 부족한지"를 뽑으면, 여기는 그 각 기술마다 Gemini가
+  "어떻게" 공부하면 좋을지 구체적인 할 일을 2~4개씩 만들어 `learning_todo` 테이블(신규,
+  docs/supabase_schema.sql 16번 항목)에 저장 — 기술별로 묶어서 체크리스트로 보여주고 완료
+  토글 가능(`roadmap`과 같은 패턴, 프론트가 RLS로 본인 것만 직접 CRUD). 비교분석을 먼저
+  돌려서 `roadmap`에 부족한 기술이 있어야 생성 가능 — 여기서 갭 분석을 다시 하지 않음.
+  **캘린더(조원이 추가한 `Calendar.jsx`) 연동은 범위 밖으로 미룸** — Calendar.jsx 자체가
+  아직 일정을 코드에 고정값(`EVENTS` 상수)으로만 담고 있고 저장용 DB 테이블이 없어서,
+  연동하려면 그 테이블부터 새로 만들어야 해서 범위가 커짐(사용자와 상의 후 다음 단계로
+  분리, "천천히 할 수 있는 만큼" 원칙). 실제 테스트 계정으로 생성→저장→본인조회→완료토글→
+  타인조회차단(RLS)→재생성 시 교체까지 전부 확인함.
   새 스키마는 필요 없었음 — 기존 `roadmap`/`roadmap_summary` 테이블 재사용.
 - 라우팅 라이브러리 없음 — `App.jsx`가 세션 유무로 Login/Signup/FindPassword/Dashboard를 state로 전환,
   `Dashboard.jsx` 내부는 `view` state로 mypage/career/admin-jobs/home을 전환. 그래서 **브라우저 뒤로가기가
@@ -440,7 +455,7 @@ backfill_jobtech.py`로 jobtech가 0건인 공고만 골라 description을 techs
   `react-router-dom` 도입 검토 예정 — 10번 항목 참고). 화면이 늘어날수록(로드맵 추가로 더) 더더욱 필요.
 
 **미착수**: 이력서 PDF 스캔본 OCR. 그 외 Spring Boot 백엔드·FastAPI AI 서버(Match API 포함)는
-2026-10 기준 18개 엔드포인트 구현 완료(`docs/api-spec.md` 참고). DB(Supabase)는
+2026-10 기준 19개 엔드포인트 구현 완료(`docs/api-spec.md` 참고). DB(Supabase)는
 Auth·프로필(user)·Storage(avatars)·마스터 풀/이력서/로드맵/채팅 구조까지 완료.
 
 ## 9. 알려진 문서 간 불일치 (정리 필요)

@@ -1,0 +1,33 @@
+/* 패널/상단바/빈 상태/체크리스트(.roadmap-steps, .roadmap-step)는 Roadmap.css를 그대로
+   재사용하고, 기술별로 묶어서 보여주는 소제목만 여기서 따로 정의한다. */
+.learning-group {
+  margin-bottom: 18px;
+}
+
+.learning-group-title {
+  margin: 0 0 8px;
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--text-strong);
+}
+
+.learning-start {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 10px;
+}
+
+.learning-start button {
+  border: none;
+  border-radius: 10px;
+  padding: 9px 18px;
+  background: var(--accent);
+  color: var(--text-strong);
+  font-size: 13.5px;
+  cursor: pointer;
+}
+
+.learning-start button:hover {
+  background: var(--accent-hover);
+}

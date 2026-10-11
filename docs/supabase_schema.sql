@@ -472,3 +472,24 @@ create policy "roadmap_summary_select_own" on roadmap_summary
 --    답변만 남았다(로드맵 설명 영속화와 같은 종류의 문제, 사용자 피드백으로 발견). chat_message는
 --    메시지 1개당 1행이라 roadmap처럼 별도 테이블을 만들 필요 없이 컬럼 하나만 추가하면 된다.
 alter table chat_message add column if not exists jobs jsonb;
+
+-- 16. 추천학습 — 기술별 구체적 학습 할 일(To-Do) — 2026-10 추가
+--    비교분석(roadmap 테이블)이 "어떤 기술이 부족한지"를 보여준다면, 여기는 그 각 기술을
+--    "어떻게" 공부하면 좋을지 Gemini가 만들어주는 구체적인 실행 항목이다(roadmap과 같은
+--    "체크 가능" UX). 쓰기는 frontend/api/roadmap.py(POST /api/roadmap/learning)가 서비스
+--    롤로 생성/교체하고, 조회/완료토글은 roadmap 테이블과 같은 패턴으로 프론트가 본인
+--    것만(RLS) 직접 한다. 캘린더(Calendar.jsx) 연동은 이번 버전 범위 밖 — 나중에.
+create table if not exists learning_todo (
+  id           bigint generated always as identity primary key,
+  user_id      uuid not null references "user"(id) on delete cascade,
+  job_id       bigint not null references job(id) on delete cascade,
+  tech_id      bigint references techstack(id),
+  content      text not null,
+  step_order   integer,
+  is_completed boolean not null default false
+);
+
+alter table learning_todo enable row level security;
+
+create policy "learning_todo_all_own" on learning_todo
+  for all using (auth.uid() = user_id) with check (auth.uid() = user_id);
