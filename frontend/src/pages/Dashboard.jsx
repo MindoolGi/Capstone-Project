@@ -4,6 +4,7 @@ import MyPage from './MyPage.jsx'
 import AdminJobs from './AdminJobs.jsx'
 import SpecPool from './SpecPool.jsx'
 import Roadmap from './Roadmap.jsx'
+import Compare from './Compare.jsx'
 import Calendar from './Calendar.jsx'
 import ChatbotButton from '../components/ChatbotButton.jsx'
 import useFitScale from '../useFitScale.js'
@@ -19,7 +20,7 @@ const MENU = [
       { label: '간단 요약' },
     ],
   },
-  { label: '취업 로드맵', items: [{ label: '목표기업 설정', view: 'roadmap' }, { label: '비교분석' }, { label: '추천학습' }] },
+  { label: '취업 로드맵', items: [{ label: '목표기업 설정', view: 'roadmap' }, { label: '비교분석', view: 'compare' }, { label: '추천학습' }] },
   { label: 'TO-DO LIST', items: [{ label: '캘린더', view: 'calendar' }, { label: '체크리스트' }] },
   { label: '채용공고 DB', view: 'admin-jobs', items: [] },
 ]
@@ -62,6 +63,7 @@ export default function Dashboard({ onChangePassword, view, onViewChange }) {
   const [bioError, setBioError] = useState('')
   const [profile, setProfile] = useState(null) // { id, email, name, birth, ... } — user 테이블 본인 행
   const [resumeListRequest, setResumeListRequest] = useState(0) // 증가할 때마다 MyPage가 이력서 목록으로 이동
+  const [compareInitialJobId, setCompareInitialJobId] = useState(null) // Roadmap(목표기업 설정)에서 방금 고른 job_id — Compare가 받아서 소비함
   const [careerSkills, setCareerSkills] = useState(null) // null = 로딩 중, [] = 아직 없음
   const [careerProjects, setCareerProjects] = useState(null)
   const [careerHistory, setCareerHistory] = useState(null) // 이력서(resume.parsed_data.career) 기반
@@ -486,7 +488,20 @@ export default function Dashboard({ onChangePassword, view, onViewChange }) {
         ) : view === 'career' ? (
           <SpecPool profile={profile} onBack={() => onViewChange('mypage')} />
         ) : view === 'roadmap' ? (
-          <Roadmap profile={profile} onBack={() => onViewChange('home')} />
+          <Roadmap
+            onBack={() => onViewChange('home')}
+            onPicked={(jobId) => {
+              setCompareInitialJobId(jobId)
+              onViewChange('compare')
+            }}
+          />
+        ) : view === 'compare' ? (
+          <Compare
+            profile={profile}
+            initialJobId={compareInitialJobId}
+            onInitialJobIdConsumed={() => setCompareInitialJobId(null)}
+            onBack={() => onViewChange('home')}
+          />
         ) : view === 'calendar' ? (
           <Calendar onBack={() => onViewChange('home')} />
         ) : (
@@ -554,7 +569,7 @@ export default function Dashboard({ onChangePassword, view, onViewChange }) {
               아직 목표 기업을 설정하지 않았어요. 취업 로드맵에서 설정할 수 있어요.
             </button>
           ) : (
-            <button type="button" className="sidebar-target-job" onClick={() => onViewChange('roadmap')}>
+            <button type="button" className="sidebar-target-job" onClick={() => onViewChange('compare')}>
               <span className="sidebar-target-title">{targetJob.title}</span>
               <span className="sidebar-target-company">{targetJob.companyName}</span>
             </button>

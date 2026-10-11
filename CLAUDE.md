@@ -409,6 +409,16 @@ backfill_jobtech.py`로 jobtech가 0건인 공고만 골라 description을 techs
   "분석을 맨날 다시해야 하는데" 발견. `roadmap_summary` 테이블(위 3번 항목) 추가해서 생성할 때마다
   저장하고, 다시 열 때 복원하도록 고침. 실제 테스트 계정으로 저장/본인조회/타인조회차단(RLS)까지
   확인함.
+  **목표기업 설정/비교분석 분리 (2026-10, Phase 1)**: "목표기업 설정"(Roadmap.jsx) 하나가 공고
+  검색·갭 분석·Gemini 설명·체크리스트를 전부 떠맡고 있던 걸 사용자 피드백으로 분리하기 시작함 —
+  장기적으로는 ①목표기업 설정(공고 선택) ②비교분석(자세한 비교) ③추천학습(학습 목표+To-Do 생성,
+  조원이 추가한 `Calendar.jsx`와 연동한 날짜별 학습 계획까지) 세 메뉴가 각자 역할을 맡게 할 계획이고,
+  이번엔 그중 ①/②만 먼저 나눴다(③은 아직 미착수, placeholder 그대로). `Roadmap.jsx`는 이제 공고
+  검색 후 고르기만 하는 가벼운 화면이 됐고, 고르는 즉시(아직 분석 전 상태로) `Compare.jsx`(새 파일,
+  "비교분석" 메뉴)로 넘어가서 거기서 바로 Gemini 분석이 시작된다 — 기존 목표기업 드롭다운 전환/삭제/
+  재분석 로직은 전부 `Compare.jsx`로 옮김. 둘 다 `Roadmap.css`를 그대로 재사용(클래스명도
+  `roadmap-*` 그대로 — FindPassword.jsx가 Signup.css 재사용하는 것과 같은 패턴). 새 스키마는
+  필요 없었음 — 기존 `roadmap`/`roadmap_summary` 테이블 그대로 재사용.
 - 라우팅 라이브러리 없음 — `App.jsx`가 세션 유무로 Login/Signup/FindPassword/Dashboard를 state로 전환,
   `Dashboard.jsx` 내부는 `view` state로 mypage/career/admin-jobs/home을 전환. 그래서 **브라우저 뒤로가기가
   앱 화면 사이를 이동시켜주지 않고 사이트 밖으로 나가버리는 문제가 있음**(알려진 이슈, 발표 후
