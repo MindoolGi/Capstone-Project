@@ -2,13 +2,17 @@
   /* 좁은 해상도에서는 배치를 바꾸는 대신 화면 전체를 통째로 축소한다.
      배율은 useFitScale 이 --ui-scale 로 내려준다. */
   zoom: var(--ui-scale, 1);
-  min-height: var(--ui-viewport-h, 100vh);
+  /* min-height였을 땐 채팅이 길어지면 .dashboard 자체가 계속 늘어나서 페이지 전체가
+     스크롤됐다(사이드바도 같이 늘어나 보임) — height로 뷰포트 높이에 고정하고 넘치는
+     건 각 패널(.answer-area/.side-left/.side-right) 안에서만 스크롤되게 한다. */
+  height: var(--ui-viewport-h, 100vh);
   padding: 28px;
   display: grid;
   grid-template-columns: 420px minmax(0, 1fr) 400px;
   gap: 36px;
   align-items: stretch;
   background: var(--bg-canvas);
+  overflow: hidden;
 }
 
 .panel {
@@ -27,6 +31,10 @@
   padding: 32px 36px 48px;
   display: flex;
   flex-direction: column;
+  /* .dashboard가 이제 고정 높이라, 메뉴+채팅 기록이 많아져서 내용이 넘치면 사이드바
+     자체가 내부적으로 스크롤돼야 한다(안 그러면 내용이 밖으로 잘려 보인다). */
+  min-height: 0;
+  overflow-y: auto;
 }
 
 .brand-row {
@@ -673,6 +681,10 @@
 /* ── 오른쪽 패널 ─────────────────────────────── */
 .side-right {
   padding: 32px 36px 44px;
+  /* .side-left와 같은 이유 — 프로필/스펙/프로젝트가 많아지면 내용이 밖으로 잘리지 않고
+     이 패널 안에서만 스크롤되게 한다. */
+  min-height: 0;
+  overflow-y: auto;
 }
 
 .profile-row {
