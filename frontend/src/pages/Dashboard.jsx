@@ -231,7 +231,7 @@ export default function Dashboard({ onChangePassword, view, onViewChange }) {
 
     const { data, error } = await supabase
       .from('chat_message')
-      .select('role, content')
+      .select('role, content, jobs')
       .eq('session_id', id)
       .order('id')
     if (activeSessionRef.current !== id) return // 불러오는 사이 다른 대화를 눌렀으면 버린다
@@ -239,7 +239,7 @@ export default function Dashboard({ onChangePassword, view, onViewChange }) {
       setMessages([{ role: 'ai', text: `대화를 불러오지 못했어요: ${error.message}`, error: true }])
       return
     }
-    setMessages(data.map((m) => ({ role: m.role, text: m.content })))
+    setMessages(data.map((m) => ({ role: m.role, text: m.content, jobs: m.jobs ?? [] })))
   }
 
   const deleteSession = async (id) => {
@@ -290,7 +290,13 @@ export default function Dashboard({ onChangePassword, view, onViewChange }) {
 
       const { error: answerError } = await supabase
         .from('chat_message')
-        .insert({ session_id: sessionId, user_id: profile.id, role: 'ai', content: answer })
+        .insert({
+          session_id: sessionId,
+          user_id: profile.id,
+          role: 'ai',
+          content: answer,
+          jobs: jobs.length > 0 ? jobs : null,
+        })
       if (answerError) throw answerError
 
       // 방금 대화한 방을 채팅 기록 맨 위로 올린다
@@ -303,8 +309,6 @@ export default function Dashboard({ onChangePassword, view, onViewChange }) {
       })
 
       if (activeSessionRef.current === sessionId) {
-        // jobs는 chat_message에 저장 공간이 없어서(content는 텍스트 한 칸) 이 턴에서만 보여주고,
-        // 채팅 기록을 다시 열었을 때는 텍스트 답변만 남는다.
         setMessages((prev) => [...prev, { role: 'ai', text: answer, jobs }])
       }
     } catch (err) {

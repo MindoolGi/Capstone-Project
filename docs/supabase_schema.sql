@@ -465,3 +465,10 @@ alter table roadmap_summary enable row level security;
 
 create policy "roadmap_summary_select_own" on roadmap_summary
   for select using (auth.uid() = user_id);
+
+-- 15. 챗봇 공고 추천 카드 영속화 — 2026-10 추가
+--    chat.py가 search_jobs로 찾은 공고를 카드(jobs 배열)로 응답에 같이 돌려주는데, 그동안
+--    chat_message엔 텍스트(content)만 저장해서 채팅 기록을 다시 열면 카드가 사라지고 텍스트
+--    답변만 남았다(로드맵 설명 영속화와 같은 종류의 문제, 사용자 피드백으로 발견). chat_message는
+--    메시지 1개당 1행이라 roadmap처럼 별도 테이블을 만들 필요 없이 컬럼 하나만 추가하면 된다.
+alter table chat_message add column if not exists jobs jsonb;

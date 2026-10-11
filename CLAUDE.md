@@ -392,9 +392,11 @@ backfill_jobtech.py`로 jobtech가 0건인 공고만 골라 description을 techs
   몰래 추가할 수 없어서, `contextvars`로 "이번 요청의 보유 기술명"을 넘기고 "방금 찾은 공고
   원본(카드용)"을 받아오는 방식을 씀(`_request_ctx`/`_last_jobs`) — 동시 요청에도 안 섞임.
   시스템 프롬프트도 "공고는 카드로 따로 보여주니 텍스트로 나열하지 말고 1~2문장만 쓰라"고
-  바꿨다. `ChatResponse`에 `jobs` 필드가 추가됐고, 프론트(`Dashboard.jsx`)는 `chat_message`
-  테이블엔 텍스트만 저장하므로(컬럼이 없어서) 카드는 그 턴에만 보이고 채팅 기록을 다시 열면
-  텍스트 답변만 남는다.
+  바꿨다. `ChatResponse`에 `jobs` 필드가 추가됐다.
+  **카드 영속화 버그 수정(2026-10)**: 처음엔 `chat_message`에 텍스트만 저장해서 카드는 그
+  턴에만 보이고 채팅 기록을 다시 열면 사라졌었다(로드맵 설명과 같은 종류의 문제, 사용자
+  피드백으로 발견) — `chat_message.jobs`(jsonb) 컬럼 추가해서 AI 답변 저장할 때 같이
+  넣고, 채팅 기록을 다시 열 때 복원하도록 고침(`docs/supabase_schema.sql` 15번 항목).
 - **이력서 PDF 업로드 파싱 (2026-10)**: `Resume.jsx`/`MyPage.jsx`의 "UPLOAD FILE" 버튼이
   `frontend/api/parse-pdf.py`(PyMuPDF + Gemini)에 연결됨 — 편집 중인 이력서에 업로드하면 파싱 결과가
   draft에 병합되고(저장 버튼 눌러야 반영), 마이페이지 메인의 업로드는 새 이력서를 만들고 바로 그
