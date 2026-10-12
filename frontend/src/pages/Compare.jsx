@@ -225,6 +225,94 @@ export default function Compare({ profile, openJobId, onOpenJobIdConsumed, onBac
   const completionPct =
     activeTarget && activeTarget.total > 0 ? Math.round((activeTarget.completed / activeTarget.total) * 100) : null
 
+  // 목표기업 목록에서 블록을 누르면(openTarget) ResumeList→Resume처럼 이 화면 자체가
+  // "목록" 모드에서 "상세분석" 모드로 완전히 전환된다(모달 팝업이 아니라, MyPage.jsx의
+  // 이력서 목록→편집 전환과 같은 느낌 — 사용자가 명시적으로 요청한 방식). 상세분석의
+  // "뒤로"는 목록으로만 돌아가고(closeDetail), 목록의 "뒤로"가 Dashboard로 나간다(onBack).
+  if (activeJobId) {
+    return (
+      <section className="panel cream roadmap">
+        <div className="roadmap-topbar">
+          <h2 className="roadmap-title">비교분석</h2>
+          <div className="roadmap-topbar-controls">
+            <button type="button" className="roadmap-back" onClick={closeDetail}>
+              뒤로
+            </button>
+          </div>
+        </div>
+
+        {actionError && <p className="roadmap-error">{actionError}</p>}
+
+        <div className="roadmap-banner">
+          {activeTarget?.companyName} · {activeTarget?.title}
+        </div>
+
+        {completionPct !== null && (
+          <div className="roadmap-progress">
+            <div className="roadmap-progress-track">
+              <div className="roadmap-progress-fill" style={{ width: `${completionPct}%` }} />
+            </div>
+            <span className="roadmap-progress-label">
+              로드맵 완료율 <b>{completionPct}%</b>
+            </span>
+          </div>
+        )}
+
+        <div className="roadmap-card">
+          <div className="roadmap-card-head">
+            <span className="roadmap-card-icon">📋</span>
+            <span>이러한 학습을 추천해요!</span>
+          </div>
+
+          <div className="roadmap-card-body">
+            <div className="roadmap-checklist-col">
+              {steps === null ? (
+                <p className="roadmap-empty">불러오는 중...</p>
+              ) : steps.length === 0 && !hasRequirements ? (
+                <p className="roadmap-empty">
+                  이 공고는 요구 기술 정보가 등록돼 있지 않아서 비교 분석을 할 수 없어요. 다른 공고를 선택해보세요.
+                </p>
+              ) : steps.length === 0 ? (
+                <p className="roadmap-empty">이미 요구 기술을 모두 갖추고 계세요! 🎉</p>
+              ) : (
+                <ul className="roadmap-steps">
+                  {steps.map((step) => (
+                    <li key={step.id} className={step.is_completed ? 'roadmap-step done' : 'roadmap-step'}>
+                      <label>
+                        <input type="checkbox" checked={step.is_completed} onChange={() => toggleStep(step)} />
+                        <span>{step.techstack?.name}</span>
+                      </label>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </div>
+
+            <div className="roadmap-comment-col">
+              <div className="roadmap-comment-label">COMMENT</div>
+              {explanation ? (
+                <p className="roadmap-comment-text">{explanation}</p>
+              ) : (
+                <p className="roadmap-comment-placeholder">아직 분석 결과가 없어요. "다시 분석하기"를 눌러주세요.</p>
+              )}
+            </div>
+          </div>
+        </div>
+
+        {generating && <p className="roadmap-empty">다시 분석 중이에요. 잠시만 기다려주세요...</p>}
+
+        <div className="roadmap-detail-actions">
+          <button type="button" onClick={() => generate(activeJobId)} disabled={generating}>
+            다시 분석하기
+          </button>
+          <button type="button" className="roadmap-delete" onClick={() => deleteTarget(activeJobId)}>
+            삭제
+          </button>
+        </div>
+      </section>
+    )
+  }
+
   return (
     <section className="panel cream roadmap">
       <div className="roadmap-topbar">
@@ -272,10 +360,7 @@ export default function Compare({ profile, openJobId, onOpenJobIdConsumed, onBac
             {targets.map((t) => {
               const pct = t.total > 0 ? Math.round((t.completed / t.total) * 100) : null
               return (
-                <li
-                  key={t.jobId}
-                  className={t.jobId === activeJobId ? 'target-manager-row active' : 'target-manager-row'}
-                >
+                <li key={t.jobId} className="target-manager-row">
                   <button
                     type="button"
                     className="target-manager-body"
@@ -296,88 +381,7 @@ export default function Compare({ profile, openJobId, onOpenJobIdConsumed, onBac
         )}
       </div>
 
-      {generating && !activeJobId && (
-        <p className="roadmap-empty">분석 중이에요. 잠시만 기다려주세요...</p>
-      )}
-
-      {activeJobId && (
-        <div className="roadmap-modal-backdrop" onClick={closeDetail}>
-          <div className="roadmap-modal" onClick={(e) => e.stopPropagation()}>
-            <button type="button" className="roadmap-modal-close" onClick={closeDetail} aria-label="닫기">
-              ×
-            </button>
-
-            <div className="roadmap-banner">
-              {activeTarget?.companyName} · {activeTarget?.title}
-            </div>
-
-            {completionPct !== null && (
-              <div className="roadmap-progress">
-                <div className="roadmap-progress-track">
-                  <div className="roadmap-progress-fill" style={{ width: `${completionPct}%` }} />
-                </div>
-                <span className="roadmap-progress-label">
-                  로드맵 완료율 <b>{completionPct}%</b>
-                </span>
-              </div>
-            )}
-
-            <div className="roadmap-card">
-              <div className="roadmap-card-head">
-                <span className="roadmap-card-icon">📋</span>
-                <span>이러한 학습을 추천해요!</span>
-              </div>
-
-              <div className="roadmap-card-body">
-                <div className="roadmap-checklist-col">
-                  {steps === null ? (
-                    <p className="roadmap-empty">불러오는 중...</p>
-                  ) : steps.length === 0 && !hasRequirements ? (
-                    <p className="roadmap-empty">
-                      이 공고는 요구 기술 정보가 등록돼 있지 않아서 비교 분석을 할 수 없어요. 다른 공고를 선택해보세요.
-                    </p>
-                  ) : steps.length === 0 ? (
-                    <p className="roadmap-empty">이미 요구 기술을 모두 갖추고 계세요! 🎉</p>
-                  ) : (
-                    <ul className="roadmap-steps">
-                      {steps.map((step) => (
-                        <li key={step.id} className={step.is_completed ? 'roadmap-step done' : 'roadmap-step'}>
-                          <label>
-                            <input type="checkbox" checked={step.is_completed} onChange={() => toggleStep(step)} />
-                            <span>{step.techstack?.name}</span>
-                          </label>
-                        </li>
-                      ))}
-                    </ul>
-                  )}
-                </div>
-
-                <div className="roadmap-comment-col">
-                  <div className="roadmap-comment-label">COMMENT</div>
-                  {explanation ? (
-                    <p className="roadmap-comment-text">{explanation}</p>
-                  ) : (
-                    <p className="roadmap-comment-placeholder">
-                      아직 분석 결과가 없어요. "다시 분석하기"를 눌러주세요.
-                    </p>
-                  )}
-                </div>
-              </div>
-            </div>
-
-            {generating && <p className="roadmap-empty">다시 분석 중이에요. 잠시만 기다려주세요...</p>}
-
-            <div className="roadmap-detail-actions">
-              <button type="button" onClick={() => generate(activeJobId)} disabled={generating}>
-                다시 분석하기
-              </button>
-              <button type="button" className="roadmap-delete" onClick={() => deleteTarget(activeJobId)}>
-                삭제
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
+      {generating && <p className="roadmap-empty">분석 중이에요. 잠시만 기다려주세요...</p>}
     </section>
   )
 }

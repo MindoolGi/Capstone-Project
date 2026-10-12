@@ -63,10 +63,3 @@
   background: #d92b2b;
   color: #fff;
 }
-
-/* 비교분석 화면의 목표기업 목록에서 현재 열려 있는 항목 강조용 — TargetManager.jsx(목표기업
-   관리 화면)에선 "열려 있는" 개념이 없어서 안 쓰이고, Compare.jsx에서만 붙는다. */
-.target-manager-row.active {
-  border-color: var(--accent-hover);
-  background: var(--accent-soft);
-}
