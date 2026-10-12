@@ -108,10 +108,9 @@ export default function Compare({ profile, openJobId, onOpenJobIdConsumed, onBac
       return
     }
 
-    loadTargets().then((list) => {
-      // 처음 들어왔을 때 설정된 목표가 있으면 첫 번째를 자동으로 열어준다.
-      if (list && list.length > 0) openTarget(list[0].jobId)
-    })
+    // 사이드바 선택 없이 그냥 들어온 경우엔 목록만 불러오고 자동으로 열지 않는다 — 사용자가
+    // "목표기업 목록"에서 직접 블록을 눌러야 그 분석이 펼쳐진다.
+    loadTargets()
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [profile?.id, openJobId])
 
@@ -210,14 +209,13 @@ export default function Compare({ profile, openJobId, onOpenJobIdConsumed, onBac
       setActionError(error.message)
       return
     }
-    const list = await loadTargets()
+    await loadTargets()
+    // 보고 있던 분석을 지운 경우엔 목록으로 돌아간다 — 다른 목표기업을 자동으로 열지 않고,
+    // 사용자가 "목표기업 목록"에서 직접 다시 골라야 열린다.
     if (activeJobId === jobId) {
-      if (list && list.length > 0) openTarget(list[0].jobId)
-      else {
-        setActiveJobId(null)
-        setSteps(null)
-        setExplanation('')
-      }
+      setActiveJobId(null)
+      setSteps(null)
+      setExplanation('')
     }
   }
 
