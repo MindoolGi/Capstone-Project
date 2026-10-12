@@ -6,7 +6,7 @@ import './RecommendedLearning.css'
 // "취업 로드맵 → 추천학습" 화면.
 // 비교분석(roadmap 테이블)이 "어떤 기술이 부족한지"를 보여준다면, 여기는 그 각 기술을
 // "어떻게" 공부하면 좋을지 frontend/api/roadmap.py(POST /api/roadmap/learning)가 Gemini로
-// 만들어주는 구체적인 실행 항목(기술당 2~4개)을 체크리스트로 보여준다. 비교분석을 먼저
+// 만들어주는 구체적인 실행 항목(기술당 4~6개로 세분화)을 체크리스트로 보여준다. 비교분석을 먼저
 // 한 번 돌려서 부족한 기술이 roadmap에 있어야 생성할 수 있다 — 여기서 갭 분석을 다시
 // 하지 않는다. 캘린더(조원이 추가한 Calendar.jsx) 연동은 이번 버전 범위 밖(일정 저장용
 // 테이블 자체가 아직 없음) — 나중 단계로 미룸.
@@ -14,10 +14,17 @@ import './RecommendedLearning.css'
 // 한다는 사용자 요청으로, 기술 할 일 밑에 learning_todo.category(='tech'/'certificate'/
 // 'project')로 구분해 자격증·프로젝트 아이디어도 같이 보여준다. jobtech 같은 구조화된
 // 비교 데이터가 없어서 "개수"는 말하지 않고 질적 제안만(CLAUDE.md 6번 항목 원칙).
+// 과목별 블록 화면(2026-10 추가): 처음엔 기술/자격증/프로젝트 그룹을 전부 펼쳐서 한
+// 화면에 쭉 보여줬는데, 세분화된 할 일이 늘면서(기술당 4~6개) 너무 길어져서 사용자가
+// "한번에 다 표시하지말고 각 과목별로 블록을 만들어서 해당 블록 누르면 나오도록" 요청 —
+// Compare.jsx(비교분석)의 "목표기업 목록 → 클릭 → 상세" 패턴과 같은 방식으로, 과목
+// (기술명 또는 "추천 자격증"/"추천 프로젝트 경험")별 블록 목록을 먼저 보여주고
+// activeGroupKey로 그중 하나를 선택해야 그 체크리스트가 열린다.
 export default function RecommendedLearning({ profile, onBack }) {
   const [targets, setTargets] = useState(null) // null=로딩 중, [] = 아직 없음
   const [activeJobId, setActiveJobId] = useState(null)
   const [todos, setTodos] = useState(null) // null=로딩 중
+  const [activeGroupKey, setActiveGroupKey] = useState(null) // null=블록 목록, 아니면 그 블록 상세
   const [hasGap, setHasGap] = useState(false) // 이 공고에 비교분석이 뽑아둔 부족한 기술이 있는지
   const [actionError, setActionError] = useState('')
   const [generating, setGenerating] = useState(false)
@@ -48,6 +55,7 @@ export default function RecommendedLearning({ profile, onBack }) {
   const openTarget = async (jobId) => {
     setActiveJobId(jobId)
     setTodos(null)
+    setActiveGroupKey(null)
     setActionError('')
     setGenerateError('')
 
@@ -105,6 +113,7 @@ export default function RecommendedLearning({ profile, onBack }) {
           techstack: { name: t.techName },
         }))
       )
+      setActiveGroupKey(null) // 재생성하면 내용이 바뀌니 블록 목록으로 돌아간다
     } catch (e) {
       setGenerateError(e.message)
     } finally {
@@ -139,6 +148,15 @@ export default function RecommendedLearning({ profile, onBack }) {
   const certItems = useMemo(() => (todos ?? []).filter((t) => t.category === 'certificate'), [todos])
   const projectItems = useMemo(() => (todos ?? []).filter((t) => t.category === 'project'), [todos])
 
+  // 과목별 블록 목록 — 기술명 하나당 블록 하나, 자격증/프로젝트는 있을 때만 블록 하나씩 더.
+  const blocks = useMemo(() => {
+    const list = grouped.map(([techName, items]) => ({ key: `tech:${techName}`, label: techName, items }))
+    if (certItems.length > 0) list.push({ key: 'certificate', label: '🎓 추천 자격증', items: certItems })
+    if (projectItems.length > 0) list.push({ key: 'project', label: '🚀 추천 프로젝트 경험', items: projectItems })
+    return list
+  }, [grouped, certItems, projectItems])
+
+  const activeBlock = blocks.find((b) => b.key === activeGroupKey)
   const activeTarget = targets?.find((t) => t.jobId === activeJobId)
 
   return (
@@ -196,55 +214,42 @@ export default function RecommendedLearning({ profile, onBack }) {
                 학습 계획 생성하기
               </button>
             </div>
+          ) : activeBlock ? (
+            <>
+              <div className="roadmap-topbar">
+                <h3 className="roadmap-section-title">{activeBlock.label}</h3>
+                <button type="button" className="roadmap-back" onClick={() => setActiveGroupKey(null)}>
+                  뒤로
+                </button>
+              </div>
+              <ul className="roadmap-steps">
+                {activeBlock.items.map((todo) => (
+                  <li key={todo.id} className={todo.is_completed ? 'roadmap-step done' : 'roadmap-step'}>
+                    <label>
+                      <input type="checkbox" checked={todo.is_completed} onChange={() => toggleTodo(todo)} />
+                      <span>{todo.content}</span>
+                    </label>
+                  </li>
+                ))}
+              </ul>
+            </>
           ) : (
             <>
-              {grouped.map(([techName, items]) => (
-                <div className="learning-group" key={techName}>
-                  <h3 className="learning-group-title">{techName}</h3>
-                  <ul className="roadmap-steps">
-                    {items.map((todo) => (
-                      <li key={todo.id} className={todo.is_completed ? 'roadmap-step done' : 'roadmap-step'}>
-                        <label>
-                          <input type="checkbox" checked={todo.is_completed} onChange={() => toggleTodo(todo)} />
-                          <span>{todo.content}</span>
-                        </label>
-                      </li>
-                    ))}
-                  </ul>
-                </div>
-              ))}
-
-              {certItems.length > 0 && (
-                <div className="learning-group">
-                  <h3 className="learning-group-title">🎓 추천 자격증</h3>
-                  <ul className="roadmap-steps">
-                    {certItems.map((todo) => (
-                      <li key={todo.id} className={todo.is_completed ? 'roadmap-step done' : 'roadmap-step'}>
-                        <label>
-                          <input type="checkbox" checked={todo.is_completed} onChange={() => toggleTodo(todo)} />
-                          <span>{todo.content}</span>
-                        </label>
-                      </li>
-                    ))}
-                  </ul>
-                </div>
-              )}
-
-              {projectItems.length > 0 && (
-                <div className="learning-group">
-                  <h3 className="learning-group-title">🚀 추천 프로젝트 경험</h3>
-                  <ul className="roadmap-steps">
-                    {projectItems.map((todo) => (
-                      <li key={todo.id} className={todo.is_completed ? 'roadmap-step done' : 'roadmap-step'}>
-                        <label>
-                          <input type="checkbox" checked={todo.is_completed} onChange={() => toggleTodo(todo)} />
-                          <span>{todo.content}</span>
-                        </label>
-                      </li>
-                    ))}
-                  </ul>
-                </div>
-              )}
+              <ul className="roadmap-target-list">
+                {blocks.map((b) => {
+                  const completed = b.items.filter((i) => i.is_completed).length
+                  return (
+                    <li key={b.key} className="roadmap-target-row">
+                      <button type="button" className="roadmap-target-body" onClick={() => setActiveGroupKey(b.key)}>
+                        <span className="roadmap-target-title">{b.label}</span>
+                        <span className="roadmap-target-value">
+                          {completed}/{b.items.length} 완료
+                        </span>
+                      </button>
+                    </li>
+                  )
+                })}
+              </ul>
 
               <div className="roadmap-detail-actions">
                 <button type="button" onClick={() => generate(activeJobId)} disabled={generating}>

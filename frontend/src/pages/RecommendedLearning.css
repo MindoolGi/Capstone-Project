@@ -1,16 +1,6 @@
-/* 패널/상단바/빈 상태/체크리스트(.roadmap-steps, .roadmap-step)는 Roadmap.css를 그대로
-   재사용하고, 기술별로 묶어서 보여주는 소제목만 여기서 따로 정의한다. */
-.learning-group {
-  margin-bottom: 18px;
-}
-
-.learning-group-title {
-  margin: 0 0 8px;
-  font-size: 15px;
-  font-weight: 600;
-  color: var(--text-strong);
-}
-
+/* 패널/상단바/빈 상태/체크리스트(.roadmap-steps, .roadmap-step)와 과목별 블록 목록
+   (.roadmap-target-list 등)은 Roadmap.css를 그대로 재사용한다 — 여기선 "학습 계획
+   생성하기" 빈 상태 버튼만 따로 정의한다. */
 .learning-start {
   display: flex;
   flex-direction: column;

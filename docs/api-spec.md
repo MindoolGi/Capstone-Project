@@ -188,7 +188,7 @@ AI 챗봇 — 취업 컨설턴트 역할. 채용공고 질문이면 Gemini가 `s
 ### `POST /api/roadmap/learning` (추천학습 — 기술별 구체적 학습 To-Do 생성, 2026-10 추가)
 
 위 로드맵(`roadmap` 테이블)이 "무엇이 부족한지"를 뽑는다면, 이건 그 각 기술을 "어떻게" 공부하면
-좋을지 Gemini가 기술당 2~4개씩 구체적인 할 일을 만든다(`category: "tech"`) — **먼저 `POST
+좋을지 Gemini가 기술당 4~6개씩 세분화된 할 일을 만든다(`category: "tech"`) — **먼저 `POST
 /api/roadmap`을 한 번 돌려서 `roadmap`에 부족한 기술이 있어야** 의미가 있다(여기서 갭 분석을
 다시 하지 않음). 결과는 `learning_todo` 테이블((user_id, job_id) 여러 행)에 저장되고, 다시
 생성하면 이전 것은 삭제 후 교체. 조회/완료 토글은 `roadmap`과 같은 패턴으로 프론트가 Supabase를
