@@ -412,6 +412,18 @@
   min-height: 0;
 }
 
+/* 비교분석/추천학습/경력 수정/채용공고 DB/캘린더처럼 .center 안에 통째로 들어가는 다른
+   화면들(.panel.cream.xxx)은 각자 overflow 처리를 안 해놔서, 내용이 길어지면 .welcome
+   (채팅)과 똑같은 이유로 스크롤이 전혀 안 되고 .dashboard의 overflow:hidden에 그냥
+   잘려 보였다(추천학습에서 재발 — 사용자 보고로 발견). .welcome은 이미 자기 전용 규칙이
+   있어서 제외하고, 새로 생기는 화면도 따로 안 챙겨도 되게 .center의 직계 패널 전체에
+   한 번에 적용한다. */
+.center > .panel:not(.welcome) {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+}
+
 /* 맞춤 공고 추천/TO-DO LIST를 메인 화면에서 빼면서(2026-10) .welcome(채팅)이 .center의
    유일한 자식이 됐다 — flex:1로 세로 공간을 전부 채우고, 그 안의 .answer-area도 flex:1로
    같이 늘려야 실제로 "채팅창이 화면을 꽉 채운" 모양이 된다(안 그러면 고정 높이만큼만 차지하고
