@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { supabase } from '../supabaseClient'
 import './Roadmap.css'
+import './TargetManager.css'
 
 // "취업 로드맵 → 비교분석" 화면.
 // 2026-10에 한 번 "목표기업 설정"(검색/선택)과 "비교분석"(분석/체크리스트)을 별개 메뉴로
@@ -22,7 +23,6 @@ export default function Compare({ profile, openJobId, onOpenJobIdConsumed, onBac
   const [hasRequirements, setHasRequirements] = useState(true)
   const [actionError, setActionError] = useState('')
 
-  const [addOpen, setAddOpen] = useState(false)
   const [keyword, setKeyword] = useState('')
   const [debouncedKeyword, setDebouncedKeyword] = useState('')
   const [searchResults, setSearchResults] = useState([])
@@ -121,7 +121,6 @@ export default function Compare({ profile, openJobId, onOpenJobIdConsumed, onBac
     setHasRequirements(true)
     setSteps(null)
     setActionError('')
-    setAddOpen(false)
 
     const [{ data, error }, summaryRes] = await Promise.all([
       supabase
@@ -184,7 +183,6 @@ export default function Compare({ profile, openJobId, onOpenJobIdConsumed, onBac
         }))
       )
       setKeyword('')
-      setAddOpen(false)
       await loadTargets()
     } catch (e) {
       setGenerateError(e.message)
@@ -232,30 +230,6 @@ export default function Compare({ profile, openJobId, onOpenJobIdConsumed, onBac
       <div className="roadmap-topbar">
         <h2 className="roadmap-title">비교분석</h2>
         <div className="roadmap-topbar-controls">
-          {targets && targets.length > 0 && (
-            // 생성 중엔 잠근다 — 안 그러면 분석이 끝나는 순간 activeJobId/steps를 무조건 그
-            // 공고 걸로 덮어써서, 그 사이 다른 목표기업으로 전환해놔도 화면이 도로 튕겨버린다.
-            <select
-              className="roadmap-select"
-              value={activeJobId ?? ''}
-              onChange={(e) => openTarget(Number(e.target.value))}
-              disabled={generating}
-            >
-              {targets.map((t) => (
-                <option key={t.jobId} value={t.jobId}>
-                  {t.companyName} · {t.title}
-                </option>
-              ))}
-            </select>
-          )}
-          <button
-            type="button"
-            className="roadmap-add-toggle"
-            onClick={() => setAddOpen((v) => !v)}
-            disabled={generating}
-          >
-            + 목표 기업 추가
-          </button>
           <button type="button" className="roadmap-back" onClick={onBack}>
             뒤로
           </button>
@@ -264,40 +238,67 @@ export default function Compare({ profile, openJobId, onOpenJobIdConsumed, onBac
 
       {actionError && <p className="roadmap-error">{actionError}</p>}
 
-      {addOpen && (
-        <div className="roadmap-search">
-          <input
-            type="text"
-            autoFocus
-            placeholder="회사명 또는 직무명으로 검색"
-            value={keyword}
-            onChange={(e) => setKeyword(e.target.value)}
-          />
-          {searchResults.length > 0 && (
-            <ul className="roadmap-search-results">
-              {searchResults.map((job) => (
-                <li key={job.id}>
-                  <button type="button" onClick={() => generate(job.id)} disabled={generating}>
-                    <span className="roadmap-search-title">{job.title}</span>
-                    <span className="roadmap-search-company">{job.company?.name}</span>
+      <div className="roadmap-search">
+        <h3 className="roadmap-section-title">새 목표기업 추가</h3>
+        <input
+          type="text"
+          placeholder="회사명 또는 직무명으로 검색"
+          value={keyword}
+          onChange={(e) => setKeyword(e.target.value)}
+        />
+        {searchResults.length > 0 && (
+          <ul className="roadmap-search-results">
+            {searchResults.map((job) => (
+              <li key={job.id}>
+                <button type="button" onClick={() => generate(job.id)} disabled={generating}>
+                  <span className="roadmap-search-title">{job.title}</span>
+                  <span className="roadmap-search-company">{job.company?.name}</span>
+                </button>
+              </li>
+            ))}
+          </ul>
+        )}
+        {generateError && <p className="roadmap-error">{generateError}</p>}
+      </div>
+
+      <div className="roadmap-target-list-section">
+        <h3 className="roadmap-section-title">목표기업 목록</h3>
+        {targets === null ? (
+          <p className="roadmap-empty">불러오는 중...</p>
+        ) : targets.length === 0 ? (
+          <p className="roadmap-empty">아직 설정한 목표 기업이 없어요. 위에서 공고를 검색해 추가해보세요.</p>
+        ) : (
+          <ul className="target-manager-list">
+            {targets.map((t) => {
+              const pct = t.total > 0 ? Math.round((t.completed / t.total) * 100) : null
+              return (
+                <li
+                  key={t.jobId}
+                  className={t.jobId === activeJobId ? 'target-manager-row active' : 'target-manager-row'}
+                >
+                  <button
+                    type="button"
+                    className="target-manager-body"
+                    onClick={() => openTarget(t.jobId)}
+                    disabled={generating}
+                  >
+                    <span className="target-manager-title">
+                      {t.companyName} · {t.title}
+                    </span>
+                    <span className="target-manager-value">
+                      {pct !== null ? `로드맵 완료율 ${pct}%` : '요구 기술 정보 없음'}
+                    </span>
                   </button>
                 </li>
-              ))}
-            </ul>
-          )}
-          {generateError && <p className="roadmap-error">{generateError}</p>}
-        </div>
-      )}
+              )
+            })}
+          </ul>
+        )}
+      </div>
 
-      {targets === null ? (
-        <p className="roadmap-empty">불러오는 중...</p>
-      ) : generating ? (
+      {generating ? (
         <p className="roadmap-empty">분석 중이에요. 잠시만 기다려주세요...</p>
-      ) : !activeJobId ? (
-        <p className="roadmap-empty">
-          아직 설정한 목표 기업이 없어요. "+ 목표 기업 추가"로 관심 있는 공고를 검색해서 추가해보세요.
-        </p>
-      ) : (
+      ) : !activeJobId ? null : (
         <>
           <div className="roadmap-banner">
             {activeTarget?.companyName} · {activeTarget?.title}

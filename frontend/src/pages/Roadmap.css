@@ -34,21 +34,6 @@
   max-width: 220px;
 }
 
-.roadmap-add-toggle {
-  border: 1px dashed var(--border-dashed);
-  background: var(--surface-muted);
-  color: var(--text-soft);
-  border-radius: 10px;
-  padding: 8px 14px;
-  font-size: 13px;
-  cursor: pointer;
-}
-
-.roadmap-add-toggle:hover {
-  border-color: var(--text-strong);
-  background: var(--accent-soft-hover);
-}
-
 .roadmap-back {
   border: 1px solid var(--border);
   background: var(--surface-raised);
@@ -74,6 +59,14 @@
   margin: 4px 0;
 }
 
+/* ── 검색 패널 / 목표기업 목록 공통 소제목 ───────────────── */
+.roadmap-section-title {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 700;
+  color: var(--text-strong);
+}
+
 /* ── 새 목표 기업 검색 패널 ───────────────────────────── */
 .roadmap-search {
   border: 1px solid var(--border);
@@ -83,6 +76,13 @@
   display: flex;
   flex-direction: column;
   gap: 8px;
+}
+
+/* ── 목표기업 목록(항상 노출) ─────────────────────────── */
+.roadmap-target-list-section {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
 }
 
 .roadmap-search input {
