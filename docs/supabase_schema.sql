@@ -513,3 +513,11 @@ alter table roadmap_summary add column if not exists resume_id bigint references
 --    tech_id가 이미 nullable이라 스키마 확장은 category 컬럼 하나로 충분 — 'tech'(기존,
 --    기본값)/'certificate'/'project' 셋 중 하나, tech_id는 'tech'일 때만 채워진다.
 alter table learning_todo add column if not exists category text not null default 'tech';
+
+-- 19. 추천학습을 강의 계획서처럼 단계(학습/실습/미니 프로젝트)로 구분 — 2026-10 추가
+--    사용자가 "강의 계획서처럼 나와서 학습, 실습 이런식으로 나오는걸 생각했는데"라고 요청 —
+--    기존엔 기술당 할 일이 전부 같은 레벨로 나열돼서 몇 개든 "계획서" 느낌이 안 났다.
+--    nullable로 둬서 기존 행(stage 없음)은 그대로 평평한 체크리스트로 보여주고(하위 호환),
+--    새로 생성되는 'tech' 카테고리 행만 stage가 채워진다 — 'certificate'/'project'는 기술
+--    묶음 개념이 없어서 계속 NULL.
+alter table learning_todo add column if not exists stage text;

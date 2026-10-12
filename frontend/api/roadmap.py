@@ -34,9 +34,12 @@ roadmap_summary 테이블((user_id, job_id) 기준 1행)에 매 생성마다 ups
 
 추천학습(2026-10 추가): POST /api/roadmap/learning — roadmap(비교분석)이 "무엇이 부족한지"를
 보여준다면, 이건 그 각 기술을 "어떻게" 공부하면 좋을지 Gemini가 만들어주는 구체적인 실행
-항목(기술당 2~4개)이다. roadmap을 다시 분석하지 않고, 이미 저장된 부족한 기술 목록을 그대로
-읽어서 learning_todo 테이블에 저장한다(docs/supabase_schema.sql 16번 항목) — 그래서 비교분석을
-먼저 한 번 돌려야 의미가 있다. 캘린더(조원이 추가한 Calendar.jsx) 연동은 이번 버전 범위 밖.
+항목이다. 기술마다 "학습/실습/미니 프로젝트" 2~3단계(learning_todo.stage)로 나뉜 강의
+계획서 형태로 준다(2026-10 추가 — 사용자가 "강의 계획서처럼 학습, 실습 이런식으로"라고
+요청, docs/supabase_schema.sql 19번 항목). roadmap을 다시 분석하지 않고, 이미 저장된
+부족한 기술 목록을 그대로 읽어서 learning_todo 테이블에 저장한다(docs/supabase_schema.sql
+16번 항목) — 그래서 비교분석을 먼저 한 번 돌려야 의미가 있다. 캘린더(조원이 추가한
+Calendar.jsx) 연동은 이번 버전 범위 밖.
 
 이력서 연결(2026-10 추가): POST /api/roadmap에 resume_id를 같이 보내면, 갭 분석이 유저 전체
 마스터 풀(usertech)이 아니라 그 이력서가 포함한 부분집합(resume_usertech)만 기준으로
@@ -103,13 +106,14 @@ SYSTEM_PROMPT = """당신은 Future Drive의 취업 컨설턴트 전문가입니
 # 추천학습(learning_todo) 생성용 — 비교분석(roadmap)이 "무엇이 부족한지"를 보여준다면,
 # 여기는 "어떻게 공부하면 좋을지" 기술마다 구체적인 실행 항목을 만든다.
 LEARNING_PLAN_SYSTEM_PROMPT = """당신은 Future Drive의 취업 컨설턴트 전문가입니다. 지원자에게
-부족한 기술 목록이 주어지면, 기술마다 세분화된 단계별 학습 계획을 세우세요.
+부족한 기술 목록이 주어지면, 기술마다 강의 계획서처럼 단계가 뚜렷하게 나뉜 학습 계획을
+세우세요.
 
-- 기술마다 4~6개의 할 일을 쓰세요. "기초 개념 잡기" 하나로 뭉뚱그리지 말고, 그 안에서도
-  작은 단위(예: "변수와 타입 이해하기", "조건문/반복문 연습하기"처럼 세부 주제 하나씩)로
-  쪼개서 순서대로 나열하세요 — 뒤로 갈수록 점점 더 실전적인 작업이어야 합니다(기초 개념
-  → 세부 문법/기능 → 손으로 직접 연습 → 작은 결과물 만들기 흐름을 참고하되, 각 단계
-  안에서도 필요하면 여러 개로 더 쪼개세요).
+- 기술마다 "학습"(핵심 개념 익히기) → "실습"(손으로 직접 연습하기) → "미니 프로젝트"(작은
+  결과물 만들기) 순서로 2~3단계를 쓰세요. 아주 간단한 기술이면 "미니 프로젝트" 단계는
+  생략해도 됩니다.
+- 각 단계 안에는 1~3개의 할 일을 쓰세요. "학습" 단계 안에서도 "변수와 타입 이해하기",
+  "조건문/반복문 연습하기"처럼 작은 단위로 쪼개서 쓰세요 — 하나로 뭉뚱그리지 마세요.
 - 각 할 일 맨 앞에 대략적인 소요 기간을 "(1~2일)"처럼 괄호로 붙이세요.
 - 프로그래밍 언어/툴처럼 유명한 무료 학습 자료가 있는 기술은 생활코딩/인프런 무료 강의/
   공식 문서처럼 실제로 존재하는 리소스를 구체적으로 짚어주세요. 확실하지 않은 특정 강의명은
@@ -117,10 +121,14 @@ LEARNING_PLAN_SYSTEM_PROMPT = """당신은 Future Drive의 취업 컨설턴트 �
 - "팔로우하기", "찾아보기", "살펴보기"처럼 결과물이 안 남는 수동적인 할 일 대신, 끝나면
   실제로 뭔가 하나 만들어지거나 명확히 이해됐다고 확인할 수 있는 작업으로 쓰세요.
 - 각 할 일은 20~45자 정도의 짧은 한 문장으로 쓰세요.
-- 반드시 아래 JSON 형식으로만 답하세요 — 다른 설명이나 마크다운 코드 블록 표시 없이 JSON
-  배열만 출력하세요.
+- 반드시 아래 JSON 형식으로만 답하세요 — 다른 설명이나 마크다운 코드 블록 표시 없이 JSON만
+  출력하세요.
 
-[{"techName": "기술명", "todos": ["할 일1", "할 일2", "할 일3", "할 일4"]}, ...]"""
+[{"techName": "기술명", "stages": [
+  {"stage": "학습", "todos": ["할 일1", "할 일2"]},
+  {"stage": "실습", "todos": ["할 일1"]},
+  {"stage": "미니 프로젝트", "todos": ["할 일1"]}
+]}, ...]"""
 
 # 추천학습 — 자격증/프로젝트 아이디어 추천용(2026-10 추가). jobtech처럼 공고↔자격증을 구조적
 # 으로 비교할 데이터가 없어서 "개수"는 절대 말하지 않고, accepted_profile(회사가 중시하는
@@ -644,19 +652,22 @@ def generate_learning_plan(uid: str, job_id: int) -> dict:
             tech_id = tech_by_name.get((item or {}).get("techName"))
             if not tech_id:
                 continue  # Gemini가 목록에 없는 이름을 냈거나 살짝 다르게 썼으면 조용히 건너뜀
-            for todo_text in item.get("todos") or []:
-                rows_to_insert.append(
-                    {
-                        "user_id": uid,
-                        "job_id": job_id,
-                        "tech_id": tech_id,
-                        "category": "tech",
-                        "content": todo_text,
-                        "step_order": step_order,
-                        "is_completed": False,
-                    }
-                )
-                step_order += 1
+            for stage_item in item.get("stages") or []:
+                stage = ((stage_item or {}).get("stage") or "").strip() or None
+                for todo_text in (stage_item or {}).get("todos") or []:
+                    rows_to_insert.append(
+                        {
+                            "user_id": uid,
+                            "job_id": job_id,
+                            "tech_id": tech_id,
+                            "category": "tech",
+                            "stage": stage,
+                            "content": todo_text,
+                            "step_order": step_order,
+                            "is_completed": False,
+                        }
+                    )
+                    step_order += 1
 
     if accepted_profile:
         suggestions = _generate_cert_project_suggestions(job, accepted_profile)
@@ -671,6 +682,7 @@ def generate_learning_plan(uid: str, job_id: int) -> dict:
                         "job_id": job_id,
                         "tech_id": None,
                         "category": category,
+                        "stage": None,
                         "content": text,
                         "step_order": step_order,
                         "is_completed": False,
@@ -691,6 +703,7 @@ def generate_learning_plan(uid: str, job_id: int) -> dict:
                 "techId": row["tech_id"],
                 "techName": name_by_tech_id.get(row["tech_id"], "") if row["tech_id"] else "",
                 "category": row["category"],
+                "stage": row.get("stage"),
                 "content": row["content"],
                 "stepOrder": row["step_order"],
                 "isCompleted": row["is_completed"],
@@ -758,6 +771,7 @@ class LearningTodo(BaseModel):
     techId: Optional[int] = None
     techName: str
     category: str = "tech"
+    stage: Optional[str] = None
     content: str
     stepOrder: int
     isCompleted: bool

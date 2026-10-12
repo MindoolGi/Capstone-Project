@@ -190,11 +190,13 @@ AI 챗봇 — 취업 컨설턴트 역할. 채용공고 질문이면 Gemini가 `s
 ### `POST /api/roadmap/learning` (추천학습 — 기술별 구체적 학습 To-Do 생성, 2026-10 추가)
 
 위 로드맵(`roadmap` 테이블)이 "무엇이 부족한지"를 뽑는다면, 이건 그 각 기술을 "어떻게" 공부하면
-좋을지 Gemini가 기술당 4~6개씩 세분화된 할 일을 만든다(`category: "tech"`) — **먼저 `POST
-/api/roadmap`을 한 번 돌려서 `roadmap`에 부족한 기술이 있어야** 의미가 있다(여기서 갭 분석을
-다시 하지 않음). 결과는 `learning_todo` 테이블((user_id, job_id) 여러 행)에 저장되고, 다시
-생성하면 이전 것은 삭제 후 교체. 조회/완료 토글은 `roadmap`과 같은 패턴으로 프론트가 Supabase를
-직접 호출(RLS로 본인 것만).
+좋을지 Gemini가 구체적인 할 일을 만든다(`category: "tech"`). **강의 계획서 형태(2026-10
+추가)** — 기술마다 "학습"(핵심 개념) → "실습"(손 연습) → "미니 프로젝트"(결과물) 2~3단계
+(`stage` 필드)로 나뉘고, 각 단계 안에 1~3개씩 할 일이 들어간다 — **먼저 `POST /api/roadmap`을
+한 번 돌려서 `roadmap`에 부족한 기술이 있어야** 의미가 있다(여기서 갭 분석을 다시 하지 않음).
+결과는 `learning_todo` 테이블((user_id, job_id) 여러 행)에 저장되고, 다시 생성하면 이전
+것은 삭제 후 교체. 조회/완료 토글은 `roadmap`과 같은 패턴으로 프론트가 Supabase를 직접
+호출(RLS로 본인 것만).
 
 **자격증/프로젝트 추천(`category: "certificate"`/`"project"`, 2026-10 추가)**: 부족한 기술
 할 일과 별도로, `acceptedprofile`(이 회사/직무가 중시하는 가치, 비교분석이 이미 합성해둔 걸
@@ -207,11 +209,16 @@ AI 챗봇 — 취업 컨설턴트 역할. 채용공고 질문이면 Gemini가 `s
 응답:
 ```json
 { "todos": [
-  { "id": 5, "techId": 17, "techName": "GitHub", "category": "tech", "content": "GitHub Actions로 간단한 CI 파이프라인 만들어보기", "stepOrder": 1, "isCompleted": false },
-  { "id": 6, "techId": null, "techName": "", "category": "certificate", "content": "정보처리기사 — 기초 체계를 보여주는 데 도움될 수 있어요", "stepOrder": 2, "isCompleted": false }
+  { "id": 5, "techId": 17, "techName": "GitHub", "category": "tech", "stage": "학습", "content": "(1일) GitHub 기본 개념과 저장소 구조 이해하기", "stepOrder": 1, "isCompleted": false },
+  { "id": 6, "techId": 17, "techName": "GitHub", "category": "tech", "stage": "실습", "content": "(1일) 간단한 저장소를 만들어 커밋/푸시 연습하기", "stepOrder": 2, "isCompleted": false },
+  { "id": 7, "techId": 17, "techName": "GitHub", "category": "tech", "stage": "미니 프로젝트", "content": "(2일) GitHub Actions로 간단한 CI 파이프라인 만들어보기", "stepOrder": 3, "isCompleted": false },
+  { "id": 8, "techId": null, "techName": "", "category": "certificate", "stage": null, "content": "정보처리기사 — 기초 체계를 보여주는 데 도움될 수 있어요", "stepOrder": 4, "isCompleted": false }
 ] }
 ```
 부족한 기술도 없고 회사 분석 근거도 없으면 `todos: []`, Gemini 호출 없이 바로 반환.
+`stage`는 `category: "tech"`일 때만 채워지고(`certificate`/`project`는 항상 `null`), 예전에
+생성된 행은 이 필드 추가 전이라 `null`일 수 있다 — 프론트는 그 경우 평평한 체크리스트로
+보여준다(하위 호환).
 
 ### `POST /api/parse-pdf` (이력서 PDF 분석)
 

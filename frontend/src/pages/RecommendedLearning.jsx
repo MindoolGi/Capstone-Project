@@ -18,10 +18,14 @@ function LoadingDots() {
 // "취업 로드맵 → 추천학습" 화면.
 // 비교분석(roadmap 테이블)이 "어떤 기술이 부족한지"를 보여준다면, 여기는 그 각 기술을
 // "어떻게" 공부하면 좋을지 frontend/api/roadmap.py(POST /api/roadmap/learning)가 Gemini로
-// 만들어주는 구체적인 실행 항목(기술당 4~6개로 세분화)을 체크리스트로 보여준다. 비교분석을 먼저
+// 만들어주는 구체적인 실행 항목을 체크리스트로 보여준다. 비교분석을 먼저
 // 한 번 돌려서 부족한 기술이 roadmap에 있어야 생성할 수 있다 — 여기서 갭 분석을 다시
 // 하지 않는다. 캘린더(조원이 추가한 Calendar.jsx) 연동은 이번 버전 범위 밖(일정 저장용
 // 테이블 자체가 아직 없음) — 나중 단계로 미룸.
+// 강의 계획서 형태(2026-10 추가): 기술당 할 일이 전부 평평하게 나열돼서 "강의 계획서처럼
+// 학습, 실습 이런식으로 나오는걸 생각했는데"라는 사용자 요청으로, 기술마다
+// "학습"/"실습"/"미니 프로젝트" 2~3단계(learning_todo.stage)로 나뉜 형태로 바뀜 — 과목
+// 블록 상세를 열면 그 기술 안에서 단계별 소제목으로 또 한 번 묶여서 보인다.
 // 자격증/프로젝트 추천(2026-10 추가): "결국 이력서를 회사가 합격할만하게 만들어줘야"
 // 한다는 사용자 요청으로, 기술 할 일 밑에 learning_todo.category(='tech'/'certificate'/
 // 'project')로 구분해 자격증·프로젝트 아이디어도 같이 보여준다. jobtech 같은 구조화된
@@ -75,7 +79,7 @@ export default function RecommendedLearning({ profile, onBack }) {
     const [todoRes, gapRes] = await Promise.all([
       supabase
         .from('learning_todo')
-        .select('id, tech_id, category, content, step_order, is_completed, techstack(name)')
+        .select('id, tech_id, category, stage, content, step_order, is_completed, techstack(name)')
         .eq('user_id', profile.id)
         .eq('job_id', jobId)
         .order('step_order', { ascending: true }),
@@ -119,6 +123,7 @@ export default function RecommendedLearning({ profile, onBack }) {
           id: t.id,
           tech_id: t.techId,
           category: t.category,
+          stage: t.stage,
           content: t.content,
           step_order: t.stepOrder,
           is_completed: t.isCompleted,
@@ -179,6 +184,20 @@ export default function RecommendedLearning({ profile, onBack }) {
   const activeBlock = blocks.find((b) => b.key === activeGroupKey)
   const activeTarget = targets?.find((t) => t.jobId === activeJobId)
 
+  // 블록 상세(기술 하나) 안에서 "학습"/"실습"/"미니 프로젝트" 단계별로 다시 묶는다 —
+  // stage가 없는(예전에 생성됐거나 자격증/프로젝트 블록) 경우엔 그냥 평평하게 보여준다.
+  const activeBlockStages = useMemo(() => {
+    const items = activeBlock?.items ?? []
+    if (items.length === 0 || items.every((i) => !i.stage)) return null
+    const map = new Map()
+    for (const item of items) {
+      const stage = item.stage || ''
+      if (!map.has(stage)) map.set(stage, [])
+      map.get(stage).push(item)
+    }
+    return [...map.entries()]
+  }, [activeBlock])
+
   // 목표기업을 고른 상태 — 과목 블록 목록 또는 그중 하나의 상세를 보여준다. "뒤로"는
   // 목표기업 블록 목록으로 돌아간다(closeJobDetail).
   if (activeJobId) {
@@ -225,16 +244,34 @@ export default function RecommendedLearning({ profile, onBack }) {
                 뒤로
               </button>
             </div>
-            <ul className="roadmap-steps">
-              {activeBlock.items.map((todo) => (
-                <li key={todo.id} className={todo.is_completed ? 'roadmap-step done' : 'roadmap-step'}>
-                  <label>
-                    <input type="checkbox" checked={todo.is_completed} onChange={() => toggleTodo(todo)} />
-                    <span>{todo.content}</span>
-                  </label>
-                </li>
-              ))}
-            </ul>
+            {activeBlockStages ? (
+              activeBlockStages.map(([stage, items]) => (
+                <div className="learning-stage" key={stage}>
+                  {stage && <h4 className="learning-stage-title">{stage}</h4>}
+                  <ul className="roadmap-steps">
+                    {items.map((todo) => (
+                      <li key={todo.id} className={todo.is_completed ? 'roadmap-step done' : 'roadmap-step'}>
+                        <label>
+                          <input type="checkbox" checked={todo.is_completed} onChange={() => toggleTodo(todo)} />
+                          <span>{todo.content}</span>
+                        </label>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              ))
+            ) : (
+              <ul className="roadmap-steps">
+                {activeBlock.items.map((todo) => (
+                  <li key={todo.id} className={todo.is_completed ? 'roadmap-step done' : 'roadmap-step'}>
+                    <label>
+                      <input type="checkbox" checked={todo.is_completed} onChange={() => toggleTodo(todo)} />
+                      <span>{todo.content}</span>
+                    </label>
+                  </li>
+                ))}
+              </ul>
+            )}
           </>
         ) : (
           <>
