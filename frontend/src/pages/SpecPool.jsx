@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { supabase } from '../supabaseClient'
+import { normalizeTechName } from '../techAliases.js'
 import './SpecPool.css'
 
 // 기술명 입력칸에 이미 techstack 사전에 있는 이름을 자동완성으로 띄워준다 — 같은 기술을
@@ -74,8 +75,11 @@ function TechAutocompleteInput({ value, onChange, techNames, placeholder, autoFo
 
 // techstack/certificate는 이름 기준 공유 어휘라 authenticated는 select/insert만 되고
 // update 권한이 없다 — 그래서 "있으면 재사용/없으면 생성"만 하고 절대 update는 안 한다.
+// techstack은 "자바"/"Java"처럼 한글로 입력해도 공고 쪽(영문) 행과 같은 걸 찾도록
+// normalizeTechName으로 먼저 정규화한다 — 안 그러면 같은 기술인데 매칭(비교분석 등)에서
+// 서로 다른 행 취급돼서 안 겹친다(사용자 실사용 중 발견).
 async function getOrCreateId(table, name) {
-  const trimmed = name.trim()
+  const trimmed = table === 'techstack' ? normalizeTechName(name) : name.trim()
   const { data: existing, error: selectError } = await supabase
     .from(table)
     .select('id')

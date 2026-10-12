@@ -1,5 +1,6 @@
 import { Fragment, useEffect, useRef, useState } from 'react'
 import { supabase } from '../supabaseClient'
+import { normalizeTechName } from '../techAliases.js'
 import './Resume.css'
 
 const PERSONAL_FIELDS = [
@@ -78,8 +79,11 @@ function emptyResume(profile) {
 // upsert(ON CONFLICT DO UPDATE)로 하면 이미 있는 이름일 때 update 권한까지 필요해져서
 // (RLS: "new row violates row-level security policy... for table certificate") 대신
 // 조회 후 없는 것만 insert하는 방식으로 처리 — select/insert 권한만 있으면 된다.
+// techstack은 PDF 이력서에서 "자바"처럼 한글로 뽑혀도 SpecPool.jsx의 getOrCreateId와 같은
+// normalizeTechName으로 정규화해서 공고 쪽(영문) 행과 겹치게 한다.
 async function getOrCreateIds(table, names) {
-  const uniqueNames = [...new Set(names.map((n) => n.trim()).filter(Boolean))]
+  const normalize = table === 'techstack' ? normalizeTechName : (n) => n.trim()
+  const uniqueNames = [...new Set(names.map(normalize).filter(Boolean))]
   if (uniqueNames.length === 0) return new Map()
 
   const { data: existing, error: selectError } = await supabase
