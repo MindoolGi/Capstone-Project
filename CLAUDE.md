@@ -580,6 +580,15 @@ Auth·프로필(user)·Storage(avatars)·마스터 풀/이력서/로드맵/채�
   전부 고침 (`.spec-pool-delete-button` 등). 같은 우선순위(specificity)를 가진 CSS 규칙 2개가 소스
   순서에 따라 승패가 갈려서 원하는 스타일이 안 먹힌 적도 있었는데, 부모 클래스를 하나 더 붙여
   우선순위를 확실히 높여서 해결.
+- **"자바"로 스펙을 등록해도 비교분석에서 못 읽는 문제 (2026-10, 사용자 실사용 중 발견)** —
+  techstack은 이름이 정확히 똑같은 문자열이어야만 같은 행으로 취급하는 "있으면 재사용/없으면
+  생성" 구조(`getOrCreateId`)라, 사용자가 "자바"(한글)로 입력하면 공고 쪽에 크롤링돼 있는
+  "Java"(영문)와는 완전히 다른 별도 행이 생겨서 비교분석의 기술 매칭(techstack_id가 같은지만
+  비교)이 영영 안 맞았다. `frontend/src/techAliases.js`에 흔한 한글↔영문 기술명 별칭표를
+  만들고, `SpecPool.jsx`/`Resume.jsx`의 `getOrCreateId(Ids)`가 techstack에 새로 넣기 전에
+  먼저 이 표로 정규화하도록 고침 — "자바"를 입력해도 실제로는 "Java" 행에 붙는다. DB를 직접
+  조회해본 결과 다행히 이미 연결된 중복 데이터(usertech/resume_usertech/roadmap/
+  learning_todo)는 없어서 별도 백필은 필요 없었음 — 정규화 코드만으로 충분.
 
 ### 설계/방향 결정에서 어려웠던 점 (여러 번 뒤집힌 것들)
 
