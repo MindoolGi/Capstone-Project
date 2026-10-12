@@ -14,17 +14,18 @@ import './RecommendedLearning.css'
 // 한다는 사용자 요청으로, 기술 할 일 밑에 learning_todo.category(='tech'/'certificate'/
 // 'project')로 구분해 자격증·프로젝트 아이디어도 같이 보여준다. jobtech 같은 구조화된
 // 비교 데이터가 없어서 "개수"는 말하지 않고 질적 제안만(CLAUDE.md 6번 항목 원칙).
-// 과목별 블록 화면(2026-10 추가): 처음엔 기술/자격증/프로젝트 그룹을 전부 펼쳐서 한
-// 화면에 쭉 보여줬는데, 세분화된 할 일이 늘면서(기술당 4~6개) 너무 길어져서 사용자가
-// "한번에 다 표시하지말고 각 과목별로 블록을 만들어서 해당 블록 누르면 나오도록" 요청 —
-// Compare.jsx(비교분석)의 "목표기업 목록 → 클릭 → 상세" 패턴과 같은 방식으로, 과목
-// (기술명 또는 "추천 자격증"/"추천 프로젝트 경험")별 블록 목록을 먼저 보여주고
-// activeGroupKey로 그중 하나를 선택해야 그 체크리스트가 열린다.
+// 목표기업/과목 블록 화면(2026-10 추가): 처음엔 상단 드롭다운으로 목표기업을 고르고 그
+// 안의 기술/자격증/프로젝트 그룹을 전부 펼쳐서 한 화면에 쭉 보여줬는데, 사용자가
+// "추천학습도 비교분석처럼 공고별로 블록 만들어서 들어가도록" + "각 과목별로 블록을
+// 만들어서 해당 블록 누르면 나오도록" 요청 — Compare.jsx(비교분석)와 똑같은 "목록 →
+// 클릭 → 상세" 패턴을 두 단계로 적용: activeJobId 없으면 목표기업 블록 목록, 있으면 그
+// 안에서 activeGroupKey 없으면 과목(기술명/"추천 자격증"/"추천 프로젝트 경험") 블록
+// 목록, 있으면 그 블록의 체크리스트. "뒤로"는 항상 한 단계씩만 올라간다.
 export default function RecommendedLearning({ profile, onBack }) {
   const [targets, setTargets] = useState(null) // null=로딩 중, [] = 아직 없음
   const [activeJobId, setActiveJobId] = useState(null)
   const [todos, setTodos] = useState(null) // null=로딩 중
-  const [activeGroupKey, setActiveGroupKey] = useState(null) // null=블록 목록, 아니면 그 블록 상세
+  const [activeGroupKey, setActiveGroupKey] = useState(null) // null=과목 블록 목록, 아니면 그 블록 상세
   const [hasGap, setHasGap] = useState(false) // 이 공고에 비교분석이 뽑아둔 부족한 기술이 있는지
   const [actionError, setActionError] = useState('')
   const [generating, setGenerating] = useState(false)
@@ -76,10 +77,9 @@ export default function RecommendedLearning({ profile, onBack }) {
     setHasGap((gapRes.data ?? []).length > 0)
   }
 
+  // 목표기업 블록을 직접 눌러야 열린다 — Compare.jsx와 같은 이유로 자동 오픈하지 않는다.
   useEffect(() => {
-    loadTargets().then((list) => {
-      if (list && list.length > 0) openTarget(list[0].jobId)
-    })
+    loadTargets()
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [profile?.id])
 
@@ -131,6 +131,14 @@ export default function RecommendedLearning({ profile, onBack }) {
     }
   }
 
+  const closeJobDetail = () => {
+    setActiveJobId(null)
+    setTodos(null)
+    setActiveGroupKey(null)
+    setHasGap(false)
+    setGenerateError('')
+  }
+
   // 기술명 기준으로 묶어서 "기술 소제목 + 그 밑에 할 일 체크리스트" 형태로 보여준다.
   // 자격증/프로젝트(category='certificate'/'project')는 기술에 안 묶이는 별도 제안이라
   // 여기 그룹핑에서 빼고 각자 따로 뽑는다.
@@ -159,25 +167,96 @@ export default function RecommendedLearning({ profile, onBack }) {
   const activeBlock = blocks.find((b) => b.key === activeGroupKey)
   const activeTarget = targets?.find((t) => t.jobId === activeJobId)
 
+  // 목표기업을 고른 상태 — 과목 블록 목록 또는 그중 하나의 상세를 보여준다. "뒤로"는
+  // 목표기업 블록 목록으로 돌아간다(closeJobDetail).
+  if (activeJobId) {
+    return (
+      <section className="panel cream roadmap">
+        <div className="roadmap-topbar">
+          <h2 className="roadmap-title">추천학습</h2>
+          <div className="roadmap-topbar-controls">
+            <button type="button" className="roadmap-back" onClick={closeJobDetail}>
+              뒤로
+            </button>
+          </div>
+        </div>
+
+        {actionError && <p className="roadmap-error">{actionError}</p>}
+        {generateError && <p className="roadmap-error">{generateError}</p>}
+
+        <div className="roadmap-banner">
+          {activeTarget?.companyName} · {activeTarget?.title}
+        </div>
+
+        {todos === null ? (
+          <p className="roadmap-empty">불러오는 중...</p>
+        ) : !hasGap ? (
+          <p className="roadmap-empty">
+            이 공고는 비교분석에서 뽑아둔 부족한 기술이 없어요. 먼저 "비교분석"에서 분석을 진행해보세요.
+          </p>
+        ) : generating ? (
+          <p className="roadmap-empty">학습 계획을 만들고 있어요. 잠시만 기다려주세요...</p>
+        ) : todos.length === 0 ? (
+          <div className="learning-start">
+            <p className="roadmap-empty">아직 학습 계획을 안 만들었어요.</p>
+            <button type="button" onClick={() => generate(activeJobId)}>
+              학습 계획 생성하기
+            </button>
+          </div>
+        ) : activeBlock ? (
+          <>
+            <div className="roadmap-topbar">
+              <h3 className="roadmap-section-title">{activeBlock.label}</h3>
+              <button type="button" className="roadmap-back" onClick={() => setActiveGroupKey(null)}>
+                뒤로
+              </button>
+            </div>
+            <ul className="roadmap-steps">
+              {activeBlock.items.map((todo) => (
+                <li key={todo.id} className={todo.is_completed ? 'roadmap-step done' : 'roadmap-step'}>
+                  <label>
+                    <input type="checkbox" checked={todo.is_completed} onChange={() => toggleTodo(todo)} />
+                    <span>{todo.content}</span>
+                  </label>
+                </li>
+              ))}
+            </ul>
+          </>
+        ) : (
+          <>
+            <ul className="roadmap-target-list">
+              {blocks.map((b) => {
+                const completed = b.items.filter((i) => i.is_completed).length
+                return (
+                  <li key={b.key} className="roadmap-target-row">
+                    <button type="button" className="roadmap-target-body" onClick={() => setActiveGroupKey(b.key)}>
+                      <span className="roadmap-target-title">{b.label}</span>
+                      <span className="roadmap-target-value">
+                        {completed}/{b.items.length} 완료
+                      </span>
+                    </button>
+                  </li>
+                )
+              })}
+            </ul>
+
+            <div className="roadmap-detail-actions">
+              <button type="button" onClick={() => generate(activeJobId)} disabled={generating}>
+                다시 생성하기
+              </button>
+            </div>
+          </>
+        )}
+      </section>
+    )
+  }
+
+  // 목표기업을 아직 안 고른 상태 — 비교분석의 "목표기업 목록"과 같은 블록 목록.
   return (
     <section className="panel cream roadmap">
       <div className="roadmap-topbar">
         <h2 className="roadmap-title">추천학습</h2>
         <div className="roadmap-topbar-controls">
-          {targets && targets.length > 0 && (
-            <select
-              className="roadmap-select"
-              value={activeJobId ?? ''}
-              onChange={(e) => openTarget(Number(e.target.value))}
-              disabled={generating}
-            >
-              {targets.map((t) => (
-                <option key={t.jobId} value={t.jobId}>
-                  {t.companyName} · {t.title}
-                </option>
-              ))}
-            </select>
-          )}
           <button type="button" className="roadmap-back" onClick={onBack}>
             뒤로
           </button>
@@ -185,7 +264,6 @@ export default function RecommendedLearning({ profile, onBack }) {
       </div>
 
       {actionError && <p className="roadmap-error">{actionError}</p>}
-      {generateError && <p className="roadmap-error">{generateError}</p>}
 
       {targets === null ? (
         <p className="roadmap-empty">불러오는 중...</p>
@@ -194,71 +272,20 @@ export default function RecommendedLearning({ profile, onBack }) {
           아직 설정한 목표 기업이 없어요. "비교분석"에서 먼저 공고를 분석해보세요.
         </p>
       ) : (
-        <>
-          <div className="roadmap-banner">
-            {activeTarget?.companyName} · {activeTarget?.title}
-          </div>
-
-          {todos === null ? (
-            <p className="roadmap-empty">불러오는 중...</p>
-          ) : !hasGap ? (
-            <p className="roadmap-empty">
-              이 공고는 비교분석에서 뽑아둔 부족한 기술이 없어요. 먼저 "비교분석"에서 분석을 진행해보세요.
-            </p>
-          ) : generating ? (
-            <p className="roadmap-empty">학습 계획을 만들고 있어요. 잠시만 기다려주세요...</p>
-          ) : todos.length === 0 ? (
-            <div className="learning-start">
-              <p className="roadmap-empty">아직 학습 계획을 안 만들었어요.</p>
-              <button type="button" onClick={() => generate(activeJobId)}>
-                학습 계획 생성하기
-              </button>
-            </div>
-          ) : activeBlock ? (
-            <>
-              <div className="roadmap-topbar">
-                <h3 className="roadmap-section-title">{activeBlock.label}</h3>
-                <button type="button" className="roadmap-back" onClick={() => setActiveGroupKey(null)}>
-                  뒤로
+        <div className="roadmap-target-list-section">
+          <h3 className="roadmap-section-title">목표기업 목록</h3>
+          <ul className="roadmap-target-list">
+            {targets.map((t) => (
+              <li key={t.jobId} className="roadmap-target-row">
+                <button type="button" className="roadmap-target-body" onClick={() => openTarget(t.jobId)}>
+                  <span className="roadmap-target-title">
+                    {t.companyName} · {t.title}
+                  </span>
                 </button>
-              </div>
-              <ul className="roadmap-steps">
-                {activeBlock.items.map((todo) => (
-                  <li key={todo.id} className={todo.is_completed ? 'roadmap-step done' : 'roadmap-step'}>
-                    <label>
-                      <input type="checkbox" checked={todo.is_completed} onChange={() => toggleTodo(todo)} />
-                      <span>{todo.content}</span>
-                    </label>
-                  </li>
-                ))}
-              </ul>
-            </>
-          ) : (
-            <>
-              <ul className="roadmap-target-list">
-                {blocks.map((b) => {
-                  const completed = b.items.filter((i) => i.is_completed).length
-                  return (
-                    <li key={b.key} className="roadmap-target-row">
-                      <button type="button" className="roadmap-target-body" onClick={() => setActiveGroupKey(b.key)}>
-                        <span className="roadmap-target-title">{b.label}</span>
-                        <span className="roadmap-target-value">
-                          {completed}/{b.items.length} 완료
-                        </span>
-                      </button>
-                    </li>
-                  )
-                })}
-              </ul>
-
-              <div className="roadmap-detail-actions">
-                <button type="button" onClick={() => generate(activeJobId)} disabled={generating}>
-                  다시 생성하기
-                </button>
-              </div>
-            </>
-          )}
-        </>
+              </li>
+            ))}
+          </ul>
+        </div>
       )}
     </section>
   )
