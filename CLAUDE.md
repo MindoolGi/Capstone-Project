@@ -662,6 +662,26 @@ Auth·프로필(user)·Storage(avatars)·마스터 풀/이력서/로드맵/채�
   먼저 이 표로 정규화하도록 고침 — "자바"를 입력해도 실제로는 "Java" 행에 붙는다. DB를 직접
   조회해본 결과 다행히 이미 연결된 중복 데이터(usertech/resume_usertech/roadmap/
   learning_todo)는 없어서 별도 백필은 필요 없었음 — 정규화 코드만으로 충분.
+- **이력서에서 "경력 수정"(마스터 풀)에 없는 새 기술을 직접 입력하면 조용히 저장이 안 되던
+  버그 (2026-10, 사용자 보고: "경력에 없는 스펙을 추가하면 저장이 안되는 버그가 있나봐")** —
+  위 "자바"→"Java" 정규화를 추가하면서 생긴 후속 버그. `Resume.jsx`의 `getOrCreateIds`는
+  techstack 이름을 `normalizeTechName`으로 정규화한 값을 Map의 키로 쓰는데
+  (`idByName.set(row.name, ...)`, `row.name`은 DB에 저장된 정규화된 이름), `handleSave`가
+  그 Map에서 값을 다시 찾을 때는 `techIds.has(e.period.trim())`처럼 **정규화 전** 원본
+  이름으로 찾고 있었다 — "자바"처럼 별칭표에 걸려서 정규화 후 이름이 달라지는 경우
+  (`"자바"` → `"Java"`), Map엔 `"Java"` 키만 있는데 `"자바"`로 찾으니 `.has()`가 항상
+  `false`를 반환해서 그 항목이 `usertech`/`resume_usertech` 양쪽 다 조용히 (에러도 없이)
+  저장 대상에서 빠졌다 — "가져오기"로 추가한 건 멀쩡한데 직접 새로 입력한 것만 증발하는
+  것처럼 보였던 이유. `techIds.has(e.period.trim())`/`.get(...)` 전부
+  `techIds.has(normalizeTechName(e.period))`/`.get(...)`로 고침 — 룩업도 저장할 때와 같은
+  정규화를 거치게. 같은 이유로 저장 전 중복 제거(`dedupeByKey`)도 원본 이름이 아니라
+  정규화된 이름 기준으로 바꿔서, "자바"와 "Java"를 각각 입력해도 같은 기술로 합쳐지게 함
+  (정규화된 이름이 같은데 원본 기준으로만 중복 제거하면 `resume_usertech`에 같은
+  `(resume_id, techstack_id)` 쌍을 두 번 넣으려다 에러가 날 수 있었음). 같은 패턴 버그가
+  `SpecPool.jsx`의 `createSkill`/`saveEditSkill`에도 있었는데(DB 저장 자체는 `id`를 직접
+  써서 문제없었지만, 화면에 즉시 반영하는 로컬 state가 정규화 전 이름을 보여줘서 새로고침
+  전까진 실제 저장된 이름과 달라 보임) 같이 고침. 실제 Supabase 계정으로 "자바"를 새로
+  입력 → `usertech`/`resume_usertech`에 `"Java"`로 정상 저장되는 것까지 재현/검증함.
 
 ### 설계/방향 결정에서 어려웠던 점 (여러 번 뒤집힌 것들)
 

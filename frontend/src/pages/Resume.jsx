@@ -266,7 +266,10 @@ export default function Resume({ profile, resumeId, initialUploadFile, onInitial
       }
       const projectEntries = dedupeByKey(draft.project, (e) => e.title.trim())
       const licenseEntries = dedupeByKey(draft.license, (e) => e.title.trim())
-      const skillEntries = dedupeByKey(draft.skills, (e) => e.period.trim())
+      // 기술명은 techstack처럼 별칭 정규화를 거쳐 같은 id로 합쳐지므로("자바"="Java") 중복
+      // 판정도 정규화된 이름 기준으로 해야 한다 — 안 그러면 "자바"+"Java"를 둘 다 담았을 때
+      // resume_usertech에 같은 (resume_id, techstack_id) 쌍을 두 번 넣으려다 에러가 난다.
+      const skillEntries = dedupeByKey(draft.skills, (e) => normalizeTechName(e.period))
 
       // 기본정보(이름/생년월일/연락처/주소)는 이 이력서만의 값이라 user 테이블(계정 공용)은
       // 건드리지 않고, 이 이력서의 parsed_data 스냅샷에만 저장한다 — 이력서마다 다르게 쓸 수 있다.
@@ -355,14 +358,18 @@ export default function Resume({ profile, resumeId, initialUploadFile, onInitial
 
       // 5) 보유 기술 — techstack(공유 어휘) get-or-create, usertech(마스터 풀)에 수준/설명까지
       //    저장(DO UPDATE). skills는 simple 섹션이라 기술명이 title이 아니라 period 자리에 들어간다.
+      // getOrCreateIds가 techstack 이름을 normalizeTechName으로 정규화해서 키로 쓰기 때문에
+      // (예: "자바" → "Java"), 여기서 다시 찾을 때도 같은 정규화를 거쳐야 한다 — 원본 그대로
+      // (e.period.trim())로 찾으면 별칭표에 걸리는 이름(자바 등)은 맵에 없어서 조용히 걸러져
+      // "가져오기"가 아니라 직접 새로 입력한 기술이 저장 안 되는 버그가 있었다(사용자 보고).
       const skillNames = skillEntries.map((e) => e.period)
       const techIds = await getOrCreateIds('techstack', skillNames)
 
       const techDetailRows = skillEntries
-        .filter((e) => e.period.trim() && techIds.has(e.period.trim()))
+        .filter((e) => e.period.trim() && techIds.has(normalizeTechName(e.period)))
         .map((e) => ({
           user_id: uid,
-          techstack_id: techIds.get(e.period.trim()),
+          techstack_id: techIds.get(normalizeTechName(e.period)),
           level: e.title || null,
         }))
       if (techDetailRows.length > 0) {
@@ -377,8 +384,8 @@ export default function Resume({ profile, resumeId, initialUploadFile, onInitial
       if (deleteResumeTechError) throw deleteResumeTechError
 
       const resumeTechLinks = skillEntries
-        .filter((e) => e.period.trim() && techIds.has(e.period.trim()))
-        .map((e) => ({ resume_id: resumeId, techstack_id: techIds.get(e.period.trim()), user_id: uid }))
+        .filter((e) => e.period.trim() && techIds.has(normalizeTechName(e.period)))
+        .map((e) => ({ resume_id: resumeId, techstack_id: techIds.get(normalizeTechName(e.period)), user_id: uid }))
       if (resumeTechLinks.length > 0) {
         const { error } = await supabase.from('resume_usertech').insert(resumeTechLinks)
         if (error) throw error
