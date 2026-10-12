@@ -188,18 +188,28 @@ AI 챗봇 — 취업 컨설턴트 역할. 채용공고 질문이면 Gemini가 `s
 ### `POST /api/roadmap/learning` (추천학습 — 기술별 구체적 학습 To-Do 생성, 2026-10 추가)
 
 위 로드맵(`roadmap` 테이블)이 "무엇이 부족한지"를 뽑는다면, 이건 그 각 기술을 "어떻게" 공부하면
-좋을지 Gemini가 기술당 2~4개씩 구체적인 할 일을 만든다 — **먼저 `POST /api/roadmap`을 한 번
-돌려서 `roadmap`에 부족한 기술이 있어야** 의미가 있다(여기서 갭 분석을 다시 하지 않음). 결과는
-`learning_todo` 테이블((user_id, job_id) 여러 행, 기술당 여러 할 일)에 저장되고, 다시 생성하면
-이전 것은 삭제 후 교체. 조회/완료 토글은 `roadmap`과 같은 패턴으로 프론트가 Supabase를 직접
-호출(RLS로 본인 것만).
+좋을지 Gemini가 기술당 2~4개씩 구체적인 할 일을 만든다(`category: "tech"`) — **먼저 `POST
+/api/roadmap`을 한 번 돌려서 `roadmap`에 부족한 기술이 있어야** 의미가 있다(여기서 갭 분석을
+다시 하지 않음). 결과는 `learning_todo` 테이블((user_id, job_id) 여러 행)에 저장되고, 다시
+생성하면 이전 것은 삭제 후 교체. 조회/완료 토글은 `roadmap`과 같은 패턴으로 프론트가 Supabase를
+직접 호출(RLS로 본인 것만).
+
+**자격증/프로젝트 추천(`category: "certificate"`/`"project"`, 2026-10 추가)**: 부족한 기술
+할 일과 별도로, `acceptedprofile`(이 회사/직무가 중시하는 가치, 비교분석이 이미 합성해둔 걸
+재사용 — 없으면 이 호출에서 새로 합성)을 근거로 도움이 될 만한 자격증/프로젝트 아이디어를
+각 1~3개씩 질적으로 제안한다(`techId`/`techName`은 빈 값). `jobtech` 같은 공고↔자격증 구조화
+데이터가 없어서 "개수가 몇 개 필요하다" 같은 수치는 절대 말하지 않음(CLAUDE.md 6번 항목
+원칙) — "도움이 될 수 있다" 수준의 제안만.
 
 요청: `{ "job_id": 12227 }`
 응답:
 ```json
-{ "todos": [{ "id": 5, "techId": 17, "techName": "GitHub", "content": "GitHub Actions로 간단한 CI 파이프라인 만들어보기", "stepOrder": 1, "isCompleted": false }] }
+{ "todos": [
+  { "id": 5, "techId": 17, "techName": "GitHub", "category": "tech", "content": "GitHub Actions로 간단한 CI 파이프라인 만들어보기", "stepOrder": 1, "isCompleted": false },
+  { "id": 6, "techId": null, "techName": "", "category": "certificate", "content": "정보처리기사 — 기초 체계를 보여주는 데 도움될 수 있어요", "stepOrder": 2, "isCompleted": false }
+] }
 ```
-부족한 기술이 없으면(비교분석을 아직 안 돌렸거나 이미 다 갖춘 경우) `todos: []`, Gemini 호출 없이 바로 반환.
+부족한 기술도 없고 회사 분석 근거도 없으면 `todos: []`, Gemini 호출 없이 바로 반환.
 
 ### `POST /api/parse-pdf` (이력서 PDF 분석)
 

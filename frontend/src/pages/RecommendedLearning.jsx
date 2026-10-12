@@ -10,6 +10,10 @@ import './RecommendedLearning.css'
 // 한 번 돌려서 부족한 기술이 roadmap에 있어야 생성할 수 있다 — 여기서 갭 분석을 다시
 // 하지 않는다. 캘린더(조원이 추가한 Calendar.jsx) 연동은 이번 버전 범위 밖(일정 저장용
 // 테이블 자체가 아직 없음) — 나중 단계로 미룸.
+// 자격증/프로젝트 추천(2026-10 추가): "결국 이력서를 회사가 합격할만하게 만들어줘야"
+// 한다는 사용자 요청으로, 기술 할 일 밑에 learning_todo.category(='tech'/'certificate'/
+// 'project')로 구분해 자격증·프로젝트 아이디어도 같이 보여준다. jobtech 같은 구조화된
+// 비교 데이터가 없어서 "개수"는 말하지 않고 질적 제안만(CLAUDE.md 6번 항목 원칙).
 export default function RecommendedLearning({ profile, onBack }) {
   const [targets, setTargets] = useState(null) // null=로딩 중, [] = 아직 없음
   const [activeJobId, setActiveJobId] = useState(null)
@@ -50,7 +54,7 @@ export default function RecommendedLearning({ profile, onBack }) {
     const [todoRes, gapRes] = await Promise.all([
       supabase
         .from('learning_todo')
-        .select('id, tech_id, content, step_order, is_completed, techstack(name)')
+        .select('id, tech_id, category, content, step_order, is_completed, techstack(name)')
         .eq('user_id', profile.id)
         .eq('job_id', jobId)
         .order('step_order', { ascending: true }),
@@ -94,6 +98,7 @@ export default function RecommendedLearning({ profile, onBack }) {
         (body.todos ?? []).map((t) => ({
           id: t.id,
           tech_id: t.techId,
+          category: t.category,
           content: t.content,
           step_order: t.stepOrder,
           is_completed: t.isCompleted,
@@ -118,15 +123,21 @@ export default function RecommendedLearning({ profile, onBack }) {
   }
 
   // 기술명 기준으로 묶어서 "기술 소제목 + 그 밑에 할 일 체크리스트" 형태로 보여준다.
+  // 자격증/프로젝트(category='certificate'/'project')는 기술에 안 묶이는 별도 제안이라
+  // 여기 그룹핑에서 빼고 각자 따로 뽑는다.
   const grouped = useMemo(() => {
     const map = new Map()
     for (const t of todos ?? []) {
+      if ((t.category ?? 'tech') !== 'tech') continue
       const name = t.techstack?.name ?? ''
       if (!map.has(name)) map.set(name, [])
       map.get(name).push(t)
     }
     return [...map.entries()]
   }, [todos])
+
+  const certItems = useMemo(() => (todos ?? []).filter((t) => t.category === 'certificate'), [todos])
+  const projectItems = useMemo(() => (todos ?? []).filter((t) => t.category === 'project'), [todos])
 
   const activeTarget = targets?.find((t) => t.jobId === activeJobId)
 
@@ -202,6 +213,38 @@ export default function RecommendedLearning({ profile, onBack }) {
                   </ul>
                 </div>
               ))}
+
+              {certItems.length > 0 && (
+                <div className="learning-group">
+                  <h3 className="learning-group-title">🎓 추천 자격증</h3>
+                  <ul className="roadmap-steps">
+                    {certItems.map((todo) => (
+                      <li key={todo.id} className={todo.is_completed ? 'roadmap-step done' : 'roadmap-step'}>
+                        <label>
+                          <input type="checkbox" checked={todo.is_completed} onChange={() => toggleTodo(todo)} />
+                          <span>{todo.content}</span>
+                        </label>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              )}
+
+              {projectItems.length > 0 && (
+                <div className="learning-group">
+                  <h3 className="learning-group-title">🚀 추천 프로젝트 경험</h3>
+                  <ul className="roadmap-steps">
+                    {projectItems.map((todo) => (
+                      <li key={todo.id} className={todo.is_completed ? 'roadmap-step done' : 'roadmap-step'}>
+                        <label>
+                          <input type="checkbox" checked={todo.is_completed} onChange={() => toggleTodo(todo)} />
+                          <span>{todo.content}</span>
+                        </label>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              )}
 
               <div className="roadmap-detail-actions">
                 <button type="button" onClick={() => generate(activeJobId)} disabled={generating}>

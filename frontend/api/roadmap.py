@@ -119,6 +119,28 @@ LEARNING_PLAN_SYSTEM_PROMPT = """당신은 Future Drive의 취업 컨설턴트 �
 
 [{"techName": "기술명", "todos": ["할 일1", "할 일2", "할 일3"]}, ...]"""
 
+# 추천학습 — 자격증/프로젝트 아이디어 추천용(2026-10 추가). jobtech처럼 공고↔자격증을 구조적
+# 으로 비교할 데이터가 없어서 "개수"는 절대 말하지 않고, accepted_profile(회사가 중시하는
+# 가치)에 근거한 질적 제안만 한다 — CLAUDE.md 6번 항목의 "근거 없는 수치 노출 금지" 원칙과
+# 같은 이유.
+CERT_PROJECT_SYSTEM_PROMPT = """당신은 Future Drive의 취업 컨설턴트 전문가입니다. 이 회사/직무가
+중시하는 가치와 공고 내용을 보고, 지원자에게 도움이 될 만한 자격증과 프로젝트 아이디어를
+각각 1~3개씩 제안하세요.
+
+- 회사가 중시하는 가치를 뒷받침할 수 있는 것 위주로 고르세요.
+- 자격증은 실제로 존재하는 이름만 쓰세요. 확실하지 않으면 "OO 관련 자격증" 정도로
+  일반적으로 쓰고, 이름을 지어내지 마세요.
+- 프로젝트는 "OO를 활용해 OO를 만들어보는 프로젝트"처럼 구체적인 아이디어로 쓰세요.
+- 왜 도움이 되는지 이유를 한 문장 안에 같이 녹여서 쓰세요.
+- "합격에 꼭 필요하다"처럼 단정하지 말고 "도움이 될 수 있다" 정도의 제안으로 쓰세요.
+  개수나 점수 같은 수치를 근거처럼 제시하지 마세요.
+- 각 항목은 25~50자 정도의 한 문장으로 쓰세요.
+- 도움이 될 만한 게 정말 없으면 해당 배열을 비워두세요.
+- 반드시 아래 JSON 형식으로만 답하세요 — 다른 설명이나 마크다운 코드 블록 표시 없이 JSON만
+  출력하세요.
+
+{"certificates": ["제안1", "제안2"], "projects": ["제안1", "제안2"]}"""
+
 # acceptedprofile.content 합성용 — 실제 합격자소서 대신 공고 원문 + company_tags에서
 # "이 회사/직무가 실제로 중요하게 보는 가치"를 추론한다(docs/supabase_schema.sql 9번 항목).
 ACCEPTED_PROFILE_SYSTEM_PROMPT = """채용공고 원문과 회사 특징 태그를 보고, 이 회사/직무가
@@ -510,11 +532,43 @@ def _parse_learning_json(text: str) -> list[dict]:
     return json.loads(text)
 
 
+def _generate_cert_project_suggestions(job: dict, accepted_profile: str) -> dict:
+    """회사가 중시하는 가치(accepted_profile) + 공고 내용을 보고 자격증/프로젝트 아이디어를
+    질적으로 제안한다. "개수가 몇 개 필요하다" 같은 근거 없는 수치는 절대 말하지 않는다
+    (CERT_PROJECT_SYSTEM_PROMPT 참고) — accepted_profile 자체가 없으면(공고가 아직 분석된
+    적 없고 이번에도 실패하는 등) 근거가 없어서 Gemini를 부르지 않고 빈 제안을 돌려준다."""
+    if not accepted_profile:
+        return {"certificates": [], "projects": []}
+
+    prompt = f"""직무: {job.get("title") or ""}
+공고 내용: {(job.get("description") or "")[:3000]}
+이 회사/직무가 중시하는 가치: {accepted_profile}"""
+
+    try:
+        response = _gemini().models.generate_content(
+            model=MODEL,
+            contents=prompt,
+            config=types.GenerateContentConfig(system_instruction=CERT_PROJECT_SYSTEM_PROMPT),
+        )
+        parsed = _parse_learning_json(response.text or "")
+    except Exception as e:
+        print(f"[자격증/프로젝트 추천 실패] {type(e).__name__}: {e}")
+        return {"certificates": [], "projects": []}
+
+    return {
+        "certificates": [s for s in (parsed.get("certificates") or []) if isinstance(s, str) and s.strip()],
+        "projects": [s for s in (parsed.get("projects") or []) if isinstance(s, str) and s.strip()],
+    }
+
+
 def generate_learning_plan(uid: str, job_id: int) -> dict:
     """비교분석(roadmap 테이블)에 이미 저장된 부족한 기술 목록을 바탕으로, 기술마다 구체적인
-    학습 할 일을 Gemini로 만들어 learning_todo에 저장한다. roadmap 자체를 다시 분석하지
-    않는다 — "무엇이 부족한지"는 비교분석의 역할이고, 여기는 "어떻게 공부할지"만 맡는다.
-    그래서 비교분석을 먼저 돌려서 roadmap에 기술이 있어야만 의미가 있다.
+    학습 할 일을(category='tech') Gemini로 만든다. 여기에 더해, 이 회사/직무가 중시하는 가치
+    (acceptedprofile, 비교분석이 이미 합성해둔 걸 재사용)에 근거해 자격증/프로젝트 아이디어도
+    (category='certificate'/'project') 질적으로 제안한다(2026-10 추가 — 사용자 요청: "결국
+    이력서를 회사가 합격할만하게 만들어줘야 하는데 자격증이나 프로젝트 경험을 생성하자").
+    roadmap 자체를 다시 분석하지 않는다 — "무엇이 부족한지"는 비교분석의 역할이고, 여기는
+    "어떻게 준비하면 좋을지"만 맡는다. 그래서 비교분석을 먼저 돌려야 의미가 있다.
     """
     gap_res = (
         _db()
@@ -532,37 +586,78 @@ def generate_learning_plan(uid: str, job_id: int) -> dict:
         if name:
             tech_by_name[name] = row["tech_id"]
 
-    # 부족한 기술 자체가 없으면(비교분석을 아직 안 돌렸거나, 이미 다 갖춘 경우) 만들 게 없다 —
-    # Gemini를 부르지 않고 바로 빈 목록을 돌려준다(토큰도 아낌).
-    if not tech_by_name:
+    # 자격증/프로젝트 제안용으로 공고 정보 + accepted_profile을 가져온다 — 캐시만 조회하는
+    # _get_or_create_accepted_profile이라 비교분석에서 이미 합성해뒀으면 Gemini 재호출 없음.
+    job = None
+    accepted_profile = ""
+    try:
+        job_res = (
+            _db()
+            .table("job")
+            .select("title, description, company_tags, company_id, company(name)")
+            .eq("id", job_id)
+            .maybe_single()
+            .execute()
+        )
+        job = job_res.data if job_res else None
+        if job:
+            accepted_profile = _get_or_create_accepted_profile(job_id, job)
+    except Exception as e:
+        print(f"[추천학습 공고 조회 실패] {type(e).__name__}: {e}")
+
+    # 둘 다 만들 재료가 없으면(부족한 기술도 없고 회사 분석도 없음) Gemini를 부르지 않고
+    # 바로 빈 목록을 돌려준다(토큰도 아낌).
+    if not tech_by_name and not accepted_profile:
         _db().table("learning_todo").delete().eq("user_id", uid).eq("job_id", job_id).execute()
         return {"todos": []}
 
-    response = _gemini().models.generate_content(
-        model=MODEL,
-        contents=f"부족한 기술 목록: {', '.join(tech_by_name.keys())}",
-        config=types.GenerateContentConfig(system_instruction=LEARNING_PLAN_SYSTEM_PROMPT),
-    )
-    parsed = _parse_learning_json(response.text or "")
-
     rows_to_insert = []
     step_order = 1
-    for item in parsed:
-        tech_id = tech_by_name.get((item or {}).get("techName"))
-        if not tech_id:
-            continue  # Gemini가 목록에 없는 이름을 냈거나 살짝 다르게 썼으면 조용히 건너뜀
-        for todo_text in item.get("todos") or []:
-            rows_to_insert.append(
-                {
-                    "user_id": uid,
-                    "job_id": job_id,
-                    "tech_id": tech_id,
-                    "content": todo_text,
-                    "step_order": step_order,
-                    "is_completed": False,
-                }
-            )
-            step_order += 1
+
+    if tech_by_name:
+        response = _gemini().models.generate_content(
+            model=MODEL,
+            contents=f"부족한 기술 목록: {', '.join(tech_by_name.keys())}",
+            config=types.GenerateContentConfig(system_instruction=LEARNING_PLAN_SYSTEM_PROMPT),
+        )
+        parsed = _parse_learning_json(response.text or "")
+        for item in parsed:
+            tech_id = tech_by_name.get((item or {}).get("techName"))
+            if not tech_id:
+                continue  # Gemini가 목록에 없는 이름을 냈거나 살짝 다르게 썼으면 조용히 건너뜀
+            for todo_text in item.get("todos") or []:
+                rows_to_insert.append(
+                    {
+                        "user_id": uid,
+                        "job_id": job_id,
+                        "tech_id": tech_id,
+                        "category": "tech",
+                        "content": todo_text,
+                        "step_order": step_order,
+                        "is_completed": False,
+                    }
+                )
+                step_order += 1
+
+    if accepted_profile:
+        suggestions = _generate_cert_project_suggestions(job, accepted_profile)
+        for category, texts in (
+            ("certificate", suggestions["certificates"]),
+            ("project", suggestions["projects"]),
+        ):
+            for text in texts:
+                rows_to_insert.append(
+                    {
+                        "user_id": uid,
+                        "job_id": job_id,
+                        "tech_id": None,
+                        "category": category,
+                        "content": text,
+                        "step_order": step_order,
+                        "is_completed": False,
+                    }
+                )
+                step_order += 1
 
     # 다시 생성하면 이전 학습 계획은 교체한다(roadmap/roadmap_summary와 같은 정책).
     _db().table("learning_todo").delete().eq("user_id", uid).eq("job_id", job_id).execute()
@@ -575,7 +670,8 @@ def generate_learning_plan(uid: str, job_id: int) -> dict:
             {
                 "id": row["id"],
                 "techId": row["tech_id"],
-                "techName": name_by_tech_id.get(row["tech_id"], ""),
+                "techName": name_by_tech_id.get(row["tech_id"], "") if row["tech_id"] else "",
+                "category": row["category"],
                 "content": row["content"],
                 "stepOrder": row["step_order"],
                 "isCompleted": row["is_completed"],
@@ -640,8 +736,9 @@ def roadmap_endpoint(req: RoadmapRequest, authorization: Optional[str] = Header(
 
 class LearningTodo(BaseModel):
     id: int
-    techId: int
+    techId: Optional[int] = None
     techName: str
+    category: str = "tech"
     content: str
     stepOrder: int
     isCompleted: bool

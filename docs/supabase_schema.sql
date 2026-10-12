@@ -502,3 +502,14 @@ create policy "learning_todo_all_own" on learning_todo
 --    에 어떤 이력서를 기준으로 분석했는지 저장해두고, 있으면 그 이력서의 부분집합
 --    (resume_usertech)만, 없으면 기존처럼 전체 마스터 풀(usertech)을 본다.
 alter table roadmap_summary add column if not exists resume_id bigint references resume(id) on delete set null;
+
+-- 18. 추천학습에 자격증/프로젝트 아이디어 추천 추가 — 2026-10 추가
+--    기존 learning_todo는 전부 "부족한 기술 공부하는 법"(category='tech')만 담았는데, 사용자가
+--    "결국 이력서를 회사가 합격할만하게 만들어줘야" 한다며 자격증/프로젝트 경험 추천을 요청.
+--    jobtech처럼 공고↔자격증을 구조적으로 비교할 데이터가 없어서(job 테이블 참고) "자격증
+--    N개 필요함" 같은 개수 기반 추천은 하지 않기로 함(CLAUDE.md 6번 항목의 "근거 없는 수치
+--    노출 금지" 원칙과 같은 이유) — 대신 acceptedprofile(이 회사/직무가 중시하는 가치)과
+--    공고 설명을 Gemini에 보여주고 "이런 게 도움될 수 있어요" 수준의 질적 제안만 한다.
+--    tech_id가 이미 nullable이라 스키마 확장은 category 컬럼 하나로 충분 — 'tech'(기존,
+--    기본값)/'certificate'/'project' 셋 중 하나, tech_id는 'tech'일 때만 채워진다.
+alter table learning_todo add column if not exists category text not null default 'tech';
