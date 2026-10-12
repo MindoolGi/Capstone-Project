@@ -25,6 +25,13 @@ export default function Compare({ profile, openJobId, onOpenJobIdConsumed, onBac
   const [hasRequirements, setHasRequirements] = useState(true)
   const [actionError, setActionError] = useState('')
 
+  // 어떤 이력서(부분집합) 기준으로 분석할지 — null이면 유저 전체 마스터 풀을 본다(기존
+  // 동작, 이력서가 아직 없는 경우 등). resumes는 이력서 목록(선택용), selectedResumeId는
+  // 지금 선택돼 있는 값 — 새 목표기업을 추가할 때도, 기존 걸 다시 분석할 때도 이 값을
+  // 그대로 /api/roadmap에 보낸다.
+  const [resumes, setResumes] = useState([])
+  const [selectedResumeId, setSelectedResumeId] = useState(null)
+
   const [keyword, setKeyword] = useState('')
   const [debouncedKeyword, setDebouncedKeyword] = useState('')
   const [searchResults, setSearchResults] = useState([])
@@ -69,6 +76,28 @@ export default function Compare({ profile, openJobId, onOpenJobIdConsumed, onBac
       cancelled = true
     }
   }, [debouncedKeyword])
+
+  // 이력서 목록은 한 번만 불러와서 선택지로 쓴다 — 기본 이력서(is_default)가 있으면 그걸,
+  // 없으면 가장 먼저 만든 이력서를 처음 선택값으로 깔아둔다(Dashboard.jsx "내 커리어"와
+  // 같은 기본값 규칙).
+  useEffect(() => {
+    if (!profile?.id) return
+    supabase
+      .from('resume')
+      .select('id, title, is_default')
+      .eq('user_id', profile.id)
+      .order('id', { ascending: true })
+      .then(({ data, error }) => {
+        if (error) {
+          setActionError(error.message)
+          return
+        }
+        const list = data ?? []
+        setResumes(list)
+        const defaultResume = list.find((r) => r.is_default) ?? list[0]
+        setSelectedResumeId((prev) => prev ?? defaultResume?.id ?? null)
+      })
+  }, [profile?.id])
 
   const loadTargets = async () => {
     if (!profile?.id) return
@@ -132,7 +161,7 @@ export default function Compare({ profile, openJobId, onOpenJobIdConsumed, onBac
         .order('step_order', { ascending: true }),
       supabase
         .from('roadmap_summary')
-        .select('explanation, has_requirements')
+        .select('explanation, has_requirements, resume_id')
         .eq('user_id', profile.id)
         .eq('job_id', jobId)
         .maybeSingle(),
@@ -149,10 +178,16 @@ export default function Compare({ profile, openJobId, onOpenJobIdConsumed, onBac
     if (!summaryRes.error && summaryRes.data) {
       setExplanation(summaryRes.data.explanation || '')
       setHasRequirements(summaryRes.data.has_requirements ?? true)
+      // 이 목표기업이 어떤 이력서 기준으로 분석됐었는지 복원 — 드롭다운이 실제 값과
+      // 어긋나지 않게(옛날에 이력서 없이 생성한 거면 resume_id가 null일 수 있다).
+      setSelectedResumeId(summaryRes.data.resume_id ?? null)
     }
   }
 
-  const generate = async (jobId) => {
+  // resumeIdOverride를 안 주면 지금 드롭다운에 선택된 값(selectedResumeId)을 그대로 쓴다 —
+  // 드롭다운 onChange에서는 state 갱신이 비동기라 그 자리에서 바로 못 읽으니 override로 넘긴다.
+  const generate = async (jobId, resumeIdOverride) => {
+    const resumeId = resumeIdOverride !== undefined ? resumeIdOverride : selectedResumeId
     setGenerating(true)
     setGenerateError('')
     try {
@@ -163,7 +198,7 @@ export default function Compare({ profile, openJobId, onOpenJobIdConsumed, onBac
           'Content-Type': 'application/json',
           Authorization: `Bearer ${sessionData.session?.access_token ?? ''}`,
         },
-        body: JSON.stringify({ job_id: jobId }),
+        body: JSON.stringify({ job_id: jobId, resume_id: resumeId }),
       })
       const body = await res.json().catch(() => null)
       if (!res.ok) {
@@ -175,6 +210,7 @@ export default function Compare({ profile, openJobId, onOpenJobIdConsumed, onBac
       setActiveJobId(jobId)
       setExplanation(body.explanation)
       setHasRequirements(body.hasRequirements)
+      setSelectedResumeId(body.resumeId ?? null)
       setSteps(
         (body.steps ?? []).map((s) => ({
           id: s.id,
@@ -227,6 +263,32 @@ export default function Compare({ profile, openJobId, onOpenJobIdConsumed, onBac
   const completionPct =
     activeTarget && activeTarget.total > 0 ? Math.round((activeTarget.completed / activeTarget.total) * 100) : null
 
+  // "이 이력서를 냈을 때" 기준으로 분석하기 위한 선택 — 바꾸는 즉시(상세 화면에서는) 그
+  // 이력서로 다시 분석한다. 목록 화면(새 목표기업 추가)에서는 다음에 검색 결과를 클릭할 때
+  // 반영된다. 이력서가 하나도 없으면 전체 마스터 풀만 쓸 수 있어서 드롭다운 자체를 숨긴다.
+  const resumeSelect = resumes.length > 0 && (
+    <label className="roadmap-resume-select">
+      <span>이력서</span>
+      <select
+        value={selectedResumeId ?? ''}
+        onChange={(e) => {
+          const id = e.target.value === '' ? null : Number(e.target.value)
+          setSelectedResumeId(id)
+          if (activeJobId) generate(activeJobId, id)
+        }}
+        disabled={generating}
+      >
+        <option value="">전체 보유 스펙 (이력서 미지정)</option>
+        {resumes.map((r) => (
+          <option key={r.id} value={r.id}>
+            {r.title}
+            {r.is_default ? ' (기본)' : ''}
+          </option>
+        ))}
+      </select>
+    </label>
+  )
+
   // 목표기업 목록에서 블록을 누르면(openTarget) ResumeList→Resume처럼 이 화면 자체가
   // "목록" 모드에서 "상세분석" 모드로 완전히 전환된다(모달 팝업이 아니라, MyPage.jsx의
   // 이력서 목록→편집 전환과 같은 느낌 — 사용자가 명시적으로 요청한 방식). 상세분석의
@@ -237,6 +299,7 @@ export default function Compare({ profile, openJobId, onOpenJobIdConsumed, onBac
         <div className="roadmap-topbar">
           <h2 className="roadmap-title">비교분석</h2>
           <div className="roadmap-topbar-controls">
+            {resumeSelect}
             <button type="button" className="roadmap-back" onClick={closeDetail}>
               뒤로
             </button>
@@ -334,6 +397,7 @@ export default function Compare({ profile, openJobId, onOpenJobIdConsumed, onBac
 
       <div className="roadmap-search">
         <h3 className="roadmap-section-title">새 목표기업 추가</h3>
+        {resumeSelect}
         <input
           type="text"
           placeholder="회사명 또는 직무명으로 검색"

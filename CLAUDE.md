@@ -483,6 +483,18 @@ backfill_jobtech.py`로 jobtech가 0건인 공고만 골라 description을 techs
   `TargetManager.css`와 "취업 로드맵" 메뉴의 "목표기업관리" 항목을 삭제하고, 그 화면의
   유일한 추가 기능이던 "삭제(×)" 버튼만 비교분석의 "목표기업 목록" 각 행에 합침
   (`.target-manager-*` 클래스는 `Roadmap.css`의 `.roadmap-target-*`로 옮겨서 재사용).
+  **목표기업별 이력서 연결 (2026-10 추가)** — 11번 항목("마스터 풀 + 부분집합" 이력서
+  구조)에서 "매칭 점수는 이력서 부분집합 기준으로 계산해야 하는데, 매칭 파이프라인이
+  먼저 있어야 해서 보류"라고 적어뒀던 부분을 드디어 완성(사용자 요청: "저 목표기업별로
+  이력서를 연결할 수 있도록하자"). `roadmap_summary`에 `resume_id`(nullable) 컬럼을
+  추가(docs/supabase_schema.sql 17번 항목)하고, `POST /api/roadmap`이 `resume_id`를
+  받으면 `_gap_analysis`가 유저 전체 `usertech`가 아니라 그 이력서의 부분집합
+  (`resume_usertech`)만 기준으로 갭을 계산하도록 고침 — "이 이력서를 냈을 때" 기준의
+  분석이 드디어 의미대로 동작함. `resume_id`를 안 주면(이력서가 없는 유저 등) 기존처럼
+  전체 마스터 풀을 보는 하위 호환 동작. 서버(`_resolve_resume_id`)가 넘어온 resume_id가
+  진짜 그 유저 소유인지 확인(service_role은 RLS를 안 타서 직접 막아야 함). `Compare.jsx`
+  에 이력서 드롭다운(기본 이력서 자동 선택, 없으면 "전체 보유 스펙")을 추가해서 새
+  목표기업 추가 시/상세분석 화면에서 공유하고, 상세 화면에서 바꾸면 그 즉시 재분석됨.
 - 라우팅 라이브러리 없음 — `App.jsx`가 세션 유무로 Login/Signup/FindPassword/Dashboard를 state로 전환,
   `Dashboard.jsx` 내부는 `view` state로 mypage/career/admin-jobs/home을 전환. 그래서 **브라우저 뒤로가기가
   앱 화면 사이를 이동시켜주지 않고 사이트 밖으로 나가버리는 문제가 있음**(알려진 이슈, 발표 후

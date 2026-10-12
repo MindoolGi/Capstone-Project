@@ -38,6 +38,14 @@ roadmap_summary 테이블((user_id, job_id) 기준 1행)에 매 생성마다 ups
 읽어서 learning_todo 테이블에 저장한다(docs/supabase_schema.sql 16번 항목) — 그래서 비교분석을
 먼저 한 번 돌려야 의미가 있다. 캘린더(조원이 추가한 Calendar.jsx) 연동은 이번 버전 범위 밖.
 
+이력서 연결(2026-10 추가): POST /api/roadmap에 resume_id를 같이 보내면, 갭 분석이 유저 전체
+마스터 풀(usertech)이 아니라 그 이력서가 포함한 부분집합(resume_usertech)만 기준으로
+possessed/gap을 계산한다(_gap_analysis) — "이 이력서를 냈을 때" 기준으로 보기 위함
+(docs/supabase_schema.sql 11번 항목에서 설계만 해두고 미뤄뒀던 부분, 17번 항목에서 완성).
+resume_id가 없으면 기존처럼 전체 마스터 풀을 본다(하위 호환). roadmap_summary에 같이
+저장해서 다시 열 때도 어떤 이력서였는지 복원된다. _resolve_resume_id가 요청의 resume_id가
+진짜 그 유저 소유인지 서버에서도 확인한다(service_role은 RLS를 안 타서).
+
 배포 (Vercel, Root Directory = frontend):
     frontend/api/ 안에 있어서 Vercel이 자동으로 Python 함수로 배포하고, 같은 도메인의
     /api/roadmap 으로 연결된다. 환경 변수는 chat.py와 동일(Vercel 대시보드에 등록):
@@ -299,7 +307,20 @@ def _get_or_create_accepted_profile(job_id: int, job: dict) -> str:
     return content
 
 
-def _gap_analysis(uid: str, job_id: int) -> dict:
+def _resolve_resume_id(uid: str, resume_id: Optional[int]) -> Optional[int]:
+    """resume_id가 넘어오면 진짜 그 유저 소유인지 확인한다 — service_role은 RLS를 건너뛰어서
+    여기서 직접 막아야 다른 사람 이력서 id를 넣어 그쪽 스펙을 훔쳐보는 걸 막을 수 있다.
+    소유가 아니면 조용히 무시(None, 즉 전체 마스터 풀)한다 — 프론트가 보통 자기 이력서
+    목록에서만 고르게 해서 정상 흐름에선 거의 안 일어날 케이스라 에러로 막을 필요는 없다."""
+    if resume_id is None:
+        return None
+    owned = (
+        _db().table("resume").select("id").eq("id", resume_id).eq("user_id", uid).maybe_single().execute()
+    )
+    return resume_id if (owned and owned.data) else None
+
+
+def _gap_analysis(uid: str, job_id: int, resume_id: Optional[int] = None) -> dict:
     job_res = (
         _db()
         .table("job")
@@ -319,9 +340,22 @@ def _gap_analysis(uid: str, job_id: int) -> dict:
         if jt.get("techstack")
     }
 
-    possessed_res = (
-        _db().table("usertech").select("techstack(id, name)").eq("user_id", uid).execute()
-    )
+    # resume_id가 있으면 "이 이력서를 냈을 때" 기준으로 보기 위해 그 이력서가 포함한
+    # 부분집합(resume_usertech)만 본다 — 없으면 기존처럼 유저 전체 마스터 풀(usertech).
+    # (docs/supabase_schema.sql 11번 항목 "마스터 풀 + 부분집합" 설계의 연장.)
+    if resume_id is not None:
+        possessed_res = (
+            _db()
+            .table("resume_usertech")
+            .select("techstack(id, name)")
+            .eq("user_id", uid)
+            .eq("resume_id", resume_id)
+            .execute()
+        )
+    else:
+        possessed_res = (
+            _db().table("usertech").select("techstack(id, name)").eq("user_id", uid).execute()
+        )
     possessed = {
         row["techstack"]["id"]: row["techstack"]["name"]
         for row in (possessed_res.data or [])
@@ -338,6 +372,7 @@ def _gap_analysis(uid: str, job_id: int) -> dict:
         "required": required,
         "possessed": possessed,
         "gap": gap,
+        "resume_id": resume_id,
     }
 
 
@@ -395,8 +430,9 @@ def _explain(analysis: dict, accepted_profile: str = "", narrative: Optional[dic
     return (response.text or "").strip() or "분석 결과를 불러오지 못했어요. 다시 시도해주세요."
 
 
-def generate_roadmap(uid: str, job_id: int) -> dict:
-    analysis = _gap_analysis(uid, job_id)
+def generate_roadmap(uid: str, job_id: int, resume_id: Optional[int] = None) -> dict:
+    resume_id = _resolve_resume_id(uid, resume_id)
+    analysis = _gap_analysis(uid, job_id, resume_id)
     has_requirements = bool(analysis["required"])
 
     # 크롤링 과정에서 요구 기술(jobtech)이 아예 안 뽑힌 공고가 꽤 있다(제목에 "Java/Spring"이
@@ -451,6 +487,7 @@ def generate_roadmap(uid: str, job_id: int) -> dict:
                 "job_id": job_id,
                 "explanation": explanation,
                 "has_requirements": has_requirements,
+                "resume_id": resume_id,
             },
             on_conflict="user_id,job_id",
         ).execute()
@@ -459,7 +496,7 @@ def generate_roadmap(uid: str, job_id: int) -> dict:
         # (또는 이번 생성에서는 재생성처럼) 다시 생성해야 하는 정도라 치명적이지 않다.
         print(f"[roadmap_summary 저장 실패] {type(e).__name__}: {e}")
 
-    return {"explanation": explanation, "steps": steps, "hasRequirements": has_requirements}
+    return {"explanation": explanation, "steps": steps, "hasRequirements": has_requirements, "resumeId": resume_id}
 
 
 def _parse_learning_json(text: str) -> list[dict]:
@@ -564,6 +601,10 @@ def _config_error(_request: Request, exc: RuntimeError) -> JSONResponse:
 
 class RoadmapRequest(BaseModel):
     job_id: int
+    # 어떤 이력서(부분집합) 기준으로 분석할지 — 생략/None이면 유저 전체 마스터 풀을 본다
+    # (docs/supabase_schema.sql 17번 항목). 프론트는 보통 본인 이력서 목록에서만 고르지만,
+    # 서버에서도 소유 확인한다(_resolve_resume_id).
+    resume_id: Optional[int] = None
 
 
 class RoadmapStep(BaseModel):
@@ -578,6 +619,7 @@ class RoadmapResponse(BaseModel):
     explanation: str
     steps: list[RoadmapStep]
     hasRequirements: bool
+    resumeId: Optional[int] = None
 
 
 @app.post("/api/roadmap", response_model=RoadmapResponse)
@@ -587,7 +629,7 @@ def roadmap_endpoint(req: RoadmapRequest, authorization: Optional[str] = Header(
     # 전혀 못 보여준다(parse-pdf.py에서 같은 패턴의 버그를 먼저 발견해서 고쳤음).
     try:
         uid = _verify_user(authorization)
-        result = generate_roadmap(uid, req.job_id)
+        result = generate_roadmap(uid, req.job_id, req.resume_id)
     except HTTPException:
         raise
     except Exception as e:

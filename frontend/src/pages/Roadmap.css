@@ -34,6 +34,26 @@
   max-width: 220px;
 }
 
+/* "이 이력서를 냈을 때" 기준으로 분석할 이력서 선택 — 상세분석 상단바와 새 목표기업
+   추가(검색) 섹션 양쪽에서 같은 selectedResumeId를 공유해 쓴다(Compare.jsx). */
+.roadmap-resume-select {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+  color: var(--text-soft);
+}
+
+.roadmap-resume-select select {
+  border: 1px solid var(--border);
+  background: var(--surface-raised);
+  color: var(--text);
+  border-radius: 10px;
+  padding: 8px 12px;
+  font-size: 13.5px;
+  max-width: 220px;
+}
+
 .roadmap-back {
   border: 1px solid var(--border);
   background: var(--surface-raised);

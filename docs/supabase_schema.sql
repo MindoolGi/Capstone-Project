@@ -493,3 +493,12 @@ alter table learning_todo enable row level security;
 
 create policy "learning_todo_all_own" on learning_todo
   for all using (auth.uid() = user_id) with check (auth.uid() = user_id);
+
+-- 17. 목표기업(roadmap_summary)에 이력서 연결 — 2026-10 추가
+--    11번 항목에서 설계해둔 "마스터 풀 + 이력서별 부분집합" 구조의 마지막 조각. 그동안
+--    비교분석(_gap_analysis)은 유저 전체 마스터 풀(usertech)만 보고 갭을 계산했는데,
+--    실제로는 "이 이력서를 냈을 때" 기준으로 봐야 의미가 있다(11번 항목에 이미 적힌 이유).
+--    매칭 파이프라인이 이제 있어서(roadmap.py) 드디어 가능해짐 — 목표기업(roadmap_summary)
+--    에 어떤 이력서를 기준으로 분석했는지 저장해두고, 있으면 그 이력서의 부분집합
+--    (resume_usertech)만, 없으면 기존처럼 전체 마스터 풀(usertech)을 본다.
+alter table roadmap_summary add column if not exists resume_id bigint references resume(id) on delete set null;
