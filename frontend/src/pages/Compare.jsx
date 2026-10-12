@@ -2,6 +2,18 @@ import { useEffect, useState } from 'react'
 import { supabase } from '../supabaseClient'
 import './Roadmap.css'
 
+// Gemini 응답을 기다리는 동안 보여줄 점 3개짜리 타이핑 인디케이터 — Roadmap.css의
+// .roadmap-loading-dots 애니메이션을 그려주는 마크업만 담당한다.
+function LoadingDots() {
+  return (
+    <span className="roadmap-loading-dots">
+      <span />
+      <span />
+      <span />
+    </span>
+  )
+}
+
 // "취업 로드맵 → 비교분석" 화면.
 // 2026-10에 한 번 "목표기업 설정"(검색/선택)과 "비교분석"(분석/체크리스트)을 별개 메뉴로
 // 쪼갰다가, 실제로 써보니 "목표기업 설정"이 검색해서 고르면 바로 비교분석으로 넘기기만
@@ -318,7 +330,9 @@ export default function Compare({ profile, openJobId, onOpenJobIdConsumed, onBac
           <div className="roadmap-card-body">
             <div className="roadmap-checklist-col">
               {steps === null ? (
-                <p className="roadmap-empty">불러오는 중...</p>
+                <p className="roadmap-empty roadmap-loading">
+                  분석 중이에요<LoadingDots />
+                </p>
               ) : steps.length === 0 && !hasRequirements ? (
                 <p className="roadmap-empty">
                   이 공고는 요구 기술 정보가 등록돼 있지 않아서 비교 분석을 할 수 없어요. 다른 공고를 선택해보세요.
@@ -350,7 +364,14 @@ export default function Compare({ profile, openJobId, onOpenJobIdConsumed, onBac
           </div>
         </div>
 
-        {generating && <p className="roadmap-empty">다시 분석 중이에요. 잠시만 기다려주세요...</p>}
+        {/* steps===null일 때 이미 위 체크리스트 자리에 같은 로딩 표시가 떠서, 여기선
+            "다시 분석하기"로 기존 내용이 남아있는 상태에서 재생성할 때만 보여준다 —
+            둘 다 뜨면 로딩 표시가 중복돼 보인다. */}
+        {generating && steps !== null && (
+          <p className="roadmap-empty roadmap-loading">
+            다시 분석 중이에요<LoadingDots />
+          </p>
+        )}
 
         <div className="roadmap-detail-actions">
           <button type="button" onClick={() => generate(activeJobId)} disabled={generating}>
@@ -445,7 +466,11 @@ export default function Compare({ profile, openJobId, onOpenJobIdConsumed, onBac
         )}
       </div>
 
-      {generating && <p className="roadmap-empty">분석 중이에요. 잠시만 기다려주세요...</p>}
+      {generating && (
+        <p className="roadmap-empty roadmap-loading">
+          분석 중이에요<LoadingDots />
+        </p>
+      )}
     </section>
   )
 }

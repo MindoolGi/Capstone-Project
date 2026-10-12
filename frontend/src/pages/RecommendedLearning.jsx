@@ -3,6 +3,18 @@ import { supabase } from '../supabaseClient'
 import './Roadmap.css'
 import './RecommendedLearning.css'
 
+// Gemini 응답을 기다리는 동안 보여줄 점 3개짜리 타이핑 인디케이터 — Roadmap.css의
+// .roadmap-loading-dots 애니메이션을 그려주는 마크업만 담당한다(Compare.jsx와 동일).
+function LoadingDots() {
+  return (
+    <span className="roadmap-loading-dots">
+      <span />
+      <span />
+      <span />
+    </span>
+  )
+}
+
 // "취업 로드맵 → 추천학습" 화면.
 // 비교분석(roadmap 테이블)이 "어떤 기술이 부족한지"를 보여준다면, 여기는 그 각 기술을
 // "어떻게" 공부하면 좋을지 frontend/api/roadmap.py(POST /api/roadmap/learning)가 Gemini로
@@ -195,7 +207,9 @@ export default function RecommendedLearning({ profile, onBack }) {
             이 공고는 비교분석에서 뽑아둔 부족한 기술이 없어요. 먼저 "비교분석"에서 분석을 진행해보세요.
           </p>
         ) : generating ? (
-          <p className="roadmap-empty">학습 계획을 만들고 있어요. 잠시만 기다려주세요...</p>
+          <p className="roadmap-empty roadmap-loading">
+            학습 계획을 만들고 있어요<LoadingDots />
+          </p>
         ) : todos.length === 0 ? (
           <div className="learning-start">
             <p className="roadmap-empty">아직 학습 계획을 안 만들었어요.</p>
