@@ -85,6 +85,73 @@
   gap: 10px;
 }
 
+/* 삭제됐던 TargetManager.jsx(목표기업관리 화면)의 행(row) + 원형 삭제 버튼 스타일을
+   그대로 가져옴 — 그 화면 자체는 여기 목록과 역할이 겹쳐서 없어지고, 삭제(×) 기능만
+   이 목록 각 행에 합쳐졌다. */
+.roadmap-target-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.roadmap-target-row {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  padding: 14px 20px;
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  background: var(--surface-raised);
+}
+
+.roadmap-target-body {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+  padding: 0;
+  border: none;
+  background: none;
+  font: inherit;
+  text-align: left;
+  color: inherit;
+  cursor: pointer;
+}
+
+.roadmap-target-title {
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--text-strong);
+}
+
+.roadmap-target-value {
+  font-size: 13px;
+  color: var(--text-soft);
+}
+
+.roadmap-target-delete {
+  flex: none;
+  width: 30px;
+  height: 30px;
+  padding: 0;
+  border: none;
+  border-radius: 50%;
+  background: var(--surface-muted);
+  font-size: 16px;
+  color: var(--text-muted);
+  cursor: pointer;
+}
+
+.roadmap-target-delete:hover {
+  background: #d92b2b;
+  color: #fff;
+}
+
 .roadmap-search input {
   width: 100%;
   border: 1px solid var(--border);

@@ -1,7 +1,6 @@
 import { useEffect, useState } from 'react'
 import { supabase } from '../supabaseClient'
 import './Roadmap.css'
-import './TargetManager.css'
 
 // "취업 로드맵 → 비교분석" 화면.
 // 2026-10에 한 번 "목표기업 설정"(검색/선택)과 "비교분석"(분석/체크리스트)을 별개 메뉴로
@@ -12,6 +11,9 @@ import './TargetManager.css'
 // 중에서 고르는 선택 바라 검색은 필요 없고, 새 공고 검색/추가는 이 화면의 역할로만 남았다
 // (그래서 검색 로직은 여기에만 있음 — 처음엔 useJobSearch.js/roadmapApi.js로 분리해서
 // 사이드바와도 공유했었는데, 사이드바가 검색 기능 자체를 안 쓰게 바뀌면서 다시 여기로 합침).
+// 한 번 더, 별도 "목표기업관리" 화면(TargetManager.jsx)도 만들었었는데, 이 화면의
+// "목표기업 목록"과 역할이 겹친다는 사용자 피드백으로 삭제하고 그 삭제(×) 기능만 여기
+// 목록 각 행에 합침(2026-10).
 export default function Compare({ profile, openJobId, onOpenJobIdConsumed, onBack }) {
   const [targets, setTargets] = useState(null) // null=로딩 중, [] = 아직 없음
   const [activeJobId, setActiveJobId] = useState(null)
@@ -202,15 +204,15 @@ export default function Compare({ profile, openJobId, onOpenJobIdConsumed, onBac
     loadTargets() // 완료 개수 갱신
   }
 
-  const deleteTarget = async (jobId) => {
-    if (!window.confirm('이 목표 기업의 로드맵을 삭제할까요?')) return
+  const deleteTarget = async (jobId, label) => {
+    if (!window.confirm(`"${label}" 목표기업을 삭제할까요? 로드맵/체크리스트도 같이 삭제돼요.`)) return
     const { error } = await supabase.from('roadmap').delete().eq('user_id', profile.id).eq('job_id', jobId)
     if (error) {
       setActionError(error.message)
       return
     }
     await loadTargets()
-    // 보고 있던 분석을 지운 경우엔 모달을 닫는다 — 다른 목표기업을 자동으로 열지 않고,
+    // 보고 있던 분석을 지운 경우엔 목록으로 돌아간다 — 다른 목표기업을 자동으로 열지 않고,
     // 사용자가 "목표기업 목록"에서 직접 다시 골라야 열린다.
     if (activeJobId === jobId) closeDetail()
   }
@@ -305,7 +307,11 @@ export default function Compare({ profile, openJobId, onOpenJobIdConsumed, onBac
           <button type="button" onClick={() => generate(activeJobId)} disabled={generating}>
             다시 분석하기
           </button>
-          <button type="button" className="roadmap-delete" onClick={() => deleteTarget(activeJobId)}>
+          <button
+            type="button"
+            className="roadmap-delete"
+            onClick={() => deleteTarget(activeJobId, `${activeTarget?.companyName} · ${activeTarget?.title}`)}
+          >
             삭제
           </button>
         </div>
@@ -356,23 +362,31 @@ export default function Compare({ profile, openJobId, onOpenJobIdConsumed, onBac
         ) : targets.length === 0 ? (
           <p className="roadmap-empty">아직 설정한 목표 기업이 없어요. 위에서 공고를 검색해 추가해보세요.</p>
         ) : (
-          <ul className="target-manager-list">
+          <ul className="roadmap-target-list">
             {targets.map((t) => {
               const pct = t.total > 0 ? Math.round((t.completed / t.total) * 100) : null
+              const label = `${t.companyName} · ${t.title}`
               return (
-                <li key={t.jobId} className="target-manager-row">
+                <li key={t.jobId} className="roadmap-target-row">
                   <button
                     type="button"
-                    className="target-manager-body"
+                    className="roadmap-target-body"
                     onClick={() => openTarget(t.jobId)}
                     disabled={generating}
                   >
-                    <span className="target-manager-title">
-                      {t.companyName} · {t.title}
-                    </span>
-                    <span className="target-manager-value">
+                    <span className="roadmap-target-title">{label}</span>
+                    <span className="roadmap-target-value">
                       {pct !== null ? `로드맵 완료율 ${pct}%` : '요구 기술 정보 없음'}
                     </span>
+                  </button>
+                  <button
+                    type="button"
+                    className="roadmap-target-delete"
+                    onClick={() => deleteTarget(t.jobId, label)}
+                    aria-label={`${label} 삭제`}
+                    title="삭제"
+                  >
+                    ×
                   </button>
                 </li>
               )

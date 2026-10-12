@@ -466,6 +466,13 @@ backfill_jobtech.py`로 jobtech가 0건인 공고만 골라 description을 techs
   같은 패턴으로 재구현**: `activeJobId`가 있으면 컴포넌트가 검색/목록 화면 대신 상세분석
   화면 전체를 렌더링하는 완전한 화면 전환 방식으로 확정. 상세 화면의 "뒤로"는 목록으로,
   목록 화면의 "뒤로"는 Dashboard로 나간다 — 2단계 뒤로가기 계층 구조.
+  **`TargetManager.jsx`(목표기업관리 화면) 삭제 (2026-10)** — 비교분석이 위처럼 "목표기업
+  목록"을 항상 보여주는 화면으로 바뀌면서, 목록 전체를 보여주는 게 역할인 목표기업관리
+  화면과 완전히 겹치게 됐다(사용자 피드백: "이러면 목표기업설정이랑 또 겹치니까 그냥
+  없애고 목표기업블록 옆에 x표시로 삭제하는거 만들어서 합치자") — `TargetManager.jsx`/
+  `TargetManager.css`와 "취업 로드맵" 메뉴의 "목표기업관리" 항목을 삭제하고, 그 화면의
+  유일한 추가 기능이던 "삭제(×)" 버튼만 비교분석의 "목표기업 목록" 각 행에 합침
+  (`.target-manager-*` 클래스는 `Roadmap.css`의 `.roadmap-target-*`로 옮겨서 재사용).
 - 라우팅 라이브러리 없음 — `App.jsx`가 세션 유무로 Login/Signup/FindPassword/Dashboard를 state로 전환,
   `Dashboard.jsx` 내부는 `view` state로 mypage/career/admin-jobs/home을 전환. 그래서 **브라우저 뒤로가기가
   앱 화면 사이를 이동시켜주지 않고 사이트 밖으로 나가버리는 문제가 있음**(알려진 이슈, 발표 후
