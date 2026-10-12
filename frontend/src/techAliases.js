@@ -2,7 +2,7 @@
 // 걸로 묶어주기 위한 별칭표. SpecPool.jsx/Resume.jsx의 getOrCreateId(Ids)가 techstack에
 // 새로 넣기 전에 먼저 이 표로 정규화한다 — "자바"로 입력해도 실제로는 "Java" 행을 찾거나
 // 만든다. 완전한 사전이 목표가 아니라 흔한 것 위주로만 채워두고 필요할 때마다 추가한다.
-const TECH_ALIASES = {
+export const TECH_ALIASES = {
   자바: 'Java',
   자바스크립트: 'JavaScript',
   타입스크립트: 'TypeScript',

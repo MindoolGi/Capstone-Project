@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { supabase } from '../supabaseClient'
-import { normalizeTechName } from '../techAliases.js'
+import { normalizeTechName, TECH_ALIASES } from '../techAliases.js'
 import './SpecPool.css'
 
 // 기술명 입력칸에 이미 techstack 사전에 있는 이름을 자동완성으로 띄워준다 — 같은 기술을
@@ -27,11 +27,27 @@ function TechAutocompleteInput({ value, onChange, techNames, placeholder, autoFo
   const normalize = (s) => s.toLowerCase().replace(/\s+/g, '')
   const normalizedValue = normalize(value)
   const rawValue = value.trim().toLowerCase()
-  const suggestions = normalizedValue
-    ? techNames
-        .filter((n) => normalize(n).includes(normalizedValue) && n.toLowerCase() !== rawValue)
-        .slice(0, 8)
+  const dictSuggestions = normalizedValue
+    ? techNames.filter((n) => normalize(n).includes(normalizedValue) && n.toLowerCase() !== rawValue)
     : []
+
+  // techAliases.js의 별칭(자바→Java 등)도 같이 검사 — "자바"를 타이핑해도 실제로 저장될
+  // 영문 이름을 미리 보여준다(고르면 바로 그 영문 이름이 채워진다). 사전에 이미 있는
+  // 이름과 겹치면 중복으로 안 보여준다.
+  const dictValues = new Set(dictSuggestions)
+  const aliasSuggestions = normalizedValue
+    ? Object.entries(TECH_ALIASES)
+        .filter(
+          ([alias, canonical]) =>
+            normalize(alias).includes(normalizedValue) && !dictValues.has(canonical) && canonical.toLowerCase() !== rawValue
+        )
+        .map(([alias, canonical]) => ({ label: `${canonical} (${alias})`, value: canonical }))
+    : []
+
+  const suggestions = [
+    ...dictSuggestions.map((n) => ({ label: n, value: n })),
+    ...aliasSuggestions,
+  ].slice(0, 8)
 
   return (
     <div className="tech-autocomplete" ref={wrapRef}>
@@ -53,17 +69,17 @@ function TechAutocompleteInput({ value, onChange, techNames, placeholder, autoFo
       />
       {open && suggestions.length > 0 && (
         <ul className="tech-autocomplete-list">
-          {suggestions.map((name) => (
-            <li key={name}>
+          {suggestions.map((s) => (
+            <li key={s.label}>
               <button
                 type="button"
                 className="tech-autocomplete-option"
                 onClick={() => {
-                  onChange(name)
+                  onChange(s.value)
                   setOpen(false)
                 }}
               >
-                {name}
+                {s.label}
               </button>
             </li>
           ))}
