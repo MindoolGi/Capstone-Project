@@ -471,7 +471,23 @@ def generate_roadmap(uid: str, job_id: int, resume_id: Optional[int] = None) -> 
         narrative = _user_narrative(uid)
         explanation = _explain(analysis, accepted_profile, narrative)
 
-    # 다시 생성하면 이전 로드맵은 교체한다(Spring Boot의 DELETE /roadmap/{jobId}와 같은 정책).
+    # 다시 생성하면 이전 로드맵은 교체하되(Spring Boot의 DELETE /roadmap/{jobId}와 같은 정책),
+    # 완료 체크(is_completed)는 같은 기술이면 그대로 이어간다 — 안 그러면 "목표기업을 열
+    # 때마다 자동으로 다시 분석"(사용자 요청)할 때마다 체크 표시가 매번 초기화돼버린다.
+    old_completed_tech_ids = {
+        row["tech_id"]
+        for row in (
+            _db()
+            .table("roadmap")
+            .select("tech_id, is_completed")
+            .eq("user_id", uid)
+            .eq("job_id", job_id)
+            .execute()
+            .data
+            or []
+        )
+        if row.get("is_completed")
+    }
     _db().table("roadmap").delete().eq("user_id", uid).eq("job_id", job_id).execute()
 
     gap_items = list(analysis["gap"].items())  # [(tech_id, name), ...]
@@ -483,7 +499,7 @@ def generate_roadmap(uid: str, job_id: int, resume_id: Optional[int] = None) -> 
                 "job_id": job_id,
                 "tech_id": tech_id,
                 "step_order": i + 1,
-                "is_completed": False,
+                "is_completed": tech_id in old_completed_tech_ids,
             }
             for i, (tech_id, _name) in enumerate(gap_items)
         ]

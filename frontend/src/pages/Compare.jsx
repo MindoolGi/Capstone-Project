@@ -145,6 +145,13 @@ export default function Compare({ profile, openJobId, onOpenJobIdConsumed, onBac
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [profile?.id, openJobId])
 
+  // 목표기업을 열 때마다 매번 자동으로 다시 분석한다(사용자 요청: "매번 다시 분석을 누르기
+  // 귀찮은데 매번 들어갈때마다 분석하게 해주라") — 캐시된 예전 결과만 보여주면 그 사이
+  // "경력 수정"에서 기술을 추가해도 반영이 안 돼서 "스펙에 AWS를 추가했는데 비교분석이
+  // 인식을 못 한다"처럼 보이는 문제가 생긴다(버그라기보다 캐시가 안 새로고침된 것 —
+  // 실제로 추가한 기술이 이 목표기업에 연결된 이력서에도 포함돼 있는지는 확인 필요).
+  // 어떤 이력서로 분석했었는지는 그대로 유지해야 하니 resume_id만 먼저 가볍게 조회하고
+  // 그 값으로 generate를 호출한다(완료 체크는 generate_roadmap이 같은 기술이면 이어감).
   const openTarget = async (jobId) => {
     setActiveJobId(jobId)
     setExplanation('')
@@ -152,36 +159,14 @@ export default function Compare({ profile, openJobId, onOpenJobIdConsumed, onBac
     setSteps(null)
     setActionError('')
 
-    const [{ data, error }, summaryRes] = await Promise.all([
-      supabase
-        .from('roadmap')
-        .select('id, step_order, is_completed, techstack(name)')
-        .eq('user_id', profile.id)
-        .eq('job_id', jobId)
-        .order('step_order', { ascending: true }),
-      supabase
-        .from('roadmap_summary')
-        .select('explanation, has_requirements, resume_id')
-        .eq('user_id', profile.id)
-        .eq('job_id', jobId)
-        .maybeSingle(),
-    ])
-    if (error) {
-      setActionError(error.message)
-      return
-    }
-    setSteps(data ?? [])
+    const { data: summaryRow } = await supabase
+      .from('roadmap_summary')
+      .select('resume_id')
+      .eq('user_id', profile.id)
+      .eq('job_id', jobId)
+      .maybeSingle()
 
-    // roadmap_summary 조회 실패/없음은 조용히 무시한다 — 설명 없이 체크리스트만 보이는
-    // 정도라 치명적이지 않고(아주 옛날에 생성해서 요약이 없는 경우 등), "다시 분석하기"를
-    // 누르면 바로 채워진다.
-    if (!summaryRes.error && summaryRes.data) {
-      setExplanation(summaryRes.data.explanation || '')
-      setHasRequirements(summaryRes.data.has_requirements ?? true)
-      // 이 목표기업이 어떤 이력서 기준으로 분석됐었는지 복원 — 드롭다운이 실제 값과
-      // 어긋나지 않게(옛날에 이력서 없이 생성한 거면 resume_id가 null일 수 있다).
-      setSelectedResumeId(summaryRes.data.resume_id ?? null)
-    }
+    await generate(jobId, summaryRow?.resume_id ?? null)
   }
 
   // resumeIdOverride를 안 주면 지금 드롭다운에 선택된 값(selectedResumeId)을 그대로 쓴다 —
@@ -307,6 +292,7 @@ export default function Compare({ profile, openJobId, onOpenJobIdConsumed, onBac
         </div>
 
         {actionError && <p className="roadmap-error">{actionError}</p>}
+        {generateError && <p className="roadmap-error">{generateError}</p>}
 
         <div className="roadmap-banner">
           {activeTarget?.companyName} · {activeTarget?.title}
