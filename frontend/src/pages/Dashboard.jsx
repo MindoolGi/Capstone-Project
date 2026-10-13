@@ -13,9 +13,10 @@ import './Dashboard.css'
 
 const MENU = [
   {
+    // 그룹 제목("내 정보") 자체는 눌러도 아무 데도 안 가고, 마이페이지는 하위 "정보 수정"으로만 들어간다
     label: '내 정보',
-    view: 'mypage',
     items: [
+      { label: '정보 수정', view: 'mypage' },
       { label: '경력 수정', view: 'career' },
       { label: '이력서 업로드', action: 'resume-list' },
       // 데스크톱은 오른쪽 패널이 항상 요약을 보여주고 있어서 아무 동작 안 함, 모바일에선 "요약" 탭으로 이동
@@ -54,7 +55,9 @@ async function requestChatAnswer(message, history) {
 }
 
 // 모바일 하단 탭바 — 데스크톱의 오른쪽 패널(요약) / 가운데(챗봇) / 왼쪽 패널(메뉴)을 탭 하나씩으로 나눈다
+// 맨 왼쪽 "캘린더"는 메뉴 > TO-DO LIST > 캘린더의 바로가기
 const MOBILE_TABS = [
+  { key: 'calendar', label: '캘린더', Icon: CalendarIcon },
   { key: 'summary', label: '요약', Icon: SummaryIcon },
   { key: 'chat', label: '챗봇', Icon: ChatTabIcon },
   { key: 'menu', label: '메뉴', Icon: MenuIcon },
@@ -210,8 +213,8 @@ export default function Dashboard({ onChangePassword, view, onViewChange }) {
   }, [profile?.id, view, mobileTab])
 
   // 화면 이동 — 모바일에선 하위 화면은 "메뉴" 탭 안에서, 채팅(home)은 "챗봇" 탭에서 보여준다.
-  // 채팅으로 갈 때 모바일에서 view를 'home'으로 안 바꾸는 건, 메뉴 탭에서 보던 화면(예: 이력서
-  // 편집 중)이 챗봇 탭에 다녀오는 사이에 날아가지 않게 하려는 것.
+  // 모바일에서 채팅으로 갈 땐 view는 그대로 두고 탭만 옮긴다 — 메뉴 탭은 어차피 탭바로 다시
+  // 들어올 때 handleTabClick이 메뉴 목록으로 되돌린다.
   const goTo = (nextView) => {
     if (nextView === 'home' && isMobile) {
       setMobileTab('chat')
@@ -222,8 +225,10 @@ export default function Dashboard({ onChangePassword, view, onViewChange }) {
   }
 
   const handleTabClick = (tab) => {
-    // 메뉴 탭에서 하위 화면을 보다가 메뉴 탭을 한 번 더 누르면 메뉴 목록으로 돌아간다
-    if (tab === 'menu' && mobileTab === 'menu') onViewChange('home')
+    // 탭바의 "메뉴"는 언제 누르든 메뉴 목록부터 보여준다 — 다른 탭에 다녀왔을 때 아까 보던
+    // 하위 화면(정보 수정 등)이 그대로 다시 뜨면 헷갈린다는 피드백(2026-10-13). 요약 탭의 버튼처럼
+    // 특정 화면으로 바로 보내는 경우는 이 함수가 아니라 goTo를 거쳐서 영향 없음.
+    if (tab === 'menu') onViewChange('home')
     setMobileTab(tab)
   }
 
@@ -549,7 +554,7 @@ export default function Dashboard({ onChangePassword, view, onViewChange }) {
     ) : view === 'learning' ? (
       <RecommendedLearning profile={profile} onBack={() => onViewChange('home')} />
     ) : view === 'calendar' ? (
-      <Calendar onBack={() => onViewChange('home')} />
+      <Calendar profile={profile} onBack={() => onViewChange('home')} />
     ) : null
 
   const homeView = (
@@ -721,8 +726,9 @@ export default function Dashboard({ onChangePassword, view, onViewChange }) {
   )
 
   if (isMobile) {
-    // 세 탭의 내용을 전부 그려두고 안 보이는 탭만 hidden으로 숨긴다 — 탭을 옮길 때마다
-    // 언마운트되면 이력서 편집 중이던 내용, 채팅 스크롤 위치 같은 게 다 날아가기 때문.
+    // 탭 내용을 전부 그려두고 안 보이는 탭만 hidden으로 숨긴다 — 탭을 옮길 때마다
+    // 언마운트되면 채팅 스크롤 위치 같은 게 날아가기 때문. (메뉴 탭은 탭바로 다시 들어오면
+    // handleTabClick이 일부러 메뉴 목록으로 되돌린다.)
     return (
       <div className="m-shell">
         <header className="m-header">
@@ -758,6 +764,11 @@ export default function Dashboard({ onChangePassword, view, onViewChange }) {
         </div>
         <div className="m-pane" hidden={mobileTab !== 'summary'}>
           <div className="panel side-right">{summary}</div>
+        </div>
+        {/* 메뉴 > TO-DO LIST > 캘린더와 같은 화면을 바로가기 탭으로도 둔다. 두 군데서 따로 그려지지만,
+            한쪽에서 일정을 추가/삭제하면 Calendar.jsx가 이벤트로 알려서 다른 쪽도 다시 불러온다. */}
+        <div className="m-pane" hidden={mobileTab !== 'calendar'}>
+          <Calendar profile={profile} onBack={() => setMobileTab('chat')} />
         </div>
 
         {historyOpen && (
@@ -1006,6 +1017,15 @@ function ChatTabIcon() {
       <circle cx="8.5" cy="12" r="1.1" fill="currentColor" />
       <circle cx="12" cy="12" r="1.1" fill="currentColor" />
       <circle cx="15.5" cy="12" r="1.1" fill="currentColor" />
+    </svg>
+  )
+}
+
+function CalendarIcon() {
+  return (
+    <svg width="24" height="24" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+      <rect x="3.5" y="5" width="17" height="15.5" rx="2.5" stroke="currentColor" strokeWidth="1.9" />
+      <path d="M3.5 10h17M8 3v4M16 3v4" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" />
     </svg>
   )
 }

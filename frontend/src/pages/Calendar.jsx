@@ -1,13 +1,18 @@
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
+import { supabase } from '../supabaseClient'
 import { getHoliday } from '../data/koreanHolidays.js'
 import './Calendar.css'
 
-// "TO-DO LIST → 캘린더" 화면. 지금은 공휴일 + 테스트 일정만 보여준다.
-// 일정 저장용 DB 테이블이 아직 없어서 일정은 코드에 고정값으로 넣어둠 — 일정 추가/수정 기능을
-// 만들 때 Supabase 테이블로 옮길 것.
-const EVENTS = [{ id: 1, date: '2026-10-09', title: '일정 테스트', start: '16:00', end: '18:00' }]
+// "TO-DO LIST → 캘린더" 화면. 공휴일 + 내 일정(calendar_event 테이블, docs/supabase_schema.sql
+// 20번 항목)을 보여준다. 날짜를 누르면 그날을 24시간 타임라인으로 보여주는 모달이 뜨고, 거기서
+// 일정을 추가/삭제한다. 저장은 프론트가 본인 것만(RLS) 직접 한다.
 
 const WEEKDAYS = ['일', '월', '화', '수', '목', '금', '토']
+const HOURS = Array.from({ length: 24 }, (_, h) => h)
+
+// 모바일에선 캘린더가 "캘린더" 탭과 "메뉴 > 캘린더" 두 군데에 동시에 떠 있을 수 있어서(Dashboard.jsx),
+// 한쪽에서 일정을 바꾸면 이 이벤트로 알려서 다른 쪽도 다시 불러오게 한다.
+const CALENDAR_CHANGED = 'calendar-events-changed'
 
 const pad = (n) => String(n).padStart(2, '0')
 const toKey = (y, m, d) => `${y}-${pad(m + 1)}-${pad(d)}` // m은 0부터(JS Date 기준)
@@ -25,6 +30,11 @@ function formatTime(hhmm) {
   return `${period} ${hour12}:${pad(m)}`
 }
 
+// '16:00', '18:00' → '오후 4:00 ~ 오후 6:00' (종료 시각은 선택이라 없으면 시작만)
+function formatRange(ev) {
+  return ev.end ? `${formatTime(ev.start)} ~ ${formatTime(ev.end)}` : formatTime(ev.start)
+}
+
 // 해당 월을 6주(42칸) 그리드로 만든다 — 앞뒤 달 날짜로 빈칸을 채워서 달마다 높이가 안 바뀌게
 function buildMonthCells(year, month) {
   const firstWeekday = new Date(year, month, 1).getDay()
@@ -39,22 +49,77 @@ function buildMonthCells(year, month) {
   })
 }
 
-export default function Calendar({ onBack }) {
+function dateLabel(key) {
+  const [y, m, d] = key.split('-').map(Number)
+  return `${m}월 ${d}일 (${WEEKDAYS[new Date(y, m - 1, d).getDay()]})`
+}
+
+export default function Calendar({ profile, onBack }) {
   const today = todayKey()
   const [cursor, setCursor] = useState(() => {
     const now = new Date()
     return { year: now.getFullYear(), month: now.getMonth() }
   })
   const [selected, setSelected] = useState(today)
+  const [modalDate, setModalDate] = useState(null) // 하루 타임라인 모달을 띄운 날짜 키, null = 닫힘
+  const [events, setEvents] = useState([])
+  const [loadError, setLoadError] = useState('')
+  const [reloadTick, setReloadTick] = useState(0)
 
   const cells = useMemo(() => buildMonthCells(cursor.year, cursor.month), [cursor])
+  const rangeStart = cells[0].key
+  const rangeEnd = cells[cells.length - 1].key
+
+  // 화면에 보이는 42칸 범위의 일정만 불러온다
+  useEffect(() => {
+    if (!profile?.id) return
+    let cancelled = false
+
+    async function load() {
+      const { data, error } = await supabase
+        .from('calendar_event')
+        .select('id, event_date, start_time, end_time, title, summary')
+        .eq('user_id', profile.id)
+        .gte('event_date', rangeStart)
+        .lte('event_date', rangeEnd)
+        .order('start_time')
+      if (cancelled) return
+      if (error) {
+        console.error('일정 조회 실패:', error)
+        setLoadError(`일정을 불러오지 못했어요: ${error.message}`)
+        return
+      }
+      setLoadError('')
+      setEvents(
+        data.map((row) => ({
+          id: row.id,
+          date: row.event_date,
+          start: row.start_time.slice(0, 5), // Postgres time은 'HH:MM:SS'로 온다
+          end: row.end_time ? row.end_time.slice(0, 5) : null,
+          title: row.title,
+          summary: row.summary ?? '',
+        }))
+      )
+    }
+
+    load()
+    return () => {
+      cancelled = true
+    }
+  }, [profile?.id, rangeStart, rangeEnd, reloadTick])
+
+  useEffect(() => {
+    const reload = () => setReloadTick((n) => n + 1)
+    window.addEventListener(CALENDAR_CHANGED, reload)
+    return () => window.removeEventListener(CALENDAR_CHANGED, reload)
+  }, [])
 
   const eventsByDate = useMemo(() => {
     const map = {}
-    for (const ev of EVENTS) (map[ev.date] ??= []).push(ev)
+    for (const ev of events) (map[ev.date] ??= []).push(ev)
     for (const list of Object.values(map)) list.sort((a, b) => a.start.localeCompare(b.start))
     return map
-  }, [])
+  }, [events])
 
   const moveMonth = (delta) =>
     setCursor(({ year, month }) => {
@@ -70,6 +135,7 @@ export default function Calendar({ onBack }) {
 
   const selectCell = (cell) => {
     setSelected(cell.key)
+    setModalDate(cell.key)
     // 앞뒤 달 날짜를 누르면 그 달로 넘어간다
     if (!cell.inMonth) {
       const [y, m] = cell.key.split('-').map(Number)
@@ -77,8 +143,6 @@ export default function Calendar({ onBack }) {
     }
   }
 
-  const [selYear, selMonth, selDay] = selected.split('-').map(Number)
-  const selWeekday = WEEKDAYS[new Date(selYear, selMonth - 1, selDay).getDay()]
   const selHoliday = getHoliday(selected)
   const selEvents = eventsByDate[selected] ?? []
 
@@ -106,6 +170,8 @@ export default function Calendar({ onBack }) {
         </div>
       </div>
 
+      {loadError && <p className="calendar-error">{loadError}</p>}
+
       <div className="calendar-grid">
         {WEEKDAYS.map((w, i) => (
           <div key={w} className={`calendar-weekday${i === 0 ? ' sun' : i === 6 ? ' sat' : ''}`}>
@@ -115,7 +181,7 @@ export default function Calendar({ onBack }) {
 
         {cells.map((cell) => {
           const holiday = getHoliday(cell.key)
-          const events = eventsByDate[cell.key] ?? []
+          const dayEvents = eventsByDate[cell.key] ?? []
           const classes = ['calendar-cell']
           if (!cell.inMonth) classes.push('outside')
           if (holiday || cell.weekday === 0) classes.push('red')
@@ -127,8 +193,8 @@ export default function Calendar({ onBack }) {
             <button key={cell.key} type="button" className={classes.join(' ')} onClick={() => selectCell(cell)}>
               <span className="calendar-day">{cell.day}</span>
               {holiday && <span className="calendar-holiday">{holiday}</span>}
-              {events.map((ev) => (
-                <span key={ev.id} className="calendar-event" title={`${ev.title} (${formatTime(ev.start)} ~ ${formatTime(ev.end)})`}>
+              {dayEvents.map((ev) => (
+                <span key={ev.id} className="calendar-event" title={`${ev.title} (${formatRange(ev)})`}>
                   {ev.title}
                 </span>
               ))}
@@ -139,8 +205,11 @@ export default function Calendar({ onBack }) {
 
       <div className="calendar-detail">
         <h3 className="calendar-detail-title">
-          {selMonth}월 {selDay}일 ({selWeekday})
+          {dateLabel(selected)}
           {selHoliday && <span className="calendar-detail-holiday">{selHoliday}</span>}
+          <button type="button" className="calendar-detail-open" onClick={() => setModalDate(selected)}>
+            24시간 보기 · 일정 추가
+          </button>
         </h3>
         {selEvents.length === 0 ? (
           <p className="calendar-empty">등록된 일정이 없어요.</p>
@@ -151,15 +220,227 @@ export default function Calendar({ onBack }) {
                 <span className="calendar-detail-bar" />
                 <div>
                   <p className="calendar-detail-event-title">{ev.title}</p>
-                  <p className="calendar-detail-time">
-                    {formatTime(ev.start)} ~ {formatTime(ev.end)}
-                  </p>
+                  <p className="calendar-detail-time">{formatRange(ev)}</p>
+                  {ev.summary && <p className="calendar-detail-summary">{ev.summary}</p>}
                 </div>
               </li>
             ))}
           </ul>
         )}
       </div>
+
+      {modalDate && (
+        <DayModal
+          dateKey={modalDate}
+          events={eventsByDate[modalDate] ?? []}
+          profile={profile}
+          isToday={modalDate === today}
+          onClose={() => setModalDate(null)}
+        />
+      )}
     </section>
+  )
+}
+
+const EMPTY_FORM = { start: '09:00', end: '10:00', title: '', summary: '' }
+
+// 하루를 00시~23시 한 시간 단위 행으로 나열하고, 각 일정은 시작 시각이 속한 시간 행에 보여준다.
+function DayModal({ dateKey, events, profile, isToday, onClose }) {
+  const [form, setForm] = useState(null) // null = 추가 폼 닫힘
+  const [formError, setFormError] = useState('')
+  const [saving, setSaving] = useState(false)
+  const [deletingId, setDeletingId] = useState(null)
+  const timelineRef = useRef(null)
+  const rowRefs = useRef([])
+
+  const byHour = useMemo(() => {
+    const map = HOURS.map(() => [])
+    for (const ev of events) map[Number(ev.start.slice(0, 2))].push(ev)
+    return map
+  }, [events])
+
+  // 모달을 열면 첫 일정(없으면 오늘은 지금 시각, 다른 날은 오전 8시) 근처로 스크롤해둔다
+  useEffect(() => {
+    const firstHour = events.length > 0 ? Number(events[0].start.slice(0, 2)) : isToday ? new Date().getHours() : 8
+    const row = rowRefs.current[Math.max(0, firstHour - 1)]
+    if (timelineRef.current && row) timelineRef.current.scrollTop = row.offsetTop
+    // 날짜를 바꿔 열 때만 맞추고, 일정이 추가/삭제될 때마다 스크롤이 튀지 않게 events는 일부러 뺀다
+  }, [dateKey])
+
+  useEffect(() => {
+    const onKey = (e) => {
+      if (e.key === 'Escape') onClose()
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [onClose])
+
+  const openForm = (hour) => {
+    setFormError('')
+    setForm(
+      hour === undefined
+        ? EMPTY_FORM
+        : { ...EMPTY_FORM, start: `${pad(hour)}:00`, end: hour < 23 ? `${pad(hour + 1)}:00` : '23:59' }
+    )
+  }
+
+  const updateForm = (field, value) => setForm((prev) => ({ ...prev, [field]: value }))
+
+  const handleAdd = async (e) => {
+    e.preventDefault()
+    const title = form.title.trim()
+    if (!title) return setFormError('일정 이름을 입력해주세요.')
+    if (!form.start) return setFormError('시작 시간을 정해주세요.')
+    if (form.end && form.end <= form.start) return setFormError('종료 시간은 시작 시간보다 뒤여야 해요.')
+    if (!profile?.id) return setFormError('로그인 정보를 확인할 수 없어요.')
+
+    setSaving(true)
+    setFormError('')
+    const { error } = await supabase.from('calendar_event').insert({
+      user_id: profile.id,
+      event_date: dateKey,
+      start_time: form.start,
+      end_time: form.end || null,
+      title,
+      summary: form.summary.trim() || null,
+    })
+    setSaving(false)
+    if (error) {
+      setFormError(`저장 실패: ${error.message}`)
+      return
+    }
+    setForm(null)
+    window.dispatchEvent(new Event(CALENDAR_CHANGED))
+  }
+
+  const handleDelete = async (ev) => {
+    if (!window.confirm(`"${ev.title}" 일정을 삭제할까요?`)) return
+    setDeletingId(ev.id)
+    const { error } = await supabase.from('calendar_event').delete().eq('id', ev.id)
+    setDeletingId(null)
+    if (error) {
+      window.alert(`삭제 실패: ${error.message}`)
+      return
+    }
+    window.dispatchEvent(new Event(CALENDAR_CHANGED))
+  }
+
+  const holiday = getHoliday(dateKey)
+
+  return (
+    <div className="calendar-modal-backdrop" onClick={onClose}>
+      <div
+        className="calendar-modal"
+        role="dialog"
+        aria-modal="true"
+        aria-label={`${dateLabel(dateKey)} 일정`}
+        onClick={(e) => e.stopPropagation()}
+      >
+        <div className="calendar-modal-head">
+          <h3 className="calendar-modal-title">
+            {dateLabel(dateKey)}
+            {holiday && <span className="calendar-detail-holiday">{holiday}</span>}
+          </h3>
+          <div className="calendar-modal-head-actions">
+            {!form && (
+              <button type="button" className="calendar-modal-add" onClick={() => openForm()}>
+                + 일정 추가
+              </button>
+            )}
+            <button type="button" className="calendar-modal-close" onClick={onClose} aria-label="닫기">
+              ×
+            </button>
+          </div>
+        </div>
+
+        {form && (
+          <form className="calendar-form" onSubmit={handleAdd}>
+            <div className="calendar-form-times">
+              <label>
+                시작
+                <input
+                  type="time"
+                  value={form.start}
+                  onChange={(e) => updateForm('start', e.target.value)}
+                  required
+                />
+              </label>
+              <span className="calendar-form-tilde">~</span>
+              <label>
+                종료 <span className="calendar-form-optional">(선택)</span>
+                <input type="time" value={form.end} onChange={(e) => updateForm('end', e.target.value)} />
+              </label>
+            </div>
+            <input
+              type="text"
+              className="calendar-form-input"
+              placeholder="일정 이름 (예: 정보처리기사 필기 공부)"
+              value={form.title}
+              onChange={(e) => updateForm('title', e.target.value)}
+              maxLength={60}
+              autoFocus
+            />
+            <textarea
+              className="calendar-form-input"
+              placeholder="간단한 요약 (선택)"
+              value={form.summary}
+              onChange={(e) => updateForm('summary', e.target.value)}
+              rows={2}
+              maxLength={300}
+            />
+            {formError && <p className="calendar-form-error">{formError}</p>}
+            <div className="calendar-form-actions">
+              <button type="button" onClick={() => setForm(null)} disabled={saving}>
+                취소
+              </button>
+              <button type="submit" className="primary" disabled={saving}>
+                {saving ? '저장 중...' : '추가'}
+              </button>
+            </div>
+          </form>
+        )}
+
+        <ol className="calendar-timeline" ref={timelineRef}>
+          {HOURS.map((h) => (
+            <li key={h} className="calendar-hour-row" ref={(el) => (rowRefs.current[h] = el)}>
+              <span className="calendar-hour-label">{pad(h)}:00</span>
+              <div className="calendar-hour-slot">
+                {byHour[h].map((ev) => (
+                  <div key={ev.id} className="calendar-hour-event">
+                    <div className="calendar-hour-event-body">
+                      <p className="calendar-hour-event-title">{ev.title}</p>
+                      <p className="calendar-hour-event-time">
+                        {ev.start}
+                        {ev.end ? ` ~ ${ev.end}` : ''}
+                      </p>
+                      {ev.summary && <p className="calendar-hour-event-summary">{ev.summary}</p>}
+                    </div>
+                    <button
+                      type="button"
+                      className="calendar-hour-event-delete"
+                      onClick={() => handleDelete(ev)}
+                      disabled={deletingId === ev.id}
+                      aria-label={`${ev.title} 일정 삭제`}
+                      title="삭제"
+                    >
+                      ×
+                    </button>
+                  </div>
+                ))}
+                {/* 빈 시간칸을 누르면 그 시각으로 미리 채운 추가 폼을 연다 */}
+                <button
+                  type="button"
+                  className="calendar-hour-add"
+                  onClick={() => openForm(h)}
+                  aria-label={`${h}시에 일정 추가`}
+                >
+                  +
+                </button>
+              </div>
+            </li>
+          ))}
+        </ol>
+      </div>
+    </div>
   )
 }

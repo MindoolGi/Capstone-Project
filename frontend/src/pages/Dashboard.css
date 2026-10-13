@@ -219,6 +219,11 @@
   transition-delay: 0.1s;
 }
 
+.menu-group:hover .menu-sub li:nth-child(4),
+.menu-group:has(:focus-visible) .menu-sub li:nth-child(4) {
+  transition-delay: 0.15s;
+}
+
 .menu-sub a {
   display: flex;
   align-items: center;
