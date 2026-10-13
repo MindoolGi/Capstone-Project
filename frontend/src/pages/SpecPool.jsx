@@ -302,8 +302,10 @@ export default function SpecPool({ profile, onBack }) {
         level: editing.level || null,
       })
       // 이름을 기존 다른 기술명으로 바꿔서(merge) oldId/newId가 같은 행이 돼도 중복 없이
-      // 하나만 남도록, 둘 다 지우고 최신 값으로 다시 하나만 넣는다.
-      const row = { techstack_id: newId, level: editing.level, techstack: { name: trimmed } }
+      // 하나만 남도록, 둘 다 지우고 최신 값으로 다시 하나만 넣는다. 화면에 보여줄 이름은
+      // DB에 실제로 저장된 정규화된 이름으로(getOrCreateId가 "자바"→"Java"처럼 바꿔서
+      // 저장하므로, 원본 trimmed를 그대로 보여주면 새로고침 전까지 실제 값과 달라 보인다).
+      const row = { techstack_id: newId, level: editing.level, techstack: { name: normalizeTechName(trimmed) } }
       setSkills((prev) => [...prev.filter((s) => s.techstack_id !== oldId && s.techstack_id !== newId), row])
       setEditing(null)
     } catch (e) {
@@ -404,7 +406,9 @@ export default function SpecPool({ profile, onBack }) {
       if (error) throw error
 
       setSkills((prev) => {
-        const row = { techstack_id: id, level, techstack: { name: trimmed } }
+        // getOrCreateId가 "자바"→"Java"처럼 정규화해서 저장하므로, 화면에도 그 정규화된
+        // 이름을 보여준다(원본 trimmed를 보여주면 새로고침 전까지 실제 저장된 값과 달라 보임).
+        const row = { techstack_id: id, level, techstack: { name: normalizeTechName(trimmed) } }
         return prev.some((s) => s.techstack_id === id) ? prev.map((s) => (s.techstack_id === id ? row : s)) : [...prev, row]
       })
       setNewSkill(EMPTY_SKILL)

@@ -164,36 +164,61 @@ AI 챗봇 — 취업 컨설턴트 역할. 채용공고 질문이면 Gemini가 `s
 
 ### `POST /api/roadmap` (로드맵 생성)
 
-목표 공고(`job_id`)의 `jobtech`(요구 기술)와 내 `usertech`(마스터 풀)를 비교해 부족한 기술을 뽑고,
-Gemini가 자연어로 설명한다. 부족한 기술은 `roadmap` 테이블에 단계별로 저장됨 — 다시 생성하면
-이전 로드맵은 삭제 후 교체. 설명에는 `company_tags`뿐 아니라 `acceptedprofile`(공고
-description+company_tags를 Gemini로 분석해 "이 회사/직무가 중시하는 가치"를 합성한 결과 —
-공고당 한 번만 만들어서 캐싱, 2026-10 완성)도 같이 들어간다. 자격증 추천은 `roadmap` 테이블에
-`cert_id` 컬럼이 없어 범위 밖.
+목표 공고(`job_id`)의 `jobtech`(요구 기술)와 내 `usertech`(마스터 풀, 또는 `resume_id`를 주면 그
+이력서의 부분집합)를 비교해 부족한 기술을 뽑고, Gemini가 자연어로 설명한다. 부족한 기술은
+`roadmap` 테이블에 단계별로 저장됨 — 다시 생성하면 이전 로드맵은 삭제 후 교체하되, 같은
+기술이면 완료 체크(`is_completed`)는 이어간다(프론트가 목표기업을 열 때마다 매번 자동으로
+재호출함 — 2026-10 변경, 아래 참고). 설명에는
+`company_tags`뿐 아니라 `acceptedprofile`(공고 description+company_tags를 Gemini로 분석해
+"이 회사/직무가 중시하는 가치"를 합성한 결과 — 공고당 한 번만 만들어서 캐싱, 2026-10 완성)도
+같이 들어간다. 자격증 추천은 `roadmap` 테이블에 `cert_id` 컬럼이 없어 범위 밖.
 
-요청: `{ "job_id": 12227 }`
+`resume_id`(선택, 2026-10 추가): 넘기면 갭 분석이 유저 전체 마스터 풀이 아니라 그 이력서가
+포함한 기술(`resume_usertech`)만 기준으로 계산된다("이 이력서를 냈을 때" 기준). 다른 유저의
+이력서 id를 넣으면 서버가 소유 확인 후 조용히 무시(전체 마스터 풀로 폴백)한다. `roadmap_summary`
+에 같이 저장돼서 다시 열 때도 어떤 이력서였는지 복원됨.
+
+요청: `{ "job_id": 12227, "resume_id": 4 }` (`resume_id` 생략 가능)
 응답:
 ```json
 { "explanation": "Django와 Python은 탄탄하게 갖추셨고, GitHub·MySQL 경험을 보완하시면...",
-  "steps": [{ "id": 3, "techId": 17, "techName": "GitHub", "stepOrder": 1, "isCompleted": false }] }
+  "steps": [{ "id": 3, "techId": 17, "techName": "GitHub", "stepOrder": 1, "isCompleted": false }],
+  "resumeId": 4 }
 ```
 공고를 못 찾으면 `404`. 이미 요구 기술을 다 갖췄으면 `steps: []` + 격려 메시지.
 
 ### `POST /api/roadmap/learning` (추천학습 — 기술별 구체적 학습 To-Do 생성, 2026-10 추가)
 
 위 로드맵(`roadmap` 테이블)이 "무엇이 부족한지"를 뽑는다면, 이건 그 각 기술을 "어떻게" 공부하면
-좋을지 Gemini가 기술당 2~4개씩 구체적인 할 일을 만든다 — **먼저 `POST /api/roadmap`을 한 번
-돌려서 `roadmap`에 부족한 기술이 있어야** 의미가 있다(여기서 갭 분석을 다시 하지 않음). 결과는
-`learning_todo` 테이블((user_id, job_id) 여러 행, 기술당 여러 할 일)에 저장되고, 다시 생성하면
-이전 것은 삭제 후 교체. 조회/완료 토글은 `roadmap`과 같은 패턴으로 프론트가 Supabase를 직접
+좋을지 Gemini가 구체적인 할 일을 만든다(`category: "tech"`). **강의 계획서 형태(2026-10
+추가)** — 기술마다 "학습"(핵심 개념) → "실습"(손 연습) → "미니 프로젝트"(결과물) 2~3단계
+(`stage` 필드)로 나뉘고, 각 단계 안에 1~3개씩 할 일이 들어간다 — **먼저 `POST /api/roadmap`을
+한 번 돌려서 `roadmap`에 부족한 기술이 있어야** 의미가 있다(여기서 갭 분석을 다시 하지 않음).
+결과는 `learning_todo` 테이블((user_id, job_id) 여러 행)에 저장되고, 다시 생성하면 이전
+것은 삭제 후 교체. 조회/완료 토글은 `roadmap`과 같은 패턴으로 프론트가 Supabase를 직접
 호출(RLS로 본인 것만).
+
+**자격증/프로젝트 추천(`category: "certificate"`/`"project"`, 2026-10 추가)**: 부족한 기술
+할 일과 별도로, `acceptedprofile`(이 회사/직무가 중시하는 가치, 비교분석이 이미 합성해둔 걸
+재사용 — 없으면 이 호출에서 새로 합성)을 근거로 도움이 될 만한 자격증/프로젝트 아이디어를
+각 1~3개씩 질적으로 제안한다(`techId`/`techName`은 빈 값). `jobtech` 같은 공고↔자격증 구조화
+데이터가 없어서 "개수가 몇 개 필요하다" 같은 수치는 절대 말하지 않음(CLAUDE.md 6번 항목
+원칙) — "도움이 될 수 있다" 수준의 제안만.
 
 요청: `{ "job_id": 12227 }`
 응답:
 ```json
-{ "todos": [{ "id": 5, "techId": 17, "techName": "GitHub", "content": "GitHub Actions로 간단한 CI 파이프라인 만들어보기", "stepOrder": 1, "isCompleted": false }] }
+{ "todos": [
+  { "id": 5, "techId": 17, "techName": "GitHub", "category": "tech", "stage": "학습", "content": "(1일) GitHub 기본 개념과 저장소 구조 이해하기", "stepOrder": 1, "isCompleted": false },
+  { "id": 6, "techId": 17, "techName": "GitHub", "category": "tech", "stage": "실습", "content": "(1일) 간단한 저장소를 만들어 커밋/푸시 연습하기", "stepOrder": 2, "isCompleted": false },
+  { "id": 7, "techId": 17, "techName": "GitHub", "category": "tech", "stage": "미니 프로젝트", "content": "(2일) GitHub Actions로 간단한 CI 파이프라인 만들어보기", "stepOrder": 3, "isCompleted": false },
+  { "id": 8, "techId": null, "techName": "", "category": "certificate", "stage": null, "content": "정보처리기사 — 기초 체계를 보여주는 데 도움될 수 있어요", "stepOrder": 4, "isCompleted": false }
+] }
 ```
-부족한 기술이 없으면(비교분석을 아직 안 돌렸거나 이미 다 갖춘 경우) `todos: []`, Gemini 호출 없이 바로 반환.
+부족한 기술도 없고 회사 분석 근거도 없으면 `todos: []`, Gemini 호출 없이 바로 반환.
+`stage`는 `category: "tech"`일 때만 채워지고(`certificate`/`project`는 항상 `null`), 예전에
+생성된 행은 이 필드 추가 전이라 `null`일 수 있다 — 프론트는 그 경우 평평한 체크리스트로
+보여준다(하위 호환).
 
 ### `POST /api/parse-pdf` (이력서 PDF 분석)
 

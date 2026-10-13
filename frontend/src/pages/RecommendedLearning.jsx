@@ -3,17 +3,45 @@ import { supabase } from '../supabaseClient'
 import './Roadmap.css'
 import './RecommendedLearning.css'
 
+// Gemini 응답을 기다리는 동안 보여줄 점 3개짜리 타이핑 인디케이터 — Roadmap.css의
+// .roadmap-loading-dots 애니메이션을 그려주는 마크업만 담당한다(Compare.jsx와 동일).
+function LoadingDots() {
+  return (
+    <span className="roadmap-loading-dots">
+      <span />
+      <span />
+      <span />
+    </span>
+  )
+}
+
 // "취업 로드맵 → 추천학습" 화면.
 // 비교분석(roadmap 테이블)이 "어떤 기술이 부족한지"를 보여준다면, 여기는 그 각 기술을
 // "어떻게" 공부하면 좋을지 frontend/api/roadmap.py(POST /api/roadmap/learning)가 Gemini로
-// 만들어주는 구체적인 실행 항목(기술당 2~4개)을 체크리스트로 보여준다. 비교분석을 먼저
+// 만들어주는 구체적인 실행 항목을 체크리스트로 보여준다. 비교분석을 먼저
 // 한 번 돌려서 부족한 기술이 roadmap에 있어야 생성할 수 있다 — 여기서 갭 분석을 다시
 // 하지 않는다. 캘린더(조원이 추가한 Calendar.jsx) 연동은 이번 버전 범위 밖(일정 저장용
 // 테이블 자체가 아직 없음) — 나중 단계로 미룸.
+// 강의 계획서 형태(2026-10 추가): 기술당 할 일이 전부 평평하게 나열돼서 "강의 계획서처럼
+// 학습, 실습 이런식으로 나오는걸 생각했는데"라는 사용자 요청으로, 기술마다
+// "학습"/"실습"/"미니 프로젝트" 2~3단계(learning_todo.stage)로 나뉜 형태로 바뀜 — 과목
+// 블록 상세를 열면 그 기술 안에서 단계별 소제목으로 또 한 번 묶여서 보인다.
+// 자격증/프로젝트 추천(2026-10 추가): "결국 이력서를 회사가 합격할만하게 만들어줘야"
+// 한다는 사용자 요청으로, 기술 할 일 밑에 learning_todo.category(='tech'/'certificate'/
+// 'project')로 구분해 자격증·프로젝트 아이디어도 같이 보여준다. jobtech 같은 구조화된
+// 비교 데이터가 없어서 "개수"는 말하지 않고 질적 제안만(CLAUDE.md 6번 항목 원칙).
+// 목표기업/과목 블록 화면(2026-10 추가): 처음엔 상단 드롭다운으로 목표기업을 고르고 그
+// 안의 기술/자격증/프로젝트 그룹을 전부 펼쳐서 한 화면에 쭉 보여줬는데, 사용자가
+// "추천학습도 비교분석처럼 공고별로 블록 만들어서 들어가도록" + "각 과목별로 블록을
+// 만들어서 해당 블록 누르면 나오도록" 요청 — Compare.jsx(비교분석)와 똑같은 "목록 →
+// 클릭 → 상세" 패턴을 두 단계로 적용: activeJobId 없으면 목표기업 블록 목록, 있으면 그
+// 안에서 activeGroupKey 없으면 과목(기술명/"추천 자격증"/"추천 프로젝트 경험") 블록
+// 목록, 있으면 그 블록의 체크리스트. "뒤로"는 항상 한 단계씩만 올라간다.
 export default function RecommendedLearning({ profile, onBack }) {
   const [targets, setTargets] = useState(null) // null=로딩 중, [] = 아직 없음
   const [activeJobId, setActiveJobId] = useState(null)
   const [todos, setTodos] = useState(null) // null=로딩 중
+  const [activeGroupKey, setActiveGroupKey] = useState(null) // null=과목 블록 목록, 아니면 그 블록 상세
   const [hasGap, setHasGap] = useState(false) // 이 공고에 비교분석이 뽑아둔 부족한 기술이 있는지
   const [actionError, setActionError] = useState('')
   const [generating, setGenerating] = useState(false)
@@ -44,13 +72,14 @@ export default function RecommendedLearning({ profile, onBack }) {
   const openTarget = async (jobId) => {
     setActiveJobId(jobId)
     setTodos(null)
+    setActiveGroupKey(null)
     setActionError('')
     setGenerateError('')
 
     const [todoRes, gapRes] = await Promise.all([
       supabase
         .from('learning_todo')
-        .select('id, tech_id, content, step_order, is_completed, techstack(name)')
+        .select('id, tech_id, category, stage, content, step_order, is_completed, techstack(name)')
         .eq('user_id', profile.id)
         .eq('job_id', jobId)
         .order('step_order', { ascending: true }),
@@ -64,10 +93,9 @@ export default function RecommendedLearning({ profile, onBack }) {
     setHasGap((gapRes.data ?? []).length > 0)
   }
 
+  // 목표기업 블록을 직접 눌러야 열린다 — Compare.jsx와 같은 이유로 자동 오픈하지 않는다.
   useEffect(() => {
-    loadTargets().then((list) => {
-      if (list && list.length > 0) openTarget(list[0].jobId)
-    })
+    loadTargets()
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [profile?.id])
 
@@ -94,12 +122,15 @@ export default function RecommendedLearning({ profile, onBack }) {
         (body.todos ?? []).map((t) => ({
           id: t.id,
           tech_id: t.techId,
+          category: t.category,
+          stage: t.stage,
           content: t.content,
           step_order: t.stepOrder,
           is_completed: t.isCompleted,
           techstack: { name: t.techName },
         }))
       )
+      setActiveGroupKey(null) // 재생성하면 내용이 바뀌니 블록 목록으로 돌아간다
     } catch (e) {
       setGenerateError(e.message)
     } finally {
@@ -117,10 +148,21 @@ export default function RecommendedLearning({ profile, onBack }) {
     }
   }
 
+  const closeJobDetail = () => {
+    setActiveJobId(null)
+    setTodos(null)
+    setActiveGroupKey(null)
+    setHasGap(false)
+    setGenerateError('')
+  }
+
   // 기술명 기준으로 묶어서 "기술 소제목 + 그 밑에 할 일 체크리스트" 형태로 보여준다.
+  // 자격증/프로젝트(category='certificate'/'project')는 기술에 안 묶이는 별도 제안이라
+  // 여기 그룹핑에서 빼고 각자 따로 뽑는다.
   const grouped = useMemo(() => {
     const map = new Map()
     for (const t of todos ?? []) {
+      if ((t.category ?? 'tech') !== 'tech') continue
       const name = t.techstack?.name ?? ''
       if (!map.has(name)) map.set(name, [])
       map.get(name).push(t)
@@ -128,68 +170,84 @@ export default function RecommendedLearning({ profile, onBack }) {
     return [...map.entries()]
   }, [todos])
 
+  const certItems = useMemo(() => (todos ?? []).filter((t) => t.category === 'certificate'), [todos])
+  const projectItems = useMemo(() => (todos ?? []).filter((t) => t.category === 'project'), [todos])
+
+  // 과목별 블록 목록 — 기술명 하나당 블록 하나, 자격증/프로젝트는 있을 때만 블록 하나씩 더.
+  const blocks = useMemo(() => {
+    const list = grouped.map(([techName, items]) => ({ key: `tech:${techName}`, label: techName, items }))
+    if (certItems.length > 0) list.push({ key: 'certificate', label: '🎓 추천 자격증', items: certItems })
+    if (projectItems.length > 0) list.push({ key: 'project', label: '🚀 추천 프로젝트 경험', items: projectItems })
+    return list
+  }, [grouped, certItems, projectItems])
+
+  const activeBlock = blocks.find((b) => b.key === activeGroupKey)
   const activeTarget = targets?.find((t) => t.jobId === activeJobId)
 
-  return (
-    <section className="panel cream roadmap">
-      <div className="roadmap-topbar">
-        <h2 className="roadmap-title">추천학습</h2>
-        <div className="roadmap-topbar-controls">
-          {targets && targets.length > 0 && (
-            <select
-              className="roadmap-select"
-              value={activeJobId ?? ''}
-              onChange={(e) => openTarget(Number(e.target.value))}
-              disabled={generating}
-            >
-              {targets.map((t) => (
-                <option key={t.jobId} value={t.jobId}>
-                  {t.companyName} · {t.title}
-                </option>
-              ))}
-            </select>
-          )}
-          <button type="button" className="roadmap-back" onClick={onBack}>
-            뒤로
-          </button>
-        </div>
-      </div>
+  // 블록 상세(기술 하나) 안에서 "학습"/"실습"/"미니 프로젝트" 단계별로 다시 묶는다 —
+  // stage가 없는(예전에 생성됐거나 자격증/프로젝트 블록) 경우엔 그냥 평평하게 보여준다.
+  const activeBlockStages = useMemo(() => {
+    const items = activeBlock?.items ?? []
+    if (items.length === 0 || items.every((i) => !i.stage)) return null
+    const map = new Map()
+    for (const item of items) {
+      const stage = item.stage || ''
+      if (!map.has(stage)) map.set(stage, [])
+      map.get(stage).push(item)
+    }
+    return [...map.entries()]
+  }, [activeBlock])
 
-      {actionError && <p className="roadmap-error">{actionError}</p>}
-      {generateError && <p className="roadmap-error">{generateError}</p>}
-
-      {targets === null ? (
-        <p className="roadmap-empty">불러오는 중...</p>
-      ) : targets.length === 0 ? (
-        <p className="roadmap-empty">
-          아직 설정한 목표 기업이 없어요. "비교분석"에서 먼저 공고를 분석해보세요.
-        </p>
-      ) : (
-        <>
-          <div className="roadmap-banner">
-            {activeTarget?.companyName} · {activeTarget?.title}
+  // 목표기업을 고른 상태 — 과목 블록 목록 또는 그중 하나의 상세를 보여준다. "뒤로"는
+  // 목표기업 블록 목록으로 돌아간다(closeJobDetail).
+  if (activeJobId) {
+    return (
+      <section className="panel cream roadmap">
+        <div className="roadmap-topbar">
+          <h2 className="roadmap-title">추천학습</h2>
+          <div className="roadmap-topbar-controls">
+            <button type="button" className="roadmap-back" onClick={closeJobDetail}>
+              뒤로
+            </button>
           </div>
+        </div>
 
-          {todos === null ? (
-            <p className="roadmap-empty">불러오는 중...</p>
-          ) : !hasGap ? (
-            <p className="roadmap-empty">
-              이 공고는 비교분석에서 뽑아둔 부족한 기술이 없어요. 먼저 "비교분석"에서 분석을 진행해보세요.
-            </p>
-          ) : generating ? (
-            <p className="roadmap-empty">학습 계획을 만들고 있어요. 잠시만 기다려주세요...</p>
-          ) : todos.length === 0 ? (
-            <div className="learning-start">
-              <p className="roadmap-empty">아직 학습 계획을 안 만들었어요.</p>
-              <button type="button" onClick={() => generate(activeJobId)}>
-                학습 계획 생성하기
+        {actionError && <p className="roadmap-error">{actionError}</p>}
+        {generateError && <p className="roadmap-error">{generateError}</p>}
+
+        <div className="roadmap-banner">
+          {activeTarget?.companyName} · {activeTarget?.title}
+        </div>
+
+        {todos === null ? (
+          <p className="roadmap-empty">불러오는 중...</p>
+        ) : !hasGap ? (
+          <p className="roadmap-empty">
+            이 공고는 비교분석에서 뽑아둔 부족한 기술이 없어요. 먼저 "비교분석"에서 분석을 진행해보세요.
+          </p>
+        ) : generating ? (
+          <p className="roadmap-empty roadmap-loading">
+            학습 계획을 만들고 있어요<LoadingDots />
+          </p>
+        ) : todos.length === 0 ? (
+          <div className="learning-start">
+            <p className="roadmap-empty">아직 학습 계획을 안 만들었어요.</p>
+            <button type="button" onClick={() => generate(activeJobId)}>
+              학습 계획 생성하기
+            </button>
+          </div>
+        ) : activeBlock ? (
+          <>
+            <div className="roadmap-topbar">
+              <h3 className="roadmap-section-title">{activeBlock.label}</h3>
+              <button type="button" className="roadmap-back" onClick={() => setActiveGroupKey(null)}>
+                뒤로
               </button>
             </div>
-          ) : (
-            <>
-              {grouped.map(([techName, items]) => (
-                <div className="learning-group" key={techName}>
-                  <h3 className="learning-group-title">{techName}</h3>
+            {activeBlockStages ? (
+              activeBlockStages.map(([stage, items]) => (
+                <div className="learning-stage" key={stage}>
+                  {stage && <h4 className="learning-stage-title">{stage}</h4>}
                   <ul className="roadmap-steps">
                     {items.map((todo) => (
                       <li key={todo.id} className={todo.is_completed ? 'roadmap-step done' : 'roadmap-step'}>
@@ -201,16 +259,84 @@ export default function RecommendedLearning({ profile, onBack }) {
                     ))}
                   </ul>
                 </div>
-              ))}
+              ))
+            ) : (
+              <ul className="roadmap-steps">
+                {activeBlock.items.map((todo) => (
+                  <li key={todo.id} className={todo.is_completed ? 'roadmap-step done' : 'roadmap-step'}>
+                    <label>
+                      <input type="checkbox" checked={todo.is_completed} onChange={() => toggleTodo(todo)} />
+                      <span>{todo.content}</span>
+                    </label>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </>
+        ) : (
+          <>
+            <ul className="roadmap-target-list">
+              {blocks.map((b) => {
+                const completed = b.items.filter((i) => i.is_completed).length
+                return (
+                  <li key={b.key} className="roadmap-target-row">
+                    <button type="button" className="roadmap-target-body" onClick={() => setActiveGroupKey(b.key)}>
+                      <span className="roadmap-target-title">{b.label}</span>
+                      <span className="roadmap-target-value">
+                        {completed}/{b.items.length} 완료
+                      </span>
+                    </button>
+                  </li>
+                )
+              })}
+            </ul>
 
-              <div className="roadmap-detail-actions">
-                <button type="button" onClick={() => generate(activeJobId)} disabled={generating}>
-                  다시 생성하기
+            <div className="roadmap-detail-actions">
+              <button type="button" onClick={() => generate(activeJobId)} disabled={generating}>
+                다시 생성하기
+              </button>
+            </div>
+          </>
+        )}
+      </section>
+    )
+  }
+
+  // 목표기업을 아직 안 고른 상태 — 비교분석의 "목표기업 목록"과 같은 블록 목록.
+  return (
+    <section className="panel cream roadmap">
+      <div className="roadmap-topbar">
+        <h2 className="roadmap-title">추천학습</h2>
+        <div className="roadmap-topbar-controls">
+          <button type="button" className="roadmap-back" onClick={onBack}>
+            뒤로
+          </button>
+        </div>
+      </div>
+
+      {actionError && <p className="roadmap-error">{actionError}</p>}
+
+      {targets === null ? (
+        <p className="roadmap-empty">불러오는 중...</p>
+      ) : targets.length === 0 ? (
+        <p className="roadmap-empty">
+          아직 설정한 목표 기업이 없어요. "비교분석"에서 먼저 공고를 분석해보세요.
+        </p>
+      ) : (
+        <div className="roadmap-target-list-section">
+          <h3 className="roadmap-section-title">목표기업 목록</h3>
+          <ul className="roadmap-target-list">
+            {targets.map((t) => (
+              <li key={t.jobId} className="roadmap-target-row">
+                <button type="button" className="roadmap-target-body" onClick={() => openTarget(t.jobId)}>
+                  <span className="roadmap-target-title">
+                    {t.companyName} · {t.title}
+                  </span>
                 </button>
-              </div>
-            </>
-          )}
-        </>
+              </li>
+            ))}
+          </ul>
+        </div>
       )}
     </section>
   )

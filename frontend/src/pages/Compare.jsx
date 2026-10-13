@@ -2,6 +2,18 @@ import { useEffect, useState } from 'react'
 import { supabase } from '../supabaseClient'
 import './Roadmap.css'
 
+// Gemini 응답을 기다리는 동안 보여줄 점 3개짜리 타이핑 인디케이터 — Roadmap.css의
+// .roadmap-loading-dots 애니메이션을 그려주는 마크업만 담당한다.
+function LoadingDots() {
+  return (
+    <span className="roadmap-loading-dots">
+      <span />
+      <span />
+      <span />
+    </span>
+  )
+}
+
 // "취업 로드맵 → 비교분석" 화면.
 // 2026-10에 한 번 "목표기업 설정"(검색/선택)과 "비교분석"(분석/체크리스트)을 별개 메뉴로
 // 쪼갰다가, 실제로 써보니 "목표기업 설정"이 검색해서 고르면 바로 비교분석으로 넘기기만
@@ -24,6 +36,13 @@ export default function Compare({ profile, openJobId, onOpenJobIdConsumed, onBac
   // 기존 로드맵을 다시 열 때도 정확히 복원된다.
   const [hasRequirements, setHasRequirements] = useState(true)
   const [actionError, setActionError] = useState('')
+
+  // 어떤 이력서(부분집합) 기준으로 분석할지 — null이면 유저 전체 마스터 풀을 본다(기존
+  // 동작, 이력서가 아직 없는 경우 등). resumes는 이력서 목록(선택용), selectedResumeId는
+  // 지금 선택돼 있는 값 — 새 목표기업을 추가할 때도, 기존 걸 다시 분석할 때도 이 값을
+  // 그대로 /api/roadmap에 보낸다.
+  const [resumes, setResumes] = useState([])
+  const [selectedResumeId, setSelectedResumeId] = useState(null)
 
   const [keyword, setKeyword] = useState('')
   const [debouncedKeyword, setDebouncedKeyword] = useState('')
@@ -69,6 +88,28 @@ export default function Compare({ profile, openJobId, onOpenJobIdConsumed, onBac
       cancelled = true
     }
   }, [debouncedKeyword])
+
+  // 이력서 목록은 한 번만 불러와서 선택지로 쓴다 — 기본 이력서(is_default)가 있으면 그걸,
+  // 없으면 가장 먼저 만든 이력서를 처음 선택값으로 깔아둔다(Dashboard.jsx "내 커리어"와
+  // 같은 기본값 규칙).
+  useEffect(() => {
+    if (!profile?.id) return
+    supabase
+      .from('resume')
+      .select('id, title, is_default')
+      .eq('user_id', profile.id)
+      .order('id', { ascending: true })
+      .then(({ data, error }) => {
+        if (error) {
+          setActionError(error.message)
+          return
+        }
+        const list = data ?? []
+        setResumes(list)
+        const defaultResume = list.find((r) => r.is_default) ?? list[0]
+        setSelectedResumeId((prev) => prev ?? defaultResume?.id ?? null)
+      })
+  }, [profile?.id])
 
   const loadTargets = async () => {
     if (!profile?.id) return
@@ -116,6 +157,13 @@ export default function Compare({ profile, openJobId, onOpenJobIdConsumed, onBac
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [profile?.id, openJobId])
 
+  // 목표기업을 열 때마다 매번 자동으로 다시 분석한다(사용자 요청: "매번 다시 분석을 누르기
+  // 귀찮은데 매번 들어갈때마다 분석하게 해주라") — 캐시된 예전 결과만 보여주면 그 사이
+  // "경력 수정"에서 기술을 추가해도 반영이 안 돼서 "스펙에 AWS를 추가했는데 비교분석이
+  // 인식을 못 한다"처럼 보이는 문제가 생긴다(버그라기보다 캐시가 안 새로고침된 것 —
+  // 실제로 추가한 기술이 이 목표기업에 연결된 이력서에도 포함돼 있는지는 확인 필요).
+  // 어떤 이력서로 분석했었는지는 그대로 유지해야 하니 resume_id만 먼저 가볍게 조회하고
+  // 그 값으로 generate를 호출한다(완료 체크는 generate_roadmap이 같은 기술이면 이어감).
   const openTarget = async (jobId) => {
     setActiveJobId(jobId)
     setExplanation('')
@@ -123,36 +171,20 @@ export default function Compare({ profile, openJobId, onOpenJobIdConsumed, onBac
     setSteps(null)
     setActionError('')
 
-    const [{ data, error }, summaryRes] = await Promise.all([
-      supabase
-        .from('roadmap')
-        .select('id, step_order, is_completed, techstack(name)')
-        .eq('user_id', profile.id)
-        .eq('job_id', jobId)
-        .order('step_order', { ascending: true }),
-      supabase
-        .from('roadmap_summary')
-        .select('explanation, has_requirements')
-        .eq('user_id', profile.id)
-        .eq('job_id', jobId)
-        .maybeSingle(),
-    ])
-    if (error) {
-      setActionError(error.message)
-      return
-    }
-    setSteps(data ?? [])
+    const { data: summaryRow } = await supabase
+      .from('roadmap_summary')
+      .select('resume_id')
+      .eq('user_id', profile.id)
+      .eq('job_id', jobId)
+      .maybeSingle()
 
-    // roadmap_summary 조회 실패/없음은 조용히 무시한다 — 설명 없이 체크리스트만 보이는
-    // 정도라 치명적이지 않고(아주 옛날에 생성해서 요약이 없는 경우 등), "다시 분석하기"를
-    // 누르면 바로 채워진다.
-    if (!summaryRes.error && summaryRes.data) {
-      setExplanation(summaryRes.data.explanation || '')
-      setHasRequirements(summaryRes.data.has_requirements ?? true)
-    }
+    await generate(jobId, summaryRow?.resume_id ?? null)
   }
 
-  const generate = async (jobId) => {
+  // resumeIdOverride를 안 주면 지금 드롭다운에 선택된 값(selectedResumeId)을 그대로 쓴다 —
+  // 드롭다운 onChange에서는 state 갱신이 비동기라 그 자리에서 바로 못 읽으니 override로 넘긴다.
+  const generate = async (jobId, resumeIdOverride) => {
+    const resumeId = resumeIdOverride !== undefined ? resumeIdOverride : selectedResumeId
     setGenerating(true)
     setGenerateError('')
     try {
@@ -163,7 +195,7 @@ export default function Compare({ profile, openJobId, onOpenJobIdConsumed, onBac
           'Content-Type': 'application/json',
           Authorization: `Bearer ${sessionData.session?.access_token ?? ''}`,
         },
-        body: JSON.stringify({ job_id: jobId }),
+        body: JSON.stringify({ job_id: jobId, resume_id: resumeId }),
       })
       const body = await res.json().catch(() => null)
       if (!res.ok) {
@@ -175,6 +207,7 @@ export default function Compare({ profile, openJobId, onOpenJobIdConsumed, onBac
       setActiveJobId(jobId)
       setExplanation(body.explanation)
       setHasRequirements(body.hasRequirements)
+      setSelectedResumeId(body.resumeId ?? null)
       setSteps(
         (body.steps ?? []).map((s) => ({
           id: s.id,
@@ -227,6 +260,32 @@ export default function Compare({ profile, openJobId, onOpenJobIdConsumed, onBac
   const completionPct =
     activeTarget && activeTarget.total > 0 ? Math.round((activeTarget.completed / activeTarget.total) * 100) : null
 
+  // "이 이력서를 냈을 때" 기준으로 분석하기 위한 선택 — 바꾸는 즉시(상세 화면에서는) 그
+  // 이력서로 다시 분석한다. 목록 화면(새 목표기업 추가)에서는 다음에 검색 결과를 클릭할 때
+  // 반영된다. 이력서가 하나도 없으면 전체 마스터 풀만 쓸 수 있어서 드롭다운 자체를 숨긴다.
+  const resumeSelect = resumes.length > 0 && (
+    <label className="roadmap-resume-select">
+      <span>이력서</span>
+      <select
+        value={selectedResumeId ?? ''}
+        onChange={(e) => {
+          const id = e.target.value === '' ? null : Number(e.target.value)
+          setSelectedResumeId(id)
+          if (activeJobId) generate(activeJobId, id)
+        }}
+        disabled={generating}
+      >
+        <option value="">전체 보유 스펙 (이력서 미지정)</option>
+        {resumes.map((r) => (
+          <option key={r.id} value={r.id}>
+            {r.title}
+            {r.is_default ? ' (기본)' : ''}
+          </option>
+        ))}
+      </select>
+    </label>
+  )
+
   // 목표기업 목록에서 블록을 누르면(openTarget) ResumeList→Resume처럼 이 화면 자체가
   // "목록" 모드에서 "상세분석" 모드로 완전히 전환된다(모달 팝업이 아니라, MyPage.jsx의
   // 이력서 목록→편집 전환과 같은 느낌 — 사용자가 명시적으로 요청한 방식). 상세분석의
@@ -237,6 +296,7 @@ export default function Compare({ profile, openJobId, onOpenJobIdConsumed, onBac
         <div className="roadmap-topbar">
           <h2 className="roadmap-title">비교분석</h2>
           <div className="roadmap-topbar-controls">
+            {resumeSelect}
             <button type="button" className="roadmap-back" onClick={closeDetail}>
               뒤로
             </button>
@@ -244,6 +304,7 @@ export default function Compare({ profile, openJobId, onOpenJobIdConsumed, onBac
         </div>
 
         {actionError && <p className="roadmap-error">{actionError}</p>}
+        {generateError && <p className="roadmap-error">{generateError}</p>}
 
         <div className="roadmap-banner">
           {activeTarget?.companyName} · {activeTarget?.title}
@@ -269,7 +330,9 @@ export default function Compare({ profile, openJobId, onOpenJobIdConsumed, onBac
           <div className="roadmap-card-body">
             <div className="roadmap-checklist-col">
               {steps === null ? (
-                <p className="roadmap-empty">불러오는 중...</p>
+                <p className="roadmap-empty roadmap-loading">
+                  분석 중이에요<LoadingDots />
+                </p>
               ) : steps.length === 0 && !hasRequirements ? (
                 <p className="roadmap-empty">
                   이 공고는 요구 기술 정보가 등록돼 있지 않아서 비교 분석을 할 수 없어요. 다른 공고를 선택해보세요.
@@ -301,7 +364,14 @@ export default function Compare({ profile, openJobId, onOpenJobIdConsumed, onBac
           </div>
         </div>
 
-        {generating && <p className="roadmap-empty">다시 분석 중이에요. 잠시만 기다려주세요...</p>}
+        {/* steps===null일 때 이미 위 체크리스트 자리에 같은 로딩 표시가 떠서, 여기선
+            "다시 분석하기"로 기존 내용이 남아있는 상태에서 재생성할 때만 보여준다 —
+            둘 다 뜨면 로딩 표시가 중복돼 보인다. */}
+        {generating && steps !== null && (
+          <p className="roadmap-empty roadmap-loading">
+            다시 분석 중이에요<LoadingDots />
+          </p>
+        )}
 
         <div className="roadmap-detail-actions">
           <button type="button" onClick={() => generate(activeJobId)} disabled={generating}>
@@ -334,6 +404,7 @@ export default function Compare({ profile, openJobId, onOpenJobIdConsumed, onBac
 
       <div className="roadmap-search">
         <h3 className="roadmap-section-title">새 목표기업 추가</h3>
+        {resumeSelect}
         <input
           type="text"
           placeholder="회사명 또는 직무명으로 검색"
@@ -395,7 +466,11 @@ export default function Compare({ profile, openJobId, onOpenJobIdConsumed, onBac
         )}
       </div>
 
-      {generating && <p className="roadmap-empty">분석 중이에요. 잠시만 기다려주세요...</p>}
+      {generating && (
+        <p className="roadmap-empty roadmap-loading">
+          분석 중이에요<LoadingDots />
+        </p>
+      )}
     </section>
   )
 }

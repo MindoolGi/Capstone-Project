@@ -1,14 +1,18 @@
-/* 패널/상단바/빈 상태/체크리스트(.roadmap-steps, .roadmap-step)는 Roadmap.css를 그대로
-   재사용하고, 기술별로 묶어서 보여주는 소제목만 여기서 따로 정의한다. */
-.learning-group {
+/* 패널/상단바/빈 상태/체크리스트(.roadmap-steps, .roadmap-step)와 과목별 블록 목록
+   (.roadmap-target-list 등)은 Roadmap.css를 그대로 재사용한다. 기술 블록 상세 안에서
+   "학습"/"실습"/"미니 프로젝트" 단계를 나누는 소제목만 여기서 따로 정의한다(강의
+   계획서처럼 보이게 — 사용자 요청, 2026-10). */
+.learning-stage {
   margin-bottom: 18px;
 }
 
-.learning-group-title {
+.learning-stage-title {
   margin: 0 0 8px;
-  font-size: 15px;
-  font-weight: 600;
+  font-size: 13px;
+  font-weight: 700;
   color: var(--text-strong);
+  padding-bottom: 4px;
+  border-bottom: 1px dashed var(--border-dashed);
 }
 
 .learning-start {

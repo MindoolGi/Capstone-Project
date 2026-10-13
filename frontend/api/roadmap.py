@@ -34,9 +34,20 @@ roadmap_summary 테이블((user_id, job_id) 기준 1행)에 매 생성마다 ups
 
 추천학습(2026-10 추가): POST /api/roadmap/learning — roadmap(비교분석)이 "무엇이 부족한지"를
 보여준다면, 이건 그 각 기술을 "어떻게" 공부하면 좋을지 Gemini가 만들어주는 구체적인 실행
-항목(기술당 2~4개)이다. roadmap을 다시 분석하지 않고, 이미 저장된 부족한 기술 목록을 그대로
-읽어서 learning_todo 테이블에 저장한다(docs/supabase_schema.sql 16번 항목) — 그래서 비교분석을
-먼저 한 번 돌려야 의미가 있다. 캘린더(조원이 추가한 Calendar.jsx) 연동은 이번 버전 범위 밖.
+항목이다. 기술마다 "학습/실습/미니 프로젝트" 2~3단계(learning_todo.stage)로 나뉜 강의
+계획서 형태로 준다(2026-10 추가 — 사용자가 "강의 계획서처럼 학습, 실습 이런식으로"라고
+요청, docs/supabase_schema.sql 19번 항목). roadmap을 다시 분석하지 않고, 이미 저장된
+부족한 기술 목록을 그대로 읽어서 learning_todo 테이블에 저장한다(docs/supabase_schema.sql
+16번 항목) — 그래서 비교분석을 먼저 한 번 돌려야 의미가 있다. 캘린더(조원이 추가한
+Calendar.jsx) 연동은 이번 버전 범위 밖.
+
+이력서 연결(2026-10 추가): POST /api/roadmap에 resume_id를 같이 보내면, 갭 분석이 유저 전체
+마스터 풀(usertech)이 아니라 그 이력서가 포함한 부분집합(resume_usertech)만 기준으로
+possessed/gap을 계산한다(_gap_analysis) — "이 이력서를 냈을 때" 기준으로 보기 위함
+(docs/supabase_schema.sql 11번 항목에서 설계만 해두고 미뤄뒀던 부분, 17번 항목에서 완성).
+resume_id가 없으면 기존처럼 전체 마스터 풀을 본다(하위 호환). roadmap_summary에 같이
+저장해서 다시 열 때도 어떤 이력서였는지 복원된다. _resolve_resume_id가 요청의 resume_id가
+진짜 그 유저 소유인지 서버에서도 확인한다(service_role은 RLS를 안 타서).
 
 배포 (Vercel, Root Directory = frontend):
     frontend/api/ 안에 있어서 Vercel이 자동으로 Python 함수로 배포하고, 같은 도메인의
@@ -95,21 +106,51 @@ SYSTEM_PROMPT = """당신은 Future Drive의 취업 컨설턴트 전문가입니
 # 추천학습(learning_todo) 생성용 — 비교분석(roadmap)이 "무엇이 부족한지"를 보여준다면,
 # 여기는 "어떻게 공부하면 좋을지" 기술마다 구체적인 실행 항목을 만든다.
 LEARNING_PLAN_SYSTEM_PROMPT = """당신은 Future Drive의 취업 컨설턴트 전문가입니다. 지원자에게
-부족한 기술 목록이 주어지면, 기술마다 단계별로 따라갈 수 있는 학습 계획을 세우세요.
+부족한 기술 목록이 주어지면, 기술마다 강의 계획서처럼 단계가 뚜렷하게 나뉜 학습 계획을
+세우세요.
 
-- 기술마다 2~4개의 할 일을 "1) 기초 개념 잡기 → 2) 손으로 직접 실습 → 3) 작은 결과물
-  만들어보기" 순서로 쓰세요. 뒤 단계로 갈수록 더 실전적이어야 합니다.
-- 각 할 일 맨 앞에 대략적인 소요 기간을 "(2~3일)"처럼 괄호로 붙이세요.
+- 기술마다 "학습"(핵심 개념 익히기) → "실습"(손으로 직접 연습하기) → "미니 프로젝트"(작은
+  결과물 만들기) 순서로 2~3단계를 쓰세요. 아주 간단한 기술이면 "미니 프로젝트" 단계는
+  생략해도 됩니다.
+- 각 단계 안에는 1~3개의 할 일을 쓰세요. "학습" 단계 안에서도 "변수와 타입 이해하기",
+  "조건문/반복문 연습하기"처럼 작은 단위로 쪼개서 쓰세요 — 하나로 뭉뚱그리지 마세요.
+- 각 할 일 맨 앞에 대략적인 소요 기간을 "(1~2일)"처럼 괄호로 붙이세요.
 - 프로그래밍 언어/툴처럼 유명한 무료 학습 자료가 있는 기술은 생활코딩/인프런 무료 강의/
   공식 문서처럼 실제로 존재하는 리소스를 구체적으로 짚어주세요. 확실하지 않은 특정 강의명은
   지어내지 말고 "공식 문서", "유튜브 입문 강의" 정도로 일반적으로 쓰세요.
 - "팔로우하기", "찾아보기", "살펴보기"처럼 결과물이 안 남는 수동적인 할 일 대신, 끝나면
   실제로 뭔가 하나 만들어지거나 명확히 이해됐다고 확인할 수 있는 작업으로 쓰세요.
 - 각 할 일은 20~45자 정도의 짧은 한 문장으로 쓰세요.
-- 반드시 아래 JSON 형식으로만 답하세요 — 다른 설명이나 마크다운 코드 블록 표시 없이 JSON
-  배열만 출력하세요.
+- 반드시 아래 JSON 형식으로만 답하세요 — 다른 설명이나 마크다운 코드 블록 표시 없이 JSON만
+  출력하세요.
 
-[{"techName": "기술명", "todos": ["할 일1", "할 일2", "할 일3"]}, ...]"""
+[{"techName": "기술명", "stages": [
+  {"stage": "학습", "todos": ["할 일1", "할 일2"]},
+  {"stage": "실습", "todos": ["할 일1"]},
+  {"stage": "미니 프로젝트", "todos": ["할 일1"]}
+]}, ...]"""
+
+# 추천학습 — 자격증/프로젝트 아이디어 추천용(2026-10 추가). jobtech처럼 공고↔자격증을 구조적
+# 으로 비교할 데이터가 없어서 "개수"는 절대 말하지 않고, accepted_profile(회사가 중시하는
+# 가치)에 근거한 질적 제안만 한다 — CLAUDE.md 6번 항목의 "근거 없는 수치 노출 금지" 원칙과
+# 같은 이유.
+CERT_PROJECT_SYSTEM_PROMPT = """당신은 Future Drive의 취업 컨설턴트 전문가입니다. 이 회사/직무가
+중시하는 가치와 공고 내용을 보고, 지원자에게 도움이 될 만한 자격증과 프로젝트 아이디어를
+각각 1~3개씩 제안하세요.
+
+- 회사가 중시하는 가치를 뒷받침할 수 있는 것 위주로 고르세요.
+- 자격증은 실제로 존재하는 이름만 쓰세요. 확실하지 않으면 "OO 관련 자격증" 정도로
+  일반적으로 쓰고, 이름을 지어내지 마세요.
+- 프로젝트는 "OO를 활용해 OO를 만들어보는 프로젝트"처럼 구체적인 아이디어로 쓰세요.
+- 왜 도움이 되는지 이유를 한 문장 안에 같이 녹여서 쓰세요.
+- "합격에 꼭 필요하다"처럼 단정하지 말고 "도움이 될 수 있다" 정도의 제안으로 쓰세요.
+  개수나 점수 같은 수치를 근거처럼 제시하지 마세요.
+- 각 항목은 25~50자 정도의 한 문장으로 쓰세요.
+- 도움이 될 만한 게 정말 없으면 해당 배열을 비워두세요.
+- 반드시 아래 JSON 형식으로만 답하세요 — 다른 설명이나 마크다운 코드 블록 표시 없이 JSON만
+  출력하세요.
+
+{"certificates": ["제안1", "제안2"], "projects": ["제안1", "제안2"]}"""
 
 # acceptedprofile.content 합성용 — 실제 합격자소서 대신 공고 원문 + company_tags에서
 # "이 회사/직무가 실제로 중요하게 보는 가치"를 추론한다(docs/supabase_schema.sql 9번 항목).
@@ -299,7 +340,20 @@ def _get_or_create_accepted_profile(job_id: int, job: dict) -> str:
     return content
 
 
-def _gap_analysis(uid: str, job_id: int) -> dict:
+def _resolve_resume_id(uid: str, resume_id: Optional[int]) -> Optional[int]:
+    """resume_id가 넘어오면 진짜 그 유저 소유인지 확인한다 — service_role은 RLS를 건너뛰어서
+    여기서 직접 막아야 다른 사람 이력서 id를 넣어 그쪽 스펙을 훔쳐보는 걸 막을 수 있다.
+    소유가 아니면 조용히 무시(None, 즉 전체 마스터 풀)한다 — 프론트가 보통 자기 이력서
+    목록에서만 고르게 해서 정상 흐름에선 거의 안 일어날 케이스라 에러로 막을 필요는 없다."""
+    if resume_id is None:
+        return None
+    owned = (
+        _db().table("resume").select("id").eq("id", resume_id).eq("user_id", uid).maybe_single().execute()
+    )
+    return resume_id if (owned and owned.data) else None
+
+
+def _gap_analysis(uid: str, job_id: int, resume_id: Optional[int] = None) -> dict:
     job_res = (
         _db()
         .table("job")
@@ -319,9 +373,22 @@ def _gap_analysis(uid: str, job_id: int) -> dict:
         if jt.get("techstack")
     }
 
-    possessed_res = (
-        _db().table("usertech").select("techstack(id, name)").eq("user_id", uid).execute()
-    )
+    # resume_id가 있으면 "이 이력서를 냈을 때" 기준으로 보기 위해 그 이력서가 포함한
+    # 부분집합(resume_usertech)만 본다 — 없으면 기존처럼 유저 전체 마스터 풀(usertech).
+    # (docs/supabase_schema.sql 11번 항목 "마스터 풀 + 부분집합" 설계의 연장.)
+    if resume_id is not None:
+        possessed_res = (
+            _db()
+            .table("resume_usertech")
+            .select("techstack(id, name)")
+            .eq("user_id", uid)
+            .eq("resume_id", resume_id)
+            .execute()
+        )
+    else:
+        possessed_res = (
+            _db().table("usertech").select("techstack(id, name)").eq("user_id", uid).execute()
+        )
     possessed = {
         row["techstack"]["id"]: row["techstack"]["name"]
         for row in (possessed_res.data or [])
@@ -338,6 +405,7 @@ def _gap_analysis(uid: str, job_id: int) -> dict:
         "required": required,
         "possessed": possessed,
         "gap": gap,
+        "resume_id": resume_id,
     }
 
 
@@ -395,8 +463,9 @@ def _explain(analysis: dict, accepted_profile: str = "", narrative: Optional[dic
     return (response.text or "").strip() or "분석 결과를 불러오지 못했어요. 다시 시도해주세요."
 
 
-def generate_roadmap(uid: str, job_id: int) -> dict:
-    analysis = _gap_analysis(uid, job_id)
+def generate_roadmap(uid: str, job_id: int, resume_id: Optional[int] = None) -> dict:
+    resume_id = _resolve_resume_id(uid, resume_id)
+    analysis = _gap_analysis(uid, job_id, resume_id)
     has_requirements = bool(analysis["required"])
 
     # 크롤링 과정에서 요구 기술(jobtech)이 아예 안 뽑힌 공고가 꽤 있다(제목에 "Java/Spring"이
@@ -410,7 +479,23 @@ def generate_roadmap(uid: str, job_id: int) -> dict:
         narrative = _user_narrative(uid)
         explanation = _explain(analysis, accepted_profile, narrative)
 
-    # 다시 생성하면 이전 로드맵은 교체한다(Spring Boot의 DELETE /roadmap/{jobId}와 같은 정책).
+    # 다시 생성하면 이전 로드맵은 교체하되(Spring Boot의 DELETE /roadmap/{jobId}와 같은 정책),
+    # 완료 체크(is_completed)는 같은 기술이면 그대로 이어간다 — 안 그러면 "목표기업을 열
+    # 때마다 자동으로 다시 분석"(사용자 요청)할 때마다 체크 표시가 매번 초기화돼버린다.
+    old_completed_tech_ids = {
+        row["tech_id"]
+        for row in (
+            _db()
+            .table("roadmap")
+            .select("tech_id, is_completed")
+            .eq("user_id", uid)
+            .eq("job_id", job_id)
+            .execute()
+            .data
+            or []
+        )
+        if row.get("is_completed")
+    }
     _db().table("roadmap").delete().eq("user_id", uid).eq("job_id", job_id).execute()
 
     gap_items = list(analysis["gap"].items())  # [(tech_id, name), ...]
@@ -422,7 +507,7 @@ def generate_roadmap(uid: str, job_id: int) -> dict:
                 "job_id": job_id,
                 "tech_id": tech_id,
                 "step_order": i + 1,
-                "is_completed": False,
+                "is_completed": tech_id in old_completed_tech_ids,
             }
             for i, (tech_id, _name) in enumerate(gap_items)
         ]
@@ -451,6 +536,7 @@ def generate_roadmap(uid: str, job_id: int) -> dict:
                 "job_id": job_id,
                 "explanation": explanation,
                 "has_requirements": has_requirements,
+                "resume_id": resume_id,
             },
             on_conflict="user_id,job_id",
         ).execute()
@@ -459,7 +545,7 @@ def generate_roadmap(uid: str, job_id: int) -> dict:
         # (또는 이번 생성에서는 재생성처럼) 다시 생성해야 하는 정도라 치명적이지 않다.
         print(f"[roadmap_summary 저장 실패] {type(e).__name__}: {e}")
 
-    return {"explanation": explanation, "steps": steps, "hasRequirements": has_requirements}
+    return {"explanation": explanation, "steps": steps, "hasRequirements": has_requirements, "resumeId": resume_id}
 
 
 def _parse_learning_json(text: str) -> list[dict]:
@@ -473,11 +559,43 @@ def _parse_learning_json(text: str) -> list[dict]:
     return json.loads(text)
 
 
+def _generate_cert_project_suggestions(job: dict, accepted_profile: str) -> dict:
+    """회사가 중시하는 가치(accepted_profile) + 공고 내용을 보고 자격증/프로젝트 아이디어를
+    질적으로 제안한다. "개수가 몇 개 필요하다" 같은 근거 없는 수치는 절대 말하지 않는다
+    (CERT_PROJECT_SYSTEM_PROMPT 참고) — accepted_profile 자체가 없으면(공고가 아직 분석된
+    적 없고 이번에도 실패하는 등) 근거가 없어서 Gemini를 부르지 않고 빈 제안을 돌려준다."""
+    if not accepted_profile:
+        return {"certificates": [], "projects": []}
+
+    prompt = f"""직무: {job.get("title") or ""}
+공고 내용: {(job.get("description") or "")[:3000]}
+이 회사/직무가 중시하는 가치: {accepted_profile}"""
+
+    try:
+        response = _gemini().models.generate_content(
+            model=MODEL,
+            contents=prompt,
+            config=types.GenerateContentConfig(system_instruction=CERT_PROJECT_SYSTEM_PROMPT),
+        )
+        parsed = _parse_learning_json(response.text or "")
+    except Exception as e:
+        print(f"[자격증/프로젝트 추천 실패] {type(e).__name__}: {e}")
+        return {"certificates": [], "projects": []}
+
+    return {
+        "certificates": [s for s in (parsed.get("certificates") or []) if isinstance(s, str) and s.strip()],
+        "projects": [s for s in (parsed.get("projects") or []) if isinstance(s, str) and s.strip()],
+    }
+
+
 def generate_learning_plan(uid: str, job_id: int) -> dict:
     """비교분석(roadmap 테이블)에 이미 저장된 부족한 기술 목록을 바탕으로, 기술마다 구체적인
-    학습 할 일을 Gemini로 만들어 learning_todo에 저장한다. roadmap 자체를 다시 분석하지
-    않는다 — "무엇이 부족한지"는 비교분석의 역할이고, 여기는 "어떻게 공부할지"만 맡는다.
-    그래서 비교분석을 먼저 돌려서 roadmap에 기술이 있어야만 의미가 있다.
+    학습 할 일을(category='tech') Gemini로 만든다. 여기에 더해, 이 회사/직무가 중시하는 가치
+    (acceptedprofile, 비교분석이 이미 합성해둔 걸 재사용)에 근거해 자격증/프로젝트 아이디어도
+    (category='certificate'/'project') 질적으로 제안한다(2026-10 추가 — 사용자 요청: "결국
+    이력서를 회사가 합격할만하게 만들어줘야 하는데 자격증이나 프로젝트 경험을 생성하자").
+    roadmap 자체를 다시 분석하지 않는다 — "무엇이 부족한지"는 비교분석의 역할이고, 여기는
+    "어떻게 준비하면 좋을지"만 맡는다. 그래서 비교분석을 먼저 돌려야 의미가 있다.
     """
     gap_res = (
         _db()
@@ -495,37 +613,82 @@ def generate_learning_plan(uid: str, job_id: int) -> dict:
         if name:
             tech_by_name[name] = row["tech_id"]
 
-    # 부족한 기술 자체가 없으면(비교분석을 아직 안 돌렸거나, 이미 다 갖춘 경우) 만들 게 없다 —
-    # Gemini를 부르지 않고 바로 빈 목록을 돌려준다(토큰도 아낌).
-    if not tech_by_name:
+    # 자격증/프로젝트 제안용으로 공고 정보 + accepted_profile을 가져온다 — 캐시만 조회하는
+    # _get_or_create_accepted_profile이라 비교분석에서 이미 합성해뒀으면 Gemini 재호출 없음.
+    job = None
+    accepted_profile = ""
+    try:
+        job_res = (
+            _db()
+            .table("job")
+            .select("title, description, company_tags, company_id, company(name)")
+            .eq("id", job_id)
+            .maybe_single()
+            .execute()
+        )
+        job = job_res.data if job_res else None
+        if job:
+            accepted_profile = _get_or_create_accepted_profile(job_id, job)
+    except Exception as e:
+        print(f"[추천학습 공고 조회 실패] {type(e).__name__}: {e}")
+
+    # 둘 다 만들 재료가 없으면(부족한 기술도 없고 회사 분석도 없음) Gemini를 부르지 않고
+    # 바로 빈 목록을 돌려준다(토큰도 아낌).
+    if not tech_by_name and not accepted_profile:
         _db().table("learning_todo").delete().eq("user_id", uid).eq("job_id", job_id).execute()
         return {"todos": []}
 
-    response = _gemini().models.generate_content(
-        model=MODEL,
-        contents=f"부족한 기술 목록: {', '.join(tech_by_name.keys())}",
-        config=types.GenerateContentConfig(system_instruction=LEARNING_PLAN_SYSTEM_PROMPT),
-    )
-    parsed = _parse_learning_json(response.text or "")
-
     rows_to_insert = []
     step_order = 1
-    for item in parsed:
-        tech_id = tech_by_name.get((item or {}).get("techName"))
-        if not tech_id:
-            continue  # Gemini가 목록에 없는 이름을 냈거나 살짝 다르게 썼으면 조용히 건너뜀
-        for todo_text in item.get("todos") or []:
-            rows_to_insert.append(
-                {
-                    "user_id": uid,
-                    "job_id": job_id,
-                    "tech_id": tech_id,
-                    "content": todo_text,
-                    "step_order": step_order,
-                    "is_completed": False,
-                }
-            )
-            step_order += 1
+
+    if tech_by_name:
+        response = _gemini().models.generate_content(
+            model=MODEL,
+            contents=f"부족한 기술 목록: {', '.join(tech_by_name.keys())}",
+            config=types.GenerateContentConfig(system_instruction=LEARNING_PLAN_SYSTEM_PROMPT),
+        )
+        parsed = _parse_learning_json(response.text or "")
+        for item in parsed:
+            tech_id = tech_by_name.get((item or {}).get("techName"))
+            if not tech_id:
+                continue  # Gemini가 목록에 없는 이름을 냈거나 살짝 다르게 썼으면 조용히 건너뜀
+            for stage_item in item.get("stages") or []:
+                stage = ((stage_item or {}).get("stage") or "").strip() or None
+                for todo_text in (stage_item or {}).get("todos") or []:
+                    rows_to_insert.append(
+                        {
+                            "user_id": uid,
+                            "job_id": job_id,
+                            "tech_id": tech_id,
+                            "category": "tech",
+                            "stage": stage,
+                            "content": todo_text,
+                            "step_order": step_order,
+                            "is_completed": False,
+                        }
+                    )
+                    step_order += 1
+
+    if accepted_profile:
+        suggestions = _generate_cert_project_suggestions(job, accepted_profile)
+        for category, texts in (
+            ("certificate", suggestions["certificates"]),
+            ("project", suggestions["projects"]),
+        ):
+            for text in texts:
+                rows_to_insert.append(
+                    {
+                        "user_id": uid,
+                        "job_id": job_id,
+                        "tech_id": None,
+                        "category": category,
+                        "stage": None,
+                        "content": text,
+                        "step_order": step_order,
+                        "is_completed": False,
+                    }
+                )
+                step_order += 1
 
     # 다시 생성하면 이전 학습 계획은 교체한다(roadmap/roadmap_summary와 같은 정책).
     _db().table("learning_todo").delete().eq("user_id", uid).eq("job_id", job_id).execute()
@@ -538,7 +701,9 @@ def generate_learning_plan(uid: str, job_id: int) -> dict:
             {
                 "id": row["id"],
                 "techId": row["tech_id"],
-                "techName": name_by_tech_id.get(row["tech_id"], ""),
+                "techName": name_by_tech_id.get(row["tech_id"], "") if row["tech_id"] else "",
+                "category": row["category"],
+                "stage": row.get("stage"),
                 "content": row["content"],
                 "stepOrder": row["step_order"],
                 "isCompleted": row["is_completed"],
@@ -564,6 +729,10 @@ def _config_error(_request: Request, exc: RuntimeError) -> JSONResponse:
 
 class RoadmapRequest(BaseModel):
     job_id: int
+    # 어떤 이력서(부분집합) 기준으로 분석할지 — 생략/None이면 유저 전체 마스터 풀을 본다
+    # (docs/supabase_schema.sql 17번 항목). 프론트는 보통 본인 이력서 목록에서만 고르지만,
+    # 서버에서도 소유 확인한다(_resolve_resume_id).
+    resume_id: Optional[int] = None
 
 
 class RoadmapStep(BaseModel):
@@ -578,6 +747,7 @@ class RoadmapResponse(BaseModel):
     explanation: str
     steps: list[RoadmapStep]
     hasRequirements: bool
+    resumeId: Optional[int] = None
 
 
 @app.post("/api/roadmap", response_model=RoadmapResponse)
@@ -587,7 +757,7 @@ def roadmap_endpoint(req: RoadmapRequest, authorization: Optional[str] = Header(
     # 전혀 못 보여준다(parse-pdf.py에서 같은 패턴의 버그를 먼저 발견해서 고쳤음).
     try:
         uid = _verify_user(authorization)
-        result = generate_roadmap(uid, req.job_id)
+        result = generate_roadmap(uid, req.job_id, req.resume_id)
     except HTTPException:
         raise
     except Exception as e:
@@ -598,8 +768,10 @@ def roadmap_endpoint(req: RoadmapRequest, authorization: Optional[str] = Header(
 
 class LearningTodo(BaseModel):
     id: int
-    techId: int
+    techId: Optional[int] = None
     techName: str
+    category: str = "tech"
+    stage: Optional[str] = None
     content: str
     stepOrder: int
     isCompleted: bool
