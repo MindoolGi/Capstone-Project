@@ -6,5 +6,3 @@ backend/target/
 backend/.mvn/wrapper/maven-wrapper.jar
 backend/*.log
 backend/*.pid
-devlog.md
-devlog.md
