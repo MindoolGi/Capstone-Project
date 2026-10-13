@@ -140,3 +140,20 @@
 .links a:hover {
   text-decoration: underline;
 }
+
+/* 모바일(useIsMobile과 같은 768px) — 이 폭에선 useFitScale이 축소를 안 하므로 여백을 직접 줄인다 */
+@media (max-width: 768px) {
+  .login-page {
+    padding: 24px 0;
+  }
+
+  .login-card {
+    min-height: 0;
+    padding: 64px 24px 40px;
+  }
+
+  .submit-button {
+    width: 80px;
+    height: 80px;
+  }
+}

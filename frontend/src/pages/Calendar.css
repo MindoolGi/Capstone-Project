@@ -252,3 +252,35 @@
   font-size: 13px;
   color: var(--text-muted);
 }
+
+/* 모바일(useIsMobile과 같은 768px) — 칸이 좁아서 일정 제목은 한 줄 말줄임으로만 보여주고,
+   자세한 내용은 날짜를 눌러 아래 상세에서 본다 */
+@media (max-width: 768px) {
+  .calendar-grid {
+    gap: 3px;
+  }
+
+  .calendar-cell {
+    min-height: 58px;
+    padding: 4px 3px;
+    border-radius: 8px;
+    align-items: center;
+    gap: 2px;
+  }
+
+  .calendar-day {
+    width: 24px;
+    height: 24px;
+    font-size: 13px;
+  }
+
+  .calendar-holiday,
+  .calendar-event {
+    font-size: 9.5px;
+  }
+
+  .calendar-event {
+    padding: 1px 3px;
+    border-left-width: 2px;
+  }
+}

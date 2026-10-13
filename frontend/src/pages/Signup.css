@@ -274,3 +274,18 @@
 .links a:hover {
   text-decoration: underline;
 }
+
+/* 모바일(useIsMobile과 같은 768px) — FindPassword도 이 카드를 같이 쓴다 */
+@media (max-width: 768px) {
+  .signup-page {
+    padding: 24px 0;
+  }
+
+  .signup-card {
+    padding: 48px 20px 36px;
+  }
+
+  .signup-card.signup-done {
+    padding: 64px 24px;
+  }
+}

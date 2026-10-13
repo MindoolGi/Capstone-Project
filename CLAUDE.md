@@ -483,6 +483,14 @@ backfill_jobtech.py`로 jobtech가 0건인 공고만 골라 description을 techs
   `TargetManager.css`와 "취업 로드맵" 메뉴의 "목표기업관리" 항목을 삭제하고, 그 화면의
   유일한 추가 기능이던 "삭제(×)" 버튼만 비교분석의 "목표기업 목록" 각 행에 합침
   (`.target-manager-*` 클래스는 `Roadmap.css`의 `.roadmap-target-*`로 옮겨서 재사용).
+- **모바일 레이아웃 (2026-10)**: 원래는 3단 그리드를 `useFitScale`(zoom)로 통째로 축소만 해서
+  폰에선 글자가 너무 작고 깨져 보였다. 화면 폭 768px 이하(`useIsMobile.js`, PC에서 창을 줄여도
+  동일)에선 `Dashboard.jsx`가 `.dashboard` 대신 `.m-shell`을 그린다 — 하단 탭바 "요약 / 챗봇 /
+  메뉴"(왼쪽부터)가 각각 데스크톱의 오른쪽 패널 / 가운데 채팅 / 왼쪽 패널에 대응(같은 JSX 조각 재사용, 기능
+  동일). 하위 화면(마이페이지·비교분석 등)은 "메뉴" 탭 안에서 열리고, 채팅 기록은 챗봇 탭 헤더의
+  버튼으로 하단 시트로 연다. 세 탭은 언마운트하지 않고 `hidden`으로만 숨겨서 탭을 오가도 편집
+  중인 내용이 유지된다. 이 폭에선 `useFitScale`이 축소를 안 하고(배율 1), 각 페이지 CSS의
+  `@media (max-width: 768px)`가 여백/폭을 맞춘다. FAB(`ChatbotButton`)는 모바일에선 안 그림.
 - 라우팅 라이브러리 없음 — `App.jsx`가 세션 유무로 Login/Signup/FindPassword/Dashboard를 state로 전환,
   `Dashboard.jsx` 내부는 `view` state로 mypage/career/admin-jobs/home을 전환. 그래서 **브라우저 뒤로가기가
   앱 화면 사이를 이동시켜주지 않고 사이트 밖으로 나가버리는 문제가 있음**(알려진 이슈, 발표 후

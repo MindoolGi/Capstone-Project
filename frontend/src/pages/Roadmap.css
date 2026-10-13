@@ -369,3 +369,20 @@
     border-bottom: 1px solid var(--border);
   }
 }
+
+/* 모바일(useIsMobile과 같은 768px) */
+@media (max-width: 768px) {
+  .roadmap-target-row {
+    gap: 10px;
+    padding: 12px 12px 12px 14px;
+  }
+
+  .roadmap-checklist-col,
+  .roadmap-comment-col {
+    padding: 14px;
+  }
+
+  .roadmap-select {
+    max-width: 100%;
+  }
+}

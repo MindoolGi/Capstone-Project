@@ -257,3 +257,18 @@
 .tech-autocomplete-option:hover {
   background: var(--accent-soft-hover);
 }
+
+/* 모바일(useIsMobile과 같은 768px) */
+@media (max-width: 768px) {
+  .spec-pool {
+    padding: 18px 14px 24px;
+  }
+
+  .spec-pool-title {
+    font-size: 19px;
+  }
+
+  .spec-pool-new-item {
+    padding: 10px 12px;
+  }
+}

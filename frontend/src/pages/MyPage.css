@@ -223,3 +223,47 @@
 .upload-button input {
   display: none;
 }
+
+/* 모바일(useIsMobile과 같은 768px) */
+@media (max-width: 768px) {
+  .mypage-title {
+    margin-bottom: 18px;
+    font-size: 26px;
+  }
+
+  .mypage-row {
+    gap: 14px;
+    min-height: 0;
+    margin-bottom: 10px;
+    padding: 14px 16px;
+  }
+
+  .mypage-label {
+    font-size: 15px;
+  }
+
+  .mypage-value {
+    font-size: 14px;
+    overflow-wrap: anywhere;
+  }
+
+  .mypage-avatar {
+    width: 52px;
+    height: 52px;
+  }
+
+  .avatar-modal {
+    max-width: calc(100vw - 32px);
+    padding: 24px 20px;
+  }
+
+  .name-modal-fields {
+    flex-wrap: wrap;
+  }
+
+  .name-field input,
+  .name-field input.email-input {
+    width: 100%;
+    max-width: 100%;
+  }
+}

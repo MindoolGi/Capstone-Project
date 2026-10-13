@@ -177,3 +177,39 @@
   outline: none;
   border-color: var(--text-strong);
 }
+
+/* 모바일(useIsMobile과 같은 768px) — 4칸 표 구조는 그대로 두고 칸 폭만 줄인다
+   (구분 칸의 gridRow span이 JSX 인라인 스타일이라 구조를 바꾸면 그것까지 건드려야 해서) */
+@media (max-width: 768px) {
+  .resume {
+    padding: 18px 14px 24px;
+  }
+
+  .resume-head {
+    flex-wrap: wrap;
+    margin-bottom: 18px;
+  }
+
+  .resume-head-title {
+    flex: 1 1 calc(100% - 60px);
+    font-size: 19px;
+  }
+
+  .resume-section {
+    grid-template-columns: 58px 84px minmax(0, 1fr) 28px;
+  }
+
+  .resume-cell {
+    padding-right: 8px;
+    font-size: 13px;
+    overflow-wrap: anywhere;
+  }
+
+  .resume-add-cell {
+    flex-wrap: wrap;
+  }
+
+  .resume-pool-select {
+    max-width: 100%;
+  }
+}

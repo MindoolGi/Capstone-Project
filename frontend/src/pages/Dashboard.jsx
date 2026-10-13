@@ -8,6 +8,7 @@ import RecommendedLearning from './RecommendedLearning.jsx'
 import Calendar from './Calendar.jsx'
 import ChatbotButton from '../components/ChatbotButton.jsx'
 import useFitScale from '../useFitScale.js'
+import useIsMobile from '../useIsMobile.js'
 import './Dashboard.css'
 
 const MENU = [
@@ -17,7 +18,8 @@ const MENU = [
     items: [
       { label: '경력 수정', view: 'career' },
       { label: '이력서 업로드', action: 'resume-list' },
-      { label: '간단 요약' },
+      // 데스크톱은 오른쪽 패널이 항상 요약을 보여주고 있어서 아무 동작 안 함, 모바일에선 "요약" 탭으로 이동
+      { label: '간단 요약', action: 'summary' },
     ],
   },
   { label: '취업 로드맵', items: [{ label: '비교분석', view: 'compare' }, { label: '추천학습', view: 'learning' }] },
@@ -51,8 +53,21 @@ async function requestChatAnswer(message, history) {
   return { answer: body.answer, jobs: body.jobs ?? [] }
 }
 
+// 모바일 하단 탭바 — 데스크톱의 오른쪽 패널(요약) / 가운데(챗봇) / 왼쪽 패널(메뉴)을 탭 하나씩으로 나눈다
+const MOBILE_TABS = [
+  { key: 'summary', label: '요약', Icon: SummaryIcon },
+  { key: 'chat', label: '챗봇', Icon: ChatTabIcon },
+  { key: 'menu', label: '메뉴', Icon: MenuIcon },
+]
+
 export default function Dashboard({ onChangePassword, view, onViewChange }) {
   useFitScale(1600)
+  const isMobile = useIsMobile()
+  // 모바일에서 지금 보고 있는 탭. "메뉴" 탭은 view가 'home'이면 메뉴 목록을, 아니면 그 화면
+  // (마이페이지/비교분석 등)을 보여준다. 데스크톱에선 쓰이지 않는다.
+  const [mobileTab, setMobileTab] = useState(() => (view === 'home' ? 'chat' : 'menu'))
+  const [historyOpen, setHistoryOpen] = useState(false) // 모바일 "채팅 기록" 시트
+  const menuPaneRef = useRef(null)
   const [question, setQuestion] = useState('')
   const [messages, setMessages] = useState([])
   const [theme, setTheme] = useState(() => localStorage.getItem('theme') || 'light')
@@ -82,6 +97,11 @@ export default function Dashboard({ onChangePassword, view, onViewChange }) {
   const [sendingSessionId, setSendingSessionId] = useState(null)
   // 답변을 기다리는 동안 다른 대화로 옮겨갔는지 판단하려면 최신 값이 필요해서 ref로도 들고 있는다
   const activeSessionRef = useRef(null)
+
+  // 모바일 메뉴 탭은 화면이 바뀌어도 같은 스크롤 영역을 쓰니, 새 화면은 맨 위에서 시작하게 한다
+  useEffect(() => {
+    if (menuPaneRef.current) menuPaneRef.current.scrollTop = 0
+  }, [view])
 
   useEffect(() => {
     document.documentElement.dataset.theme = theme
@@ -185,17 +205,36 @@ export default function Dashboard({ onChangePassword, view, onViewChange }) {
     }
     // view도 의존성에 넣어서 경력 수정(SpecPool)에서 추가/삭제하고 돌아올 때마다 사이드바가
     // 다시 조회하도록 한다 — 안 그러면 최초 마운트 때 값을 그대로 들고 있어서 삭제해도
-    // 사이드바에 남아있는 것처럼 보인다.
-  }, [profile?.id, view])
+    // 사이드바에 남아있는 것처럼 보인다. 모바일은 화면(view)을 안 바꾸고 탭만 옮겨서 "요약"을
+    // 보러 오기 때문에 mobileTab도 같이 넣는다.
+  }, [profile?.id, view, mobileTab])
+
+  // 화면 이동 — 모바일에선 하위 화면은 "메뉴" 탭 안에서, 채팅(home)은 "챗봇" 탭에서 보여준다.
+  // 채팅으로 갈 때 모바일에서 view를 'home'으로 안 바꾸는 건, 메뉴 탭에서 보던 화면(예: 이력서
+  // 편집 중)이 챗봇 탭에 다녀오는 사이에 날아가지 않게 하려는 것.
+  const goTo = (nextView) => {
+    if (nextView === 'home' && isMobile) {
+      setMobileTab('chat')
+      return
+    }
+    onViewChange(nextView)
+    setMobileTab(nextView === 'home' ? 'chat' : 'menu')
+  }
+
+  const handleTabClick = (tab) => {
+    // 메뉴 탭에서 하위 화면을 보다가 메뉴 탭을 한 번 더 누르면 메뉴 목록으로 돌아간다
+    if (tab === 'menu' && mobileTab === 'menu') onViewChange('home')
+    setMobileTab(tab)
+  }
 
   const openResumeList = () => {
-    onViewChange('mypage')
+    goTo('mypage')
     setResumeListRequest((n) => n + 1)
   }
 
   const handlePickTarget = (jobId) => {
     setOpenCompareJobId(jobId)
-    onViewChange('compare')
+    goTo('compare')
   }
 
   // 좌측 "채팅 기록" — 사용자가 직접 삭제하기 전까지 chat_session/chat_message에 계속 남는다
@@ -233,13 +272,15 @@ export default function Dashboard({ onChangePassword, view, onViewChange }) {
   const startNewChat = () => {
     resetChat()
     setQuestion('')
-    onViewChange('home')
+    setHistoryOpen(false)
+    goTo('home')
   }
 
   const openSession = async (id) => {
     selectSession(id)
     setMessages([])
-    onViewChange('home')
+    setHistoryOpen(false)
+    goTo('home')
 
     const { data, error } = await supabase
       .from('chat_message')
@@ -367,11 +408,389 @@ export default function Dashboard({ onChangePassword, view, onViewChange }) {
     // App.jsx의 onAuthStateChange가 감지해서 로그인 화면으로 돌려보낸다
   }
 
+  // 아래 조각들은 데스크톱(3단 레이아웃)과 모바일(하단 탭바)이 그대로 같이 쓴다 — 기능은 하나도
+  // 안 바꾸고 배치만 바꾸기 위해서.
+  const menuList = (
+    <ul className="menu">
+      {MENU.map((group) => (
+        <li key={group.label} className={group.items.length > 0 ? 'menu-group has-sub' : 'menu-group'}>
+          <button
+            type="button"
+            className={view === group.view ? 'menu-group-title active' : 'menu-group-title'}
+            onClick={() => group.view && goTo(group.view)}
+          >
+            <span>{group.label}</span>
+            {group.items.length > 0 && <span className="menu-chevron" aria-hidden="true" />}
+          </button>
+          {/* 하위 항목은 평소엔 접혀 있다가 그룹에 마우스를 올리거나(포커스 포함) 펼쳐진다 — Dashboard.css 참고.
+              모바일엔 hover가 없어서 항상 펼쳐 둔다. */}
+          {group.items.length > 0 && (
+            <div className="menu-sub">
+              <ul>
+                {group.items.map((item) => (
+                  <li key={item.label}>
+                    <a
+                      href={`#${item.label}`}
+                      className={item.view && view === item.view ? 'active' : undefined}
+                      onClick={(e) => {
+                        if (item.action === 'resume-list') {
+                          e.preventDefault()
+                          openResumeList()
+                          return
+                        }
+                        if (item.action === 'summary') {
+                          e.preventDefault()
+                          setMobileTab('summary')
+                          return
+                        }
+                        if (!item.view) return // 아직 화면 없는 자리(의도된 placeholder)
+                        e.preventDefault()
+                        goTo(item.view)
+                      }}
+                    >
+                      {item.label}
+                    </a>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
+        </li>
+      ))}
+    </ul>
+  )
+
+  const chatHistory = (
+    <div className="chat-history">
+      <div className="chat-history-head">
+        <h2 className="section-label">채팅 기록</h2>
+        <button type="button" className="chat-history-new" onClick={startNewChat}>
+          + 새 채팅
+        </button>
+      </div>
+      {chatSessions === null ? (
+        <p className="chat-history-empty">불러오는 중...</p>
+      ) : chatSessions.length === 0 ? (
+        <p className="chat-history-empty">아직 채팅 기록이 없어요. 메인 화면에서 챗봇에게 질문해보세요!</p>
+      ) : (
+        <ul className="chat-history-list">
+          {chatSessions.map((session) => (
+            <li
+              key={session.id}
+              className={session.id === activeSessionId ? 'chat-history-item active' : 'chat-history-item'}
+            >
+              <button
+                type="button"
+                className="chat-history-open"
+                onClick={() => openSession(session.id)}
+                title={session.title}
+              >
+                {session.title}
+              </button>
+              <button
+                type="button"
+                className="chat-history-delete"
+                onClick={() => deleteSession(session.id)}
+                aria-label="채팅 기록 삭제"
+                title="삭제"
+              >
+                ×
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
+  )
+
+  const sidebarFooter = (
+    <div className="sidebar-footer">
+      <button
+        type="button"
+        className="theme-toggle"
+        onClick={() => setTheme((prev) => (prev === 'dark' ? 'light' : 'dark'))}
+        aria-pressed={theme === 'dark'}
+      >
+        {theme === 'dark' ? <SunIcon /> : <MoonIcon />}
+        {theme === 'dark' ? '라이트 모드' : '다크 모드'}
+      </button>
+
+      <button type="button" className="theme-toggle" onClick={handleLogout}>
+        <LogoutIcon />
+        로그아웃
+      </button>
+    </div>
+  )
+
+  // 'home'(채팅)이 아닌 하위 화면 — 'home'이면 null
+  const pageView =
+    view === 'mypage' ? (
+      <MyPage
+        profile={profile}
+        onChangePassword={onChangePassword}
+        onAvatarChange={(url) => setProfile((prev) => (prev ? { ...prev, avatar_url: url } : prev))}
+        onNameChange={(name) => setProfile((prev) => (prev ? { ...prev, name } : prev))}
+        onBirthChange={(birth) => setProfile((prev) => (prev ? { ...prev, birth } : prev))}
+        onOpenCareer={() => goTo('career')}
+        resumeListRequest={resumeListRequest}
+        onResumeListOpened={() => setResumeListRequest(0)}
+      />
+    ) : view === 'admin-jobs' ? (
+      <AdminJobs />
+    ) : view === 'career' ? (
+      <SpecPool profile={profile} onBack={() => onViewChange('mypage')} />
+    ) : view === 'compare' ? (
+      <Compare
+        profile={profile}
+        openJobId={openCompareJobId}
+        onOpenJobIdConsumed={() => setOpenCompareJobId(null)}
+        onBack={() => onViewChange('home')}
+      />
+    ) : view === 'learning' ? (
+      <RecommendedLearning profile={profile} onBack={() => onViewChange('home')} />
+    ) : view === 'calendar' ? (
+      <Calendar onBack={() => onViewChange('home')} />
+    ) : null
+
+  const homeView = (
+    <Home
+      question={question}
+      setQuestion={setQuestion}
+      messages={messages}
+      sending={sending}
+      awaitingHere={sending && sendingSessionId === activeSessionId}
+      onAsk={handleAsk}
+    />
+  )
+
+  const summary = (
+    <>
+      <div className="profile-row">
+        <div
+          className="profile-avatar"
+          style={profile?.avatar_url ? { backgroundImage: `url(${profile.avatar_url})` } : undefined}
+        />
+        <div>
+          <h2 className="profile-name">{profile?.name ?? '불러오는 중...'}</h2>
+          {bioEditing ? (
+            <div className="bio-editor">
+              <textarea
+                value={bioDraft}
+                onChange={(e) => setBioDraft(e.target.value)}
+                rows={4}
+                autoFocus
+              />
+              {bioError && <p className="field-error">{bioError}</p>}
+              <div className="bio-actions">
+                <button type="button" onClick={() => setBioEditing(false)}>
+                  취소
+                </button>
+                <button
+                  type="button"
+                  className="primary"
+                  onClick={handleBioSave}
+                  disabled={!bioDraft.trim() || bioSaving}
+                >
+                  {bioSaving ? '저장 중...' : '저장'}
+                </button>
+              </div>
+            </div>
+          ) : (
+            <button
+              type="button"
+              className="profile-desc"
+              onClick={openBioEditor}
+              title="자기소개 수정"
+            >
+              {bio}
+            </button>
+          )}
+        </div>
+      </div>
+
+      <div className="sidebar-block">
+        <h3 className="section-label">🎯 목표 기업</h3>
+        {targets === null ? (
+          <p className="sidebar-empty">불러오는 중...</p>
+        ) : targets.length === 0 ? (
+          <button type="button" className="sidebar-empty sidebar-empty-button" onClick={() => goTo('compare')}>
+            아직 설정한 목표 기업이 없어요. 비교분석에서 공고를 검색해 추가해보세요.
+          </button>
+        ) : (
+          // 비교분석 화면 상단의 선택 바와 같은 패턴 — 이미 비교분석에서 생성해둔 목표기업들
+          // 중에서 고르면 바로 그 공고의 비교분석으로 이동한다. 새 공고를 검색해서 추가하는 건
+          // 비교분석 화면("+ 목표 기업 추가")의 역할이라 여기서는 다루지 않는다.
+          <select
+            key={targets[0].jobId}
+            className="sidebar-target-select"
+            defaultValue={targets[0].jobId}
+            onChange={(e) => handlePickTarget(Number(e.target.value))}
+          >
+            {targets.map((t) => (
+              <option key={t.jobId} value={t.jobId}>
+                {t.companyName} · {t.title}
+              </option>
+            ))}
+          </select>
+        )}
+      </div>
+
+      <div className="sidebar-block">
+        <h3 className="section-label">💼 내 커리어</h3>
+        {careerHistory === null ? (
+          <p className="sidebar-empty">불러오는 중...</p>
+        ) : careerHistory.length === 0 ? (
+          <button type="button" className="sidebar-empty sidebar-empty-button" onClick={openResumeList}>
+            아직 등록한 경력이 없어요. 내 정보 &gt; 이력서 업로드에서 추가해보세요 →
+          </button>
+        ) : (
+          careerHistory.map((entry, i) => (
+            <div className="project" key={i}>
+              <span className="project-period">
+                {entry.period || '?'} — {entry.periodSub || '재직중'}
+              </span>
+              <div className="project-body">
+                <h4>{entry.title}</h4>
+                {entry.note && <p>{entry.note}</p>}
+              </div>
+            </div>
+          ))
+        )}
+      </div>
+
+      <div className="sidebar-block">
+        <h3 className="section-label">🛠️ 내 스펙</h3>
+        {careerSkills === null ? (
+          <p className="sidebar-empty">불러오는 중...</p>
+        ) : careerSkills.length === 0 ? (
+          <button type="button" className="sidebar-empty sidebar-empty-button" onClick={() => goTo('career')}>
+            아직 등록한 기술이 없어요. 내 정보 &gt; 경력 수정에서 추가해보세요 →
+          </button>
+        ) : (
+          <ul className="career">
+            {careerSkills.map((name) => (
+              <li key={name}>{name}</li>
+            ))}
+          </ul>
+        )}
+      </div>
+
+      <div className="sidebar-block">
+        <h3 className="section-label">🏅 내 자격증</h3>
+        {careerCerts === null ? (
+          <p className="sidebar-empty">불러오는 중...</p>
+        ) : careerCerts.length === 0 ? (
+          <button type="button" className="sidebar-empty sidebar-empty-button" onClick={() => goTo('career')}>
+            아직 등록한 자격증이 없어요. 내 정보 &gt; 경력 수정에서 추가해보세요 →
+          </button>
+        ) : (
+          <ul className="career">
+            {careerCerts.map((cert, i) => (
+              <li key={i}>
+                {cert.name}
+                {cert.grade ? ` (${cert.grade})` : ''}
+              </li>
+            ))}
+          </ul>
+        )}
+      </div>
+
+      <div className="sidebar-block">
+        <h3 className="section-label">📁 내 프로젝트</h3>
+        {careerProjects === null ? (
+          <p className="sidebar-empty">불러오는 중...</p>
+        ) : careerProjects.length === 0 ? (
+          <button type="button" className="sidebar-empty sidebar-empty-button" onClick={() => goTo('career')}>
+            아직 등록한 프로젝트가 없어요. 내 정보 &gt; 경력 수정에서 추가해보세요 →
+          </button>
+        ) : (
+          careerProjects.map((project) => (
+            <div className="project" key={project.title}>
+              <span className="project-period">
+                {project.start_date || '?'} — {project.end_date || '진행중'}
+              </span>
+              <div className="project-body">
+                <h4>{project.title}</h4>
+                {project.description && <p>{project.description}</p>}
+              </div>
+            </div>
+          ))
+        )}
+      </div>
+    </>
+  )
+
+  if (isMobile) {
+    // 세 탭의 내용을 전부 그려두고 안 보이는 탭만 hidden으로 숨긴다 — 탭을 옮길 때마다
+    // 언마운트되면 이력서 편집 중이던 내용, 채팅 스크롤 위치 같은 게 다 날아가기 때문.
+    return (
+      <div className="m-shell">
+        <header className="m-header">
+          <button type="button" className="m-brand" onClick={() => goTo('home')}>
+            <span className="m-brand-logo" />
+            <span className="m-brand-name">Future Drive</span>
+          </button>
+          {mobileTab === 'chat' && (
+            <button type="button" className="m-header-button" onClick={() => setHistoryOpen(true)}>
+              <HistoryIcon />
+              채팅 기록
+            </button>
+          )}
+          {/* 마이페이지처럼 자체 "뒤로" 버튼이 없는 화면도 있어서(데스크톱은 메뉴가 항상 보이니 필요
+              없었음) 메뉴 탭의 하위 화면에선 헤더에서 메뉴 목록으로 돌아갈 수 있게 한다 */}
+          {mobileTab === 'menu' && pageView && (
+            <button type="button" className="m-header-button" onClick={() => onViewChange('home')}>
+              ‹ 메뉴
+            </button>
+          )}
+        </header>
+
+        <div className="m-pane" ref={menuPaneRef} hidden={mobileTab !== 'menu'}>
+          {pageView ?? (
+            <div className="panel m-menu">
+              {menuList}
+              {sidebarFooter}
+            </div>
+          )}
+        </div>
+        <div className="m-pane m-pane-chat" hidden={mobileTab !== 'chat'}>
+          {homeView}
+        </div>
+        <div className="m-pane" hidden={mobileTab !== 'summary'}>
+          <div className="panel side-right">{summary}</div>
+        </div>
+
+        {historyOpen && (
+          <div className="m-sheet-backdrop" onClick={() => setHistoryOpen(false)}>
+            <div className="panel m-sheet" onClick={(e) => e.stopPropagation()}>
+              {chatHistory}
+            </div>
+          </div>
+        )}
+
+        <nav className="m-tabbar">
+          {MOBILE_TABS.map(({ key, label, Icon }) => (
+            <button
+              key={key}
+              type="button"
+              className={mobileTab === key ? 'm-tab active' : 'm-tab'}
+              aria-current={mobileTab === key ? 'page' : undefined}
+              onClick={() => handleTabClick(key)}
+            >
+              <Icon />
+              <span>{label}</span>
+            </button>
+          ))}
+        </nav>
+      </div>
+    )
+  }
+
   return (
     <>
     <div className="dashboard">
       <aside className="panel side-left">
-        <button type="button" className="brand-row" onClick={() => onViewChange('home')}>
+        <button type="button" className="brand-row" onClick={() => goTo('home')}>
           <div className="brand-logo" />
           <div>
             <h1 className="brand-name">Future Drive</h1>
@@ -380,300 +799,14 @@ export default function Dashboard({ onChangePassword, view, onViewChange }) {
         </button>
 
         <h2 className="section-label">MENU</h2>
-        <ul className="menu">
-          {MENU.map((group) => (
-            <li key={group.label} className={group.items.length > 0 ? 'menu-group has-sub' : 'menu-group'}>
-              <button
-                type="button"
-                className={view === group.view ? 'menu-group-title active' : 'menu-group-title'}
-                onClick={() => group.view && onViewChange(group.view)}
-              >
-                <span>{group.label}</span>
-                {group.items.length > 0 && <span className="menu-chevron" aria-hidden="true" />}
-              </button>
-              {/* 하위 항목은 평소엔 접혀 있다가 그룹에 마우스를 올리거나(포커스 포함) 펼쳐진다 — Dashboard.css 참고 */}
-              {group.items.length > 0 && (
-                <div className="menu-sub">
-                  <ul>
-                    {group.items.map((item) => (
-                      <li key={item.label}>
-                        <a
-                          href={`#${item.label}`}
-                          className={item.view && view === item.view ? 'active' : undefined}
-                          onClick={(e) => {
-                            if (item.action === 'resume-list') {
-                              e.preventDefault()
-                              openResumeList()
-                              return
-                            }
-                            if (!item.view) return // 아직 화면 없는 자리(의도된 placeholder)
-                            e.preventDefault()
-                            onViewChange(item.view)
-                          }}
-                        >
-                          {item.label}
-                        </a>
-                      </li>
-                    ))}
-                  </ul>
-                </div>
-              )}
-            </li>
-          ))}
-        </ul>
-
-        <div className="chat-history">
-          <div className="chat-history-head">
-            <h2 className="section-label">채팅 기록</h2>
-            <button type="button" className="chat-history-new" onClick={startNewChat}>
-              + 새 채팅
-            </button>
-          </div>
-          {chatSessions === null ? (
-            <p className="chat-history-empty">불러오는 중...</p>
-          ) : chatSessions.length === 0 ? (
-            <p className="chat-history-empty">아직 채팅 기록이 없어요. 메인 화면에서 챗봇에게 질문해보세요!</p>
-          ) : (
-            <ul className="chat-history-list">
-              {chatSessions.map((session) => (
-                <li
-                  key={session.id}
-                  className={session.id === activeSessionId ? 'chat-history-item active' : 'chat-history-item'}
-                >
-                  <button
-                    type="button"
-                    className="chat-history-open"
-                    onClick={() => openSession(session.id)}
-                    title={session.title}
-                  >
-                    {session.title}
-                  </button>
-                  <button
-                    type="button"
-                    className="chat-history-delete"
-                    onClick={() => deleteSession(session.id)}
-                    aria-label="채팅 기록 삭제"
-                    title="삭제"
-                  >
-                    ×
-                  </button>
-                </li>
-              ))}
-            </ul>
-          )}
-        </div>
-
-        <div className="sidebar-footer">
-          <button
-            type="button"
-            className="theme-toggle"
-            onClick={() => setTheme((prev) => (prev === 'dark' ? 'light' : 'dark'))}
-            aria-pressed={theme === 'dark'}
-          >
-            {theme === 'dark' ? <SunIcon /> : <MoonIcon />}
-            {theme === 'dark' ? '라이트 모드' : '다크 모드'}
-          </button>
-
-          <button type="button" className="theme-toggle" onClick={handleLogout}>
-            <LogoutIcon />
-            로그아웃
-          </button>
-        </div>
+        {menuList}
+        {chatHistory}
+        {sidebarFooter}
       </aside>
 
-      <main className="center">
-        {view === 'mypage' ? (
-          <MyPage
-            profile={profile}
-            onChangePassword={onChangePassword}
-            onAvatarChange={(url) => setProfile((prev) => (prev ? { ...prev, avatar_url: url } : prev))}
-            onNameChange={(name) => setProfile((prev) => (prev ? { ...prev, name } : prev))}
-            onBirthChange={(birth) => setProfile((prev) => (prev ? { ...prev, birth } : prev))}
-            onOpenCareer={() => onViewChange('career')}
-            resumeListRequest={resumeListRequest}
-            onResumeListOpened={() => setResumeListRequest(0)}
-          />
-        ) : view === 'admin-jobs' ? (
-          <AdminJobs />
-        ) : view === 'career' ? (
-          <SpecPool profile={profile} onBack={() => onViewChange('mypage')} />
-        ) : view === 'compare' ? (
-          <Compare
-            profile={profile}
-            openJobId={openCompareJobId}
-            onOpenJobIdConsumed={() => setOpenCompareJobId(null)}
-            onBack={() => onViewChange('home')}
-          />
-        ) : view === 'learning' ? (
-          <RecommendedLearning profile={profile} onBack={() => onViewChange('home')} />
-        ) : view === 'calendar' ? (
-          <Calendar onBack={() => onViewChange('home')} />
-        ) : (
-          <Home
-            question={question}
-            setQuestion={setQuestion}
-            messages={messages}
-            sending={sending}
-            awaitingHere={sending && sendingSessionId === activeSessionId}
-            onAsk={handleAsk}
-          />
-        )}
-      </main>
+      <main className="center">{pageView ?? homeView}</main>
 
-      <aside className="panel side-right">
-        <div className="profile-row">
-          <div
-            className="profile-avatar"
-            style={profile?.avatar_url ? { backgroundImage: `url(${profile.avatar_url})` } : undefined}
-          />
-          <div>
-            <h2 className="profile-name">{profile?.name ?? '불러오는 중...'}</h2>
-            {bioEditing ? (
-              <div className="bio-editor">
-                <textarea
-                  value={bioDraft}
-                  onChange={(e) => setBioDraft(e.target.value)}
-                  rows={4}
-                  autoFocus
-                />
-                {bioError && <p className="field-error">{bioError}</p>}
-                <div className="bio-actions">
-                  <button type="button" onClick={() => setBioEditing(false)}>
-                    취소
-                  </button>
-                  <button
-                    type="button"
-                    className="primary"
-                    onClick={handleBioSave}
-                    disabled={!bioDraft.trim() || bioSaving}
-                  >
-                    {bioSaving ? '저장 중...' : '저장'}
-                  </button>
-                </div>
-              </div>
-            ) : (
-              <button
-                type="button"
-                className="profile-desc"
-                onClick={openBioEditor}
-                title="자기소개 수정"
-              >
-                {bio}
-              </button>
-            )}
-          </div>
-        </div>
-
-        <div className="sidebar-block">
-          <h3 className="section-label">🎯 목표 기업</h3>
-          {targets === null ? (
-            <p className="sidebar-empty">불러오는 중...</p>
-          ) : targets.length === 0 ? (
-            <button type="button" className="sidebar-empty sidebar-empty-button" onClick={() => onViewChange('compare')}>
-              아직 설정한 목표 기업이 없어요. 비교분석에서 공고를 검색해 추가해보세요.
-            </button>
-          ) : (
-            // 비교분석 화면 상단의 선택 바와 같은 패턴 — 이미 비교분석에서 생성해둔 목표기업들
-            // 중에서 고르면 바로 그 공고의 비교분석으로 이동한다. 새 공고를 검색해서 추가하는 건
-            // 비교분석 화면("+ 목표 기업 추가")의 역할이라 여기서는 다루지 않는다.
-            <select
-              key={targets[0].jobId}
-              className="sidebar-target-select"
-              defaultValue={targets[0].jobId}
-              onChange={(e) => handlePickTarget(Number(e.target.value))}
-            >
-              {targets.map((t) => (
-                <option key={t.jobId} value={t.jobId}>
-                  {t.companyName} · {t.title}
-                </option>
-              ))}
-            </select>
-          )}
-        </div>
-
-        <div className="sidebar-block">
-          <h3 className="section-label">💼 내 커리어</h3>
-          {careerHistory === null ? (
-            <p className="sidebar-empty">불러오는 중...</p>
-          ) : careerHistory.length === 0 ? (
-            <button type="button" className="sidebar-empty sidebar-empty-button" onClick={openResumeList}>
-              아직 등록한 경력이 없어요. 내 정보 &gt; 이력서 업로드에서 추가해보세요 →
-            </button>
-          ) : (
-            careerHistory.map((entry, i) => (
-              <div className="project" key={i}>
-                <span className="project-period">
-                  {entry.period || '?'} — {entry.periodSub || '재직중'}
-                </span>
-                <div className="project-body">
-                  <h4>{entry.title}</h4>
-                  {entry.note && <p>{entry.note}</p>}
-                </div>
-              </div>
-            ))
-          )}
-        </div>
-
-        <div className="sidebar-block">
-          <h3 className="section-label">🛠️ 내 스펙</h3>
-          {careerSkills === null ? (
-            <p className="sidebar-empty">불러오는 중...</p>
-          ) : careerSkills.length === 0 ? (
-            <button type="button" className="sidebar-empty sidebar-empty-button" onClick={() => onViewChange('career')}>
-              아직 등록한 기술이 없어요. 내 정보 &gt; 경력 수정에서 추가해보세요 →
-            </button>
-          ) : (
-            <ul className="career">
-              {careerSkills.map((name) => (
-                <li key={name}>{name}</li>
-              ))}
-            </ul>
-          )}
-        </div>
-
-        <div className="sidebar-block">
-          <h3 className="section-label">🏅 내 자격증</h3>
-          {careerCerts === null ? (
-            <p className="sidebar-empty">불러오는 중...</p>
-          ) : careerCerts.length === 0 ? (
-            <button type="button" className="sidebar-empty sidebar-empty-button" onClick={() => onViewChange('career')}>
-              아직 등록한 자격증이 없어요. 내 정보 &gt; 경력 수정에서 추가해보세요 →
-            </button>
-          ) : (
-            <ul className="career">
-              {careerCerts.map((cert, i) => (
-                <li key={i}>
-                  {cert.name}
-                  {cert.grade ? ` (${cert.grade})` : ''}
-                </li>
-              ))}
-            </ul>
-          )}
-        </div>
-
-        <div className="sidebar-block">
-          <h3 className="section-label">📁 내 프로젝트</h3>
-          {careerProjects === null ? (
-            <p className="sidebar-empty">불러오는 중...</p>
-          ) : careerProjects.length === 0 ? (
-            <button type="button" className="sidebar-empty sidebar-empty-button" onClick={() => onViewChange('career')}>
-              아직 등록한 프로젝트가 없어요. 내 정보 &gt; 경력 수정에서 추가해보세요 →
-            </button>
-          ) : (
-            careerProjects.map((project) => (
-              <div className="project" key={project.title}>
-                <span className="project-period">
-                  {project.start_date || '?'} — {project.end_date || '진행중'}
-                </span>
-                <div className="project-body">
-                  <h4>{project.title}</h4>
-                  {project.description && <p>{project.description}</p>}
-                </div>
-              </div>
-            ))
-          )}
-        </div>
-      </aside>
+      <aside className="panel side-right">{summary}</aside>
     </div>
 
     {/* zoom이 걸린 .dashboard 밖에 둬서 화면 배율과 무관하게 오른쪽 아래에 고정 */}
@@ -849,6 +982,48 @@ function SunIcon() {
         strokeWidth="1.8"
         strokeLinecap="round"
       />
+    </svg>
+  )
+}
+
+function MenuIcon() {
+  return (
+    <svg width="24" height="24" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+      <path d="M4 6.5h16M4 12h16M4 17.5h16" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" />
+    </svg>
+  )
+}
+
+function ChatTabIcon() {
+  return (
+    <svg width="24" height="24" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+      <path
+        d="M20 12a8 8 0 0 1-11.6 7.1L4 20l1-4.1A8 8 0 1 1 20 12Z"
+        stroke="currentColor"
+        strokeWidth="1.9"
+        strokeLinejoin="round"
+      />
+      <circle cx="8.5" cy="12" r="1.1" fill="currentColor" />
+      <circle cx="12" cy="12" r="1.1" fill="currentColor" />
+      <circle cx="15.5" cy="12" r="1.1" fill="currentColor" />
+    </svg>
+  )
+}
+
+function SummaryIcon() {
+  return (
+    <svg width="24" height="24" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+      <circle cx="12" cy="8" r="3.6" stroke="currentColor" strokeWidth="1.9" />
+      <path d="M4.5 20.5a7.5 7.5 0 0 1 15 0" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" />
+    </svg>
+  )
+}
+
+function HistoryIcon() {
+  return (
+    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+      <circle cx="12" cy="12" r="8.5" stroke="currentColor" strokeWidth="1.9" />
+      <path d="M12 7.5V12l3 2" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" />
     </svg>
   )
 }

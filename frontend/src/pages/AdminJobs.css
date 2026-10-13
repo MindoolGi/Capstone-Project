@@ -177,3 +177,20 @@
   opacity: 0.4;
   cursor: default;
 }
+
+/* 모바일(useIsMobile과 같은 768px) — 표는 .admin-jobs-table-wrap 안에서 가로 스크롤 */
+@media (max-width: 768px) {
+  .admin-jobs-title {
+    font-size: 19px;
+  }
+
+  .admin-jobs-search {
+    flex-basis: 100%;
+    min-width: 0;
+  }
+
+  .admin-jobs-filters select {
+    flex: 1;
+    min-width: 0;
+  }
+}
