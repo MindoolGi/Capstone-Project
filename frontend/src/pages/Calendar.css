@@ -252,3 +252,395 @@
   font-size: 13px;
   color: var(--text-muted);
 }
+
+.calendar-detail-summary {
+  margin: 4px 0 0;
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--text-soft);
+  white-space: pre-wrap;
+}
+
+.calendar-detail-open {
+  margin-left: auto;
+  padding: 6px 12px;
+  border: 1px solid var(--cal-teal);
+  border-radius: 10px;
+  background: none;
+  font-family: inherit;
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--cal-teal);
+  cursor: pointer;
+}
+
+.calendar-detail-open:hover {
+  background: var(--cal-teal-soft);
+}
+
+.calendar-error {
+  margin: 0;
+  padding: 10px 14px;
+  border: 1px dashed var(--border-dashed);
+  border-radius: 10px;
+  background: var(--surface-muted);
+  font-size: 13px;
+  color: #d3455b;
+}
+
+/* ── 하루 24시간 모달 ─────────────────────────────── */
+.calendar-modal-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 100;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+  background: rgba(0, 0, 0, 0.4);
+}
+
+.calendar-modal {
+  display: flex;
+  flex-direction: column;
+  width: min(560px, 100%);
+  max-height: min(760px, 100%);
+  border-radius: 18px;
+  background: var(--panel-bg);
+  box-shadow: var(--shadow-panel);
+  color: var(--text);
+  overflow: hidden;
+}
+
+.calendar-modal-head {
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 18px 20px 14px;
+  border-bottom: 1px solid var(--border);
+}
+
+.calendar-modal-title {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 0;
+  font-size: 17px;
+  color: var(--text-strong);
+}
+
+.calendar-modal-head-actions {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.calendar-modal-add {
+  padding: 8px 14px;
+  border: none;
+  border-radius: 10px;
+  background: var(--menu-hover-bg);
+  font-family: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--menu-hover-text);
+  cursor: pointer;
+}
+
+.calendar-modal-close {
+  width: 34px;
+  height: 34px;
+  padding: 0;
+  border: none;
+  border-radius: 50%;
+  background: var(--surface-muted);
+  font-size: 20px;
+  line-height: 1;
+  color: var(--text-muted);
+  cursor: pointer;
+}
+
+/* 일정 추가 폼 */
+.calendar-form {
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 14px 20px;
+  border-bottom: 1px solid var(--border);
+  background: var(--surface-muted);
+}
+
+.calendar-form-times {
+  display: flex;
+  align-items: flex-end;
+  gap: 10px;
+}
+
+.calendar-form-times label {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 12.5px;
+  color: var(--text-muted);
+}
+
+.calendar-form-optional {
+  color: var(--text-faint);
+}
+
+.calendar-form-tilde {
+  padding-bottom: 9px;
+  color: var(--text-faint);
+}
+
+.calendar-form-times input,
+.calendar-form-input {
+  width: 100%;
+  padding: 8px 10px;
+  border: 1px solid var(--border);
+  border-radius: 9px;
+  background: var(--surface-raised);
+  font-family: inherit;
+  font-size: 14px;
+  color: var(--text-strong);
+}
+
+.calendar-form-input {
+  resize: vertical;
+}
+
+.calendar-form-times input:focus,
+.calendar-form-input:focus {
+  outline: none;
+  border-color: var(--cal-teal);
+}
+
+.calendar-form-error {
+  margin: 0;
+  font-size: 13px;
+  color: #d3455b;
+}
+
+.calendar-form-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+.calendar-form-actions button {
+  padding: 7px 16px;
+  border: none;
+  border-radius: 10px;
+  background: var(--surface-raised);
+  font-family: inherit;
+  font-size: 13px;
+  color: var(--text-soft);
+  cursor: pointer;
+}
+
+.calendar-form-actions button.primary {
+  background: var(--text-strong);
+  color: var(--text-inverse);
+}
+
+.calendar-form-actions button:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+/* 00:00 ~ 23:00 시간 행 — 일정은 시작 시각이 속한 행에 놓인다 */
+.calendar-timeline {
+  position: relative; /* 모달을 열 때 특정 시간 행으로 스크롤하려고 offsetTop 기준점으로 씀 */
+  flex: 1;
+  min-height: 0;
+  margin: 0;
+  padding: 4px 20px 16px;
+  list-style: none;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+.calendar-hour-row {
+  display: flex;
+  gap: 12px;
+  min-height: 48px;
+  border-top: 1px solid var(--border);
+}
+
+.calendar-hour-row:first-child {
+  border-top: none;
+}
+
+.calendar-hour-label {
+  flex: none;
+  width: 42px;
+  padding-top: 6px;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  color: var(--text-faint);
+}
+
+.calendar-hour-slot {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 6px 0;
+}
+
+.calendar-hour-event {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 8px 8px 8px 12px;
+  border-left: 3px solid var(--cal-teal);
+  border-radius: 8px;
+  background: var(--cal-teal-soft);
+}
+
+.calendar-hour-event-body {
+  flex: 1;
+  min-width: 0;
+}
+
+.calendar-hour-event-title {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--text-strong);
+  overflow-wrap: anywhere;
+}
+
+.calendar-hour-event-time {
+  margin: 2px 0 0;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  color: var(--text-muted);
+}
+
+.calendar-hour-event-summary {
+  margin: 4px 0 0;
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--text-soft);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.calendar-hour-event-delete {
+  flex: none;
+  width: 26px;
+  height: 26px;
+  padding: 0;
+  border: none;
+  border-radius: 50%;
+  background: var(--surface-raised);
+  font-size: 15px;
+  line-height: 1;
+  color: var(--text-muted);
+  cursor: pointer;
+}
+
+.calendar-hour-event-delete:hover {
+  background: #d92b2b;
+  color: #fff;
+}
+
+/* 시간칸 빈 자리의 "+" — 데스크톱은 마우스를 올렸을 때만, 터치 화면은 항상 흐리게 보인다 */
+.calendar-hour-add {
+  align-self: stretch;
+  min-height: 30px;
+  padding: 0;
+  border: 1px dashed transparent;
+  border-radius: 8px;
+  background: none;
+  font-size: 16px;
+  color: var(--text-faint);
+  cursor: pointer;
+  opacity: 0;
+  transition: opacity 0.15s ease, border-color 0.15s ease;
+}
+
+.calendar-hour-row:hover .calendar-hour-add,
+.calendar-hour-add:focus-visible {
+  border-color: var(--border-dashed);
+  opacity: 1;
+}
+
+@media (hover: none) {
+  .calendar-hour-add {
+    opacity: 0.45;
+  }
+}
+
+/* 모바일(useIsMobile과 같은 768px) — 칸이 좁아서 일정 제목은 한 줄 말줄임으로만 보여주고,
+   자세한 내용은 날짜를 눌러 아래 상세에서 본다 */
+@media (max-width: 768px) {
+  .calendar-grid {
+    gap: 3px;
+  }
+
+  .calendar-cell {
+    min-height: 58px;
+    padding: 4px 3px;
+    border-radius: 8px;
+    align-items: center;
+    gap: 2px;
+  }
+
+  .calendar-day {
+    width: 24px;
+    height: 24px;
+    font-size: 13px;
+  }
+
+  .calendar-holiday,
+  .calendar-event {
+    font-size: 9.5px;
+  }
+
+  .calendar-event {
+    padding: 1px 3px;
+    border-left-width: 2px;
+  }
+
+  .calendar-detail-title {
+    flex-wrap: wrap;
+  }
+
+  /* 하루 모달은 아래에서 올라오는 시트처럼 화면을 거의 다 채운다 */
+  .calendar-modal-backdrop {
+    align-items: flex-end;
+    padding: 0;
+  }
+
+  .calendar-modal {
+    width: 100%;
+    max-height: 88dvh;
+    border-radius: 20px 20px 0 0;
+    padding-bottom: env(safe-area-inset-bottom);
+  }
+
+  .calendar-modal-head,
+  .calendar-form {
+    padding-left: 16px;
+    padding-right: 16px;
+  }
+
+  .calendar-timeline {
+    padding: 4px 16px 16px;
+  }
+
+  /* 16px 미만이면 iOS Safari가 포커스할 때 화면을 확대해버린다 */
+  .calendar-form-times input,
+  .calendar-form-input {
+    font-size: 16px;
+  }
+}

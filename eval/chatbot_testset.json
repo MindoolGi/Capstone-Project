@@ -1,0 +1,39 @@
+[
+  {"id": "search-01", "category": "job_search", "question": "네트워크 엔지니어 공고 찾아줘",
+   "reference_search": {"career": "", "location": ""}},
+  {"id": "search-02", "category": "job_search", "question": "신입 백엔드 개발자 공고 있어?",
+   "reference_search": {"career": "신입", "location": ""}},
+  {"id": "search-03", "category": "job_search", "question": "서울, 경기 쪽 프론트엔드 공고 보여줘",
+   "reference_search": {"career": "", "location": "서울, 경기"}},
+  {"id": "search-04", "category": "job_search", "question": "판교에서 경력직 데이터 엔지니어 뽑는 곳 알려줘",
+   "reference_search": {"career": "경력", "location": "판교"}},
+  {"id": "search-05", "category": "job_search", "question": "나한테 맞는 공고 찾아줘",
+   "reference_search": {"career": "", "location": ""}},
+  {"id": "search-06", "category": "job_search", "question": "부산 지역 신입 개발자 채용공고 알려줘",
+   "reference_search": {"career": "신입", "location": "부산"}},
+  {"id": "search-07", "category": "job_search", "question": "Java Spring 쓰는 백엔드 공고 찾아줘",
+   "reference_search": {"career": "", "location": ""}},
+  {"id": "search-08", "category": "job_search", "question": "수도권 DevOps 엔지니어 채용 공고 있어?",
+   "reference_search": {"career": "", "location": "수도권"}},
+  {"id": "search-09", "category": "job_search", "question": "AI 엔지니어 신입 공고 알려줘",
+   "reference_search": {"career": "신입", "location": ""}},
+  {"id": "search-10", "category": "job_search", "question": "QA 엔지니어 공고 있어?",
+   "reference_search": {"career": "", "location": ""}},
+  {"id": "search-11", "category": "job_search", "question": "그중에 신입만 다시 보여줘",
+   "history": [
+     {"role": "user", "text": "백엔드 개발자 공고 찾아줘"},
+     {"role": "ai", "text": "백엔드 개발자 공고 10건 찾았어요. 카드에서 자세히 확인해보세요."}
+   ],
+   "reference_search": {"career": "신입", "location": ""}},
+
+  {"id": "profile-01", "category": "profile", "question": "내 기술 요약해줘"},
+  {"id": "profile-02", "category": "profile", "question": "내 프로젝트랑 경력 정리해줘"},
+  {"id": "profile-03", "category": "profile", "question": "나 자격증 뭐 있어?"},
+  {"id": "profile-04", "category": "profile", "question": "내가 등록한 스펙을 한 줄로 소개해줘"},
+
+  {"id": "general-01", "category": "general", "question": "DevOps 엔지니어는 무슨 일을 해?"},
+  {"id": "general-02", "category": "general", "question": "정보처리기사 따는 게 취업에 도움이 될까?"},
+  {"id": "general-03", "category": "general", "question": "백엔드 개발자 포트폴리오는 어떻게 준비하면 좋아?"},
+  {"id": "general-04", "category": "general", "question": "내 합격 확률 몇 퍼센트야?"},
+  {"id": "general-05", "category": "general", "question": "기술 면접은 보통 어떤 질문이 나와?"}
+]

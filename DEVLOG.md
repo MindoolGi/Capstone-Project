@@ -1,0 +1,791 @@
+# DEVLOG — Claude Code 작업 기록
+
+Claude Code로 작업한 요청(질문)·답변·수정 내용·시간을 시간순으로 남기는 기록.
+작성 규칙은 `CLAUDE.md` 0번 항목 참고. 새 항목은 **맨 아래에 추가**한다.
+
+> ℹ️ 2026-10-13 이전 작업은 이 파일이 생기기 전이라 기록이 없다(그 시기 내용은 `CLAUDE.md`
+> 8·10번 항목과 git 기록 참고). 2026-10-13 첫 4개 항목의 시각은 대화 중에 따로 기록해둔 게
+> 아니라, 수정한 파일의 저장 시각(LastWriteTime)으로 나중에 역산한 값이라 대략적이다.
+
+---
+
+## 2026-10-13 10:20경~10:31 — 모바일 전용 UI 추가
+
+**질문**
+> 지금 이 프로젝트는, 모바일로 접속했을때 UI가 매우 이상하게 나와. 그래서 모바일용 UI를 만들어야할 것
+> 같아. 내가 보낸 다른 프로젝트의 사진을 보면 저렇게 모바일용 UI가 잘 나오잖아, 저렇게 수정하고싶어.
+> PC에서도 웹 사이트의 사이즈를 조정하면 모바일처럼 화면이 나오게 수정하고싶어.
+> 왼쪽에 "개인 캘린더" 대신 "메뉴", 중간에 "공유 캘린더" 대신 "챗봇", 맨 오른쪽에는 "요약" 페이지로
+> 만들고싶어. 원래 만든 프론트엔드 웹 사이트 홈페이지에 있는 기능들을 그대로 이식하고싶어.
+> (다른 프로젝트의 하단 탭바 캘린더 앱 스크린샷 첨부)
+
+**답변 요약**
+- 원인: 3단 그리드를 `useFitScale`(zoom)로 통째로 축소만 해서, 폰(약 390px)에선 60% 배율로 줄어 글자가
+  작고 깨져 보였음.
+- 768px 이하(PC에서 창을 줄여도 동일)에선 `.dashboard` 대신 모바일 셸(`.m-shell`)을 그리도록 변경.
+  하단 탭바 "메뉴 / 챗봇 / 요약" = 데스크톱 왼쪽 패널 / 가운데 채팅 / 오른쪽 패널. 기능은 새로 안 만들고
+  데스크톱과 같은 JSX 조각을 재사용.
+- 세 탭은 언마운트하지 않고 `hidden`으로 숨겨서, 탭을 오가도 이력서 편집 중인 내용 등이 유지됨.
+- 모바일 대응: hover로 펼치던 하위 메뉴는 항상 펼침, 채팅 기록은 챗봇 탭 헤더 버튼 → 하단 시트,
+  하위 화면에선 헤더에 "‹ 메뉴" 버튼(마이페이지는 원래 뒤로 버튼이 없어서), 메뉴 탭 재탭 시 메뉴 목록으로,
+  "간단 요약"(원래 빈 placeholder)은 모바일에서 요약 탭으로 이동, 우하단 챗봇 FAB는 탭바와 겹쳐서 모바일에서 숨김.
+- 검증: `vite build` 성공. 로그인이 필요하고 브라우저 도구가 없어 실제 화면은 확인 못 함(사용자 확인 필요).
+
+**수정 내용**
+- 신규 `frontend/src/useIsMobile.js` — `(max-width: 768px)` matchMedia 훅
+- `frontend/src/useFitScale.js` — 모바일 폭에선 배율 1(축소 안 함)
+- `frontend/src/pages/Dashboard.jsx` — 레이아웃을 조각(menuList/chatHistory/sidebarFooter/pageView/homeView/summary)으로
+  분리, 모바일 셸·탭바·채팅기록 시트·`goTo`/`handleTabClick` 추가, 탭 아이콘 추가
+- `frontend/src/pages/Dashboard.css` — `.m-shell` 이하 모바일 레이아웃 스타일
+- `MyPage.css`, `Resume.css`, `ResumeList.css`, `SpecPool.css`, `Calendar.css`, `AdminJobs.css`, `Roadmap.css`,
+  `Login.css`, `Signup.css` — `@media (max-width: 768px)` 여백/폭 조정
+- `frontend/index.html` — viewport에 `viewport-fit=cover`(노치/홈바 safe-area 대응)
+- `CLAUDE.md` 8번 항목에 모바일 레이아웃 설명 추가
+
+---
+
+## 2026-10-13 10:31~11:06 사이(정확한 시각 미상) — 탭 순서 변경(메뉴 ↔ 요약)
+
+**질문**
+> 메뉴와 요약의 위치를 바꾸고싶어. 될까?
+
+**답변 요약**
+- 탭 정의 배열 순서만 바꿔서 왼쪽부터 "요약 / 챗봇 / 메뉴"로 변경. 기능 변화 없음.
+
+**수정 내용**
+- `frontend/src/pages/Dashboard.jsx` — `MOBILE_TABS` 순서 변경
+- `CLAUDE.md` — 탭 순서 설명 수정
+
+---
+
+## 2026-10-13 11:06경 — 모바일 하단 맨 왼쪽에 "캘린더" 탭 추가
+
+**질문**
+> 모바일 UI에서 하단 제일 왼쪽에 캘린더 메뉴를 넣고싶어. 그러면 편할거같아. 오른쪽 "메뉴"에서
+> To-Do LIST에서 캘린더 빼지 말고 그냥 추가해줘.
+
+**답변 요약**
+- 탭바가 왼쪽부터 "캘린더 / 요약 / 챗봇 / 메뉴"가 됨. 메뉴 > TO-DO LIST > 캘린더 항목은 그대로 유지.
+- 캘린더 탭 안의 "뒤로"는 챗봇 탭으로 이동.
+- 참고: 캘린더 탭과 메뉴 안 캘린더는 별도 인스턴스라 보고 있는 달이 따로 움직임. 지금은 일정이 코드에
+  고정값이라 문제없지만, 나중에 일정 DB 저장을 붙이면 두 화면이 어긋나지 않는지 확인 필요.
+- 검증: `vite build` 성공.
+
+**수정 내용**
+- `frontend/src/pages/Dashboard.jsx` — `MOBILE_TABS` 맨 앞에 캘린더 탭, 캘린더 pane, `CalendarIcon` 추가
+- `CLAUDE.md` — 모바일 레이아웃 설명에 캘린더 탭 추가
+
+---
+
+## 2026-10-13 11:10경 — "내 정보" 그룹 클릭 비활성화 + 하위 "정보 수정" 추가
+
+**질문**
+> 메뉴에서 내 정보를 누르면 정보수정 페이지를 들어가잖아, "내 정보"를 누르는거 말고 하위 메뉴에
+> "정보 수정" 페이지를 만들고 그걸 눌러야 수정하는 페이지로 이동하게 해줘. "내 정보"는 눌러도 반응이 없게.
+
+**답변 요약**
+- "내 정보" 그룹 제목에서 화면 연결을 빼서 눌러도 반응 없음. 하위 메뉴 맨 위에 "정보 수정"(→ 마이페이지) 추가.
+  하위 메뉴: 정보 수정 / 경력 수정 / 이력서 업로드 / 간단 요약. 메뉴 정의를 공유해서 데스크톱·모바일 둘 다 적용.
+- 하위 항목이 4개가 돼서 데스크톱 펼침 애니메이션 순차 지연을 4번째 항목까지 확장.
+- 참고: "이력서 업로드"도 마이페이지 안에서 열려서, 그때도 "정보 수정"이 활성 표시됨.
+- 검증: `vite build` 성공.
+
+**수정 내용**
+- `frontend/src/pages/Dashboard.jsx` — `MENU`의 "내 정보" 그룹에서 `view` 제거, `{ label: '정보 수정', view: 'mypage' }` 추가
+- `frontend/src/pages/Dashboard.css` — `.menu-sub li:nth-child(4)` transition-delay 추가
+
+---
+
+## 2026-10-13 11:12 — DEVLOG.md 기록 규칙 추가
+
+**질문**
+> 아 그리고, 지금까지 대화한걸 포함해서, DEVLOG.md 파일을 만들어서 클로드코드로 작업한 모든 질문과
+> 답변, 수정 내용 및 시간을 기록하도록 CLAUDE.md 파일에 규칙을 추가해줘. 그리고 지금까지 대화한것도
+> 물론 추가해줘.
+
+**답변 요약**
+- 이 `DEVLOG.md`를 새로 만들고, 오늘 대화(위 4개 항목 + 이 항목)를 소급 기록.
+- `CLAUDE.md` 맨 위에 "0. 작업 기록(DEVLOG.md) 규칙" 추가 — 이후 모든 Claude Code 작업마다 이 파일에
+  항목을 남기도록 함.
+- 과거 항목 시각은 파일 저장 시각으로 역산한 대략값(위 안내 참고). 이후 항목부터는 작업 시점에 실제 시각을 기록.
+
+**수정 내용**
+- 신규 `DEVLOG.md`
+- `CLAUDE.md` — 0번 항목(작업 기록 규칙) 추가
+
+---
+
+## 2026-10-13 11:15 — 탭바 "메뉴"를 누르면 항상 메뉴 목록부터 보이게
+
+**질문**
+> 메뉴에서, "정보 수정"이라던가 다른 어떤 메뉴를 들어가고, 하단에 있는 [요약, 캘린더, 챗봇]을 들어갔다가
+> 다시 "맨 오른쪽의 메뉴"를 누르면 메뉴가 나오는 것이 아닌 아까 들어갔던 페이지가 나오는데, 그냥 메뉴가
+> 나오게 바꿔줘.
+
+**답변 요약**
+- 원래는 다른 탭에 다녀와도 메뉴 탭에서 보던 하위 화면을 유지하도록(편집 중 내용 보존 목적) 만들었었는데,
+  탭바의 "메뉴"를 누르면 언제나 메뉴 목록(view='home')부터 보여주도록 변경.
+- 요약 탭의 "경력 수정에서 추가해보세요" 버튼, 목표기업 선택처럼 특정 화면으로 바로 보내는 동작은
+  탭바가 아니라 `goTo`를 거쳐서 기존대로 그 화면이 바로 열림.
+- 트레이드오프: 하위 화면(이력서 편집 등)에서 저장 안 한 내용은 다른 탭에 다녀오면 사라짐.
+- 검증: `vite build` 성공. 실제 화면은 확인 못 함.
+
+**수정 내용**
+- `frontend/src/pages/Dashboard.jsx` — `handleTabClick`에서 메뉴 탭을 누르면 무조건 `onViewChange('home')`, 관련 주석 정리
+- `CLAUDE.md` 8번 항목 — 모바일 탭 동작 설명 갱신
+
+---
+
+## 2026-10-13 11:21 — 캘린더: 날짜별 24시간 모달 + 일정 추가/삭제 (DB 저장)
+
+**질문**
+> 이제 캘린더를 다듬을거야. 다음과 같은 기능들을 추가해줘.
+> 1. 캘린더에서 해당하는 날짜를 누르면 그날의 일정이 24시간 형태로 나열된 모달 창이 나타난다.
+> 2. 그 모달 창에서 일정을 추가할 수 있게 버튼이 생긴다. 일정은 시간을 설정할 수 있고, 일정에 해당하는
+>    간단한 요약도 작성해서 추가할 수 있다.
+> 3. 물론 일정 삭제도 가능하다.
+
+**답변 요약**
+- 일정이 코드 고정값(`EVENTS`)이라 추가/삭제를 저장할 곳이 없어서, Supabase에 `calendar_event` 테이블을
+  새로 설계(본인 것만 RLS, `learning_todo`와 같은 패턴). 프로젝트에 DB 직접 접속 정보가 없어 테이블 생성은
+  **사용자가 Supabase SQL Editor에서 `docs/supabase_schema.sql` 20번 항목을 실행해야 함** — 확인 결과
+  아직 테이블 없음(404). 실행 전에는 캘린더 상단에 "일정을 불러오지 못했어요" 오류가 보임.
+- 날짜 클릭 → 모달: 00:00~23:00 한 시간 단위 행, 일정은 시작 시각이 속한 행에 표시(제목/시간/요약/삭제 ×).
+  열 때 첫 일정(없으면 오늘은 현재 시각, 다른 날은 08시) 근처로 자동 스크롤. Esc/바깥 클릭/× 로 닫힘.
+- 추가: 헤더 "+ 일정 추가" 또는 빈 시간칸 "+" 클릭(그 시각으로 미리 채움). 시작(필수)/종료(선택)/
+  일정 이름(필수)/간단한 요약(선택). 종료가 시작보다 앞이면 막음(DB check 제약도 있음).
+- 삭제: 확인창 후 삭제.
+- 모바일에서 캘린더가 "캘린더 탭"과 "메뉴 > 캘린더" 두 군데 떠 있을 수 있어서, 추가/삭제 시
+  window 이벤트로 알려 양쪽 모두 다시 불러오게 함(이전 항목에서 남겨둔 주의점 해결).
+- 모바일에선 모달이 아래에서 올라오는 시트 형태, 입력창 16px(iOS 확대 방지).
+- 날짜 아래 상세 패널은 유지하고 요약 표시 + "24시간 보기 · 일정 추가" 버튼 추가.
+- 테이블 존재 여부 확인 중, PowerShell 기본 User-Agent("Mozilla…") 때문에 Supabase가 브라우저로 오인해
+  "secret key를 삭제하라"는 경고와 함께 401을 줬음 — 키가 브라우저/외부에 노출된 건 아님(본인 Supabase에만 요청).
+  User-Agent를 바꿔 재요청해서 404(테이블 없음) 확인.
+- 검증: `vite build` 성공. 테이블이 없어 실제 추가/삭제 동작은 확인 못 함.
+
+**수정 내용**
+- `docs/supabase_schema.sql` — 20번 항목 `calendar_event` 테이블/인덱스/RLS 추가
+- `frontend/src/pages/Calendar.jsx` — 고정값 EVENTS 제거, Supabase 조회, `DayModal`(24시간 타임라인/추가 폼/삭제) 추가, `profile` prop
+- `frontend/src/pages/Calendar.css` — 모달·타임라인·폼 스타일, 모바일 시트 스타일
+- `frontend/src/pages/Dashboard.jsx` — 두 Calendar에 `profile` 전달
+- `CLAUDE.md` — 3번 항목에 `calendar_event`, 8번 항목 캘린더 연동 메모 갱신
+
+---
+
+## 2026-10-13 11:25 — 캘린더 "Could not find the table 'public.calendar_event'" 오류
+
+**질문**
+> 일정을 불러오지 못했어요: Could not find the table 'public.calendar_event' in the schema cache
+> 이런 오류가 떠.
+
+**답변 요약**
+- Supabase에 직접 다시 조회해보니 여전히 404 — 코드 문제가 아니라 `calendar_event` 테이블이 아직 DB에 없는 상태.
+  `docs/supabase_schema.sql` 20번 항목 SQL을 SQL Editor에서 실행해야 함을 안내.
+- 이미 실행했는데도 이 오류라면 확인할 것: ① 실행 결과가 "Success"였는지(에러로 중간에 멈추지 않았는지),
+  ② 앱이 연결된 것과 같은 Supabase 프로젝트에서 실행했는지, ③ 스키마 캐시 갱신 `notify pgrst, 'reload schema';`.
+- 검증: REST 조회로 테이블 부재(404) 확인. 코드 수정 없음.
+
+**수정 내용**
+- 없음
+
+---
+
+## 2026-10-13 11:29 — 커밋 (캘린더 일정 기능 + 모바일 탭바/메뉴 개선)
+
+**질문**
+> 커밋해주고 Description에 설명도 써줘.
+
+**답변 요약**
+- 직전 커밋(`0ab6bf9 배포용`) 이후 변경분을 커밋 `6808be5` "캘린더 일정 추가/삭제(24시간 모달) + 모바일 탭바/메뉴 개선"으로 묶음.
+  본문(Description)에 캘린더 / 모바일 탭바·메뉴 / 문서 변경을 항목별로 정리하고, calendar_event SQL을 Supabase에서
+  실행해야 동작한다는 주의사항도 적음.
+- `DEVLOG.md`는 `.gitignore`(`devlog.md` 항목)에 들어 있어서 커밋에 포함하지 않음.
+- push는 하지 않음.
+
+**수정 내용**
+- 커밋만 (CLAUDE.md, docs/supabase_schema.sql, Calendar.jsx/.css, Dashboard.jsx/.css)
+
+---
+
+## 2026-10-13 11:30 — DEVLOG.md를 저장소에 포함 + 커밋/푸시
+
+**질문**
+> gitignore에서 devlog.md를 뺐어. 다시 커밋하고 푸시도 해주라.
+
+**답변 요약**
+- 사용자가 `.gitignore`에서 `devlog.md` 줄(중복 2줄)을 삭제 → `DEVLOG.md`가 추적 대상이 됨.
+- `.gitignore` 변경 + `DEVLOG.md`를 커밋.
+- push는 실패: Claude Code가 쓰는 git(GitHub Desktop 내장)에 GitHub 로그인 정보가 없어서
+  ("could not read Username… terminal prompts disabled"). GitHub 로그인은 GitHub Desktop 앱 안에만 저장돼
+  있음 → 사용자가 GitHub Desktop에서 "Push origin"으로 push하도록 안내 (`6808be5`, 이 커밋 2개 대기 중).
+
+**수정 내용**
+- `DEVLOG.md` 신규 커밋, `.gitignore`(사용자 수정분) 커밋
+
+---
+
+## 2026-10-14 18:07 — 졸업작품 평가 관점에서 부족한 점 진단
+
+**질문**
+> 이걸 졸업작품으로 쓸 건데, 좋은 성적을 받기에는 너가 보기엔 무엇이 부족해보여?
+
+**답변 요약**
+- 저장소 직접 확인 결과 근거로 우선순위별 진단:
+  1. Spring Boot 백엔드가 실제 앱에서 안 쓰임 — `frontend/src`의 fetch는 전부 `/api/*`(FastAPI)뿐,
+     CRUD는 Supabase 직접 호출. 백엔드도 "배포 미정". 심사 때 "백엔드 역할이 뭐냐"에 답하기 어려움.
+  2. 작품명의 핵심인 "직무 추천(매칭)"이 화면에 안 붙어 있음 — `/api/match`를 호출하는 프론트 코드 없음.
+  3. 정량적 평가/검증 부재 — 테스트 코드 0개(`backend/src/test` 없음), AI 결과물 품질 평가·사용자 평가 없음.
+  4. 차별점 서사 재정비 필요 — "합격자소서 기반"은 실제로 공고 기반 합성으로 바뀜, To-Do→캘린더 연동 미완.
+  5. 시연 리스크 — 비교분석 진입마다 Gemini 재호출(수십 초), 뒤로가기 문제, preview 모델.
+  6. 저장소 정리 — README 없음, 루트에 `test.py`(실제론 크롤러)/`gg.txt`/`results.txt` 등 잔여 파일, ERD 구버전.
+- 검증: 파일 구조/grep으로 확인. git이 PATH에 없어 커밋 수·기여자 통계는 못 봄. 앱 실행은 안 함.
+
+**수정 내용**
+- 없음 (DEVLOG.md 항목 추가만)
+
+---
+
+## 2026-10-14 18:10 — match.py 내용 설명
+
+**질문**
+> match.py 파일은 무슨 내용이야?
+
+**답변 요약**
+- `frontend/api/match.py` = 적합도 계산 API(FastAPI). `total = tech×0.50 + relevance×0.35 + career×0.15`.
+  `POST /api/match`가 후보 공고를 점수화해 `matchresult`에 저장, `GET /api/match/top`이 저장된 결과 조회.
+- 코드 읽으며 발견한 약점(수정은 안 함): ① 후보가 필터 후 "최신 공고 최대 30건"뿐이라 12,061건 전체에서
+  추천하는 게 아님, ② 호출마다 공고 30건 description을 매번 임베딩(캐싱 없음, 공고당 DB 쿼리 1번 추가) →
+  느림, ③ 이력서 부분집합(`resume_usertech`)이 아니라 마스터 풀 전체 기준 — roadmap.py와 불일치,
+  ④ jobtech 없는 공고에 중립값 0.5를 줘서 기술이 일부 맞는 공고보다 위로 갈 수 있음, ⑤ `matchresult`의
+  `project_score`/`edu_score` 컬럼을 다른 의미로 재사용, ⑥ docstring의 "acceptedprofile 0건"은 현재 사실과 다름,
+  ⑦ 경력 계산이 연 단위 + 현재연도 2026 하드코딩. 프론트에서 호출하는 곳은 여전히 없음.
+- 검증: 코드 읽기만. 실행/호출 테스트 안 함.
+
+**수정 내용**
+- 없음 (DEVLOG.md 항목 추가만)
+
+---
+
+## 2026-10-14 18:13 — 챗봇 서버 연결 실패 해결
+
+**질문**
+> 챗봇 서버에 연결할 수 없대. 해결해줘.
+
+**답변 요약**
+- 원인: 코드 문제가 아니라 로컬 챗봇 서버(`python frontend/api/chat.py`, 8000번)가 꺼져 있었음. Vite(5173)는
+  떠 있어서 `/api/chat` 프록시가 8000번으로 넘기려다 실패 → 프론트가 "챗봇 서버에 연결하지 못했어요" 표시.
+- 조치: `python frontend/api/chat.py`를 백그라운드로 실행 (127.0.0.1:8000 리스닝 확인).
+- 같은 이유로 roadmap(8001)/parse-pdf(8002)/match(8003) 서버도 꺼져 있음 — 비교분석·추천학습·PDF 업로드를
+  쓰려면 각각 따로 띄워야 함. Claude Code 세션이 끝나면 띄운 서버도 같이 꺼짐.
+- 검증: 토큰 없이 `POST http://localhost:5173/api/chat` → 401(로그인 필요) 응답으로 프록시→서버 연결 확인.
+  실제 로그인 상태에서 브라우저로 질문을 보내보는 것까진 확인 못 함.
+
+**수정 내용**
+- 없음 (서버 실행 + DEVLOG.md 항목 추가만)
+
+---
+
+## 2026-10-14 18:22 — 챗봇 네트워크 엔지니어 공고 검색 0건 버그 수정
+
+**질문**
+> 내가 챗봇한테 네트워크 엔지니어 분야로 공고들을 찾아달라니까 안나와. 왜이런거야?
+
+**답변 요약**
+- DB엔 네트워크 공고가 충분히 있음(제목 기준 "네트워크" 30건, "인프라" 53건), 조건 없이 `search_jobs`를
+  직접 호출하면 10건이 정상 반환됨 → 검색어 문제가 아니라 조건 필터 문제.
+- 원인 ①: 신입 필터가 `ilike("career", "신입")`(= 정확히 "신입")였는데, 원티드 `job.career`엔 "신입"이라는
+  값이 12,061건 중 0건이고 "0~1년"/"0~4년"/"0년 이상"처럼 연차 범위로만 들어옴 → 신입 조건이 붙으면 항상 0건.
+  "경력" 필터(`not ilike 신입`)는 반대로 전체가 걸려서 사실상 필터가 없었음.
+- 원인 ②: 사용자가 말하지 않았는데도 Gemini가 career="신입", location="서울"을 추측해서 채움(채팅 기록의
+  AI 답변 "서울 지역의 신입 공고를 찾아보았으나..."로 확인).
+- 수정: 신입 = `career like '0%'`(최소 연차 0, 1,694건), 경력 = `not like '0%'`(10,367건). 시스템 프롬프트와
+  `search_jobs` docstring에 "career/location은 사용자가 직접 말한 경우에만 채울 것" 추가.
+- 주의: 신입 검색은 제목 매칭이 적으면 본문(description) 매칭으로 채우기 때문에 "백엔드 엔지니어(Python)"처럼
+  본문에 '네트워크'가 들어간 공고도 섞여 나올 수 있음(기존 동작 그대로).
+- 검증: 실제 사용자 uid로 `chat()` 호출 — "네트워크엔지니어 분야로 공고들을 찾아줘" → 10건(네트워크 엔지니어 등),
+  "신입 네트워크 엔지니어 공고 찾아줘" → 10건(전부 0~N년). 챗봇 서버(8000) 재시작 완료. 브라우저 화면에서
+  직접 확인은 못 함.
+
+**수정 내용**
+- `frontend/api/chat.py` — `_query_jobs`의 신입/경력 필터를 career 실제 형식("0~N년")에 맞게 수정,
+  `BASE_SYSTEM_PROMPT`와 `search_jobs` docstring에 "말하지 않은 조건은 추측해서 넣지 말 것" 추가
+- `CLAUDE.md` — 8번 항목 AI 챗봇 부분에 이 버그 수정 기록 추가
+
+---
+
+## 2026-10-14 18:29 — 챗봇 지역 조건("서울, 경기권") 검색 0건 버그 수정
+
+**질문**
+> "네트워크엔지니어 관련 공고를 10개만 찾아줘. 서울, 경기권에서 신입으로"
+> 이렇게 검색하니까
+> "요청하신 서울, 경기권의 신입 네트워크 엔지니어 채용공고를 검색했으나 현재 조건에 맞는 공고가 조회되지 않습니다. 검색어에 네트워크 운영이나 유지보수 같은 키워드를 추가하거나 근무 지역 범위를 조정해서 다시 찾아봐 드릴까요?"
+> 이런 답변이 와.
+
+**답변 요약**
+- `search_jobs`를 감싸서 Gemini가 넘기는 인자를 찍어보니 `location="서울, 경기"` — 코드가 이걸 통째로
+  `address ilike '%서울, 경기%'`로 찾아서 항상 0건이었음(신입 필터는 직전 수정으로 이미 정상).
+- 수정: `_split_locations`가 쉼표/공백/"및"/"또는"으로 나누고 "권/지역/쪽/근처" + "특별시/광역시/시/도" 접미사를 떼서
+  지역별 `or(address.ilike…)`로 검색. 키워드 `or()`와 지역 `or()`를 같이 걸면 PostgREST가 AND로 묶는 것 실측 확인.
+  주소가 "성남시 분당구 …"처럼 도 이름 없이 시로만 시작하는 경우가 있어 "경기"/"수도권"은 주요 시 이름 목록으로
+  펼침(`_REGION_ALIASES`). "수도권"이 "권"을 떼면 "수도"가 되는 문제도 같이 처리. docstring에 "여러 곳이면 쉼표로" 명시.
+- 남은 문제(수정 안 함): 서울/경기 + 신입 조건에서 제목에 '네트워크/인프라'가 들어간 공고는 몇 건뿐이라, 나머지는
+  본문(description) 매칭으로 채워져 "백엔드 엔지니어(Python)", "프론트엔드 엔지니어" 같은 관련 낮은 공고가 섞임.
+- 검증: 같은 질문을 실제 사용자 uid로 `chat()` 호출 → Gemini 인자 `['네트워크','Network','인프라'], '신입', '서울, 경기'`
+  → 10건 반환, 전부 서울/경기 + 0~N년. 부산 조건 2건 정상. 챗봇 서버(8000) 재시작. 브라우저 화면 확인은 못 함.
+
+**수정 내용**
+- `frontend/api/chat.py` — `_split_locations`/`_REGION_ALIASES` 추가, `_query_jobs`가 지역 목록을 OR로 검색, `search_jobs` docstring 보완
+- `CLAUDE.md` — 8번 항목 AI 챗봇 부분에 지역 필터 수정 기록 추가
+
+---
+
+## 2026-10-14 18:33 — 챗봇 공고 검색에서 본문 매칭 제거 (제목만 검색)
+
+**질문**
+> 본문에서만 찾은 공고는 빼고, 적더라도 진짜 관련 공고만 보여줍니다.
+> 이걸로 해줘.
+
+**답변 요약**
+- `search_jobs`가 제목 결과 10건 미만일 때 본문(description) 매칭으로 채우던 부분 제거 → 제목에 검색어가 들어간 공고만 반환.
+  `_query_jobs`에서 더 이상 안 쓰는 `column`/`exclude_ids` 인자도 정리.
+- 테스트 중 추가 발견: Gemini가 "네트워크엔지니어"(붙여쓰기)로 검색하면 "보안/네트워크 엔지니어" 같은 띄어쓴 제목을 놓침
+  (제목만 보게 되면서 이런 누락이 더 아까워짐) → `_clean_keyword`가 직무 접미사(엔지니어/개발자/관리자/담당자/매니저/
+  디자이너/기획자/운영자) 앞에 와일드카드를 넣도록 보완("네트워크엔지니어" → `네트워크%엔지니어`).
+- 트레이드오프: 결과 수가 줄어듦. "서울, 경기 + 신입 + 네트워크" 조건은 실제로 3건뿐이라 3건만 보여주고, 챗봇이 "10건엔
+  부족하다"고 안내함. 기술명이 제목에 잘 안 나오는 검색(예: "Python")은 결과가 줄 수 있음.
+- 검증: 실제 사용자 uid로 `chat()` 호출 — "네트워크엔지니어 … 서울, 경기권에서 신입으로" → 관련 공고만(무관한 백엔드/
+  프론트엔드 공고 사라짐), 보완 후 2건 → 3건. "나한테 맞는 공고 찾아줘" 10건(전부 네트워크/인프라 직무), "React 쓰는
+  프론트엔드 공고" 10건(전부 프론트엔드) 정상. 챗봇 서버(8000) 재시작. 브라우저 화면 확인은 못 함.
+
+**수정 내용**
+- `frontend/api/chat.py` — 본문(description) fallback 검색 제거, `_query_jobs` 인자 정리, `_clean_keyword`에 직무 접미사 분리 추가
+- `CLAUDE.md` — 8번 항목 AI 챗봇 부분에 "제목만 검색" 기록 추가
+
+---
+
+## 2026-10-14 18:39 — 챗봇 공고 카드 "일치하는 요구 기술 없음" 항상 표시 원인 조사 + 안내 문구 개선
+
+**질문**
+> (챗봇 공고 카드 스크린샷 첨부 — "내 등록된 기술과 일치하는 요구 기술은 없어요." 문구) 사진처럼, AI 답변에 "내 등록된 기술과 일치하는 요구 기술은 없어요." 라고 항상 나오는데, 이거를 비교하는 코드가 이 프로젝트폴더 내에 있어? 있으면 연결해주고, 없으면 만들어줘.
+
+**답변 요약**
+- 비교 코드는 이미 있고 연결도 돼 있음: `frontend/api/chat.py`의 `search_jobs`가 공고 `jobtech` 기술명과 사용자 `usertech`
+  기술명의 교집합을 `matchedSkills`로 내려주고, `Dashboard.jsx`의 `ChatJobCards`가 그걸 표시.
+- 실제 원인: 해당 계정의 `usertech`(경력 수정 > 기술)가 0개, 이력서 2개의 `resume_usertech`도 0개. 자격증 3개(네트워크관리사
+  2급·CCNA·정보처리기사)와 프로젝트 1개만 있음 → 비교할 내 기술이 없어서 항상 빈 결과. 공고 쪽 jobtech는 정상으로 들어 있음.
+- 자격증은 공고 쪽에 구조화된 자격증 데이터(jobtech 같은 것)가 없어서 비교 불가 — 이번 범위 밖.
+- 개선: 기술이 0개일 땐 "일치 없음"(스펙이 안 맞는 것처럼 오해) 대신 "등록된 기술이 없어서 비교할 수 없어요. 경력 수정에서 추가하기 →"
+  (클릭 시 경력 수정 화면)으로 표시. 판단은 사이드바가 이미 불러오는 `careerSkills` 재사용(추가 쿼리 없음).
+- 덤으로 본 것(수정 안 함): 일부 공고의 jobtech가 직무와 안 맞아 보임(예: "Infra Network Engineer" → Kotlin/Android) —
+  원티드 원본 skill_tags 또는 backfill_jobtech 매칭 품질 문제로 추정, 미확인.
+- 검증: `vite build` 성공. 브라우저 화면 확인은 못 함. 과거 채팅 기록의 카드도 현재 기술 등록 상태 기준으로 문구가 바뀜
+  (matchedSkills 자체는 저장 당시 값).
+
+**수정 내용**
+- `frontend/src/pages/Dashboard.jsx` — `Home`/`ChatJobCards`에 `noMySkills`/`onGoCareer` 전달, 기술 0개일 때 안내 문구 + 경력 수정 버튼
+- `frontend/src/pages/Dashboard.css` — `.chat-job-card-fact-link` 스타일 추가
+- `CLAUDE.md` — 8번 항목 AI 챗봇 부분에 매칭 표시 동작 설명 추가
+
+---
+
+## 2026-10-14 18:46 — 마이페이지 이력서 PDF 업로드 파싱 동작 확인
+
+**질문**
+> 현재 마이페이지에서 이력서 PDF를 업로드하면, 현재 사이트의 이력서업로드 형식에 맞게 다 추출해서 정리가 돼?
+
+**답변 요약**
+- 흐름: 마이페이지 "UPLOAD FILE" → 새 이력서("새 이력서") 생성 → `Resume.jsx`로 이동하며 파일 전달 → `POST /api/parse-pdf`
+  (`frontend/api/parse-pdf.py`, PyMuPDF 텍스트 추출 + Gemini가 `Resume.jsx`의 SECTIONS 형식(period/periodSub/title/note)으로
+  JSON 구조화) → 편집 draft에 채움. 자동 저장은 안 하고 사용자가 "저장"을 눌러야 반영(프로젝트/자격증/기술은 마스터 풀에도 들어감).
+- 실측: 한글 샘플 이력서 PDF를 만들어 `extract_text` + `parse_resume_text`를 직접 호출 → 기본정보(이름/생년월일 YYYY-MM-DD/
+  연락처/주소), 학력, 경력, 프로젝트 2개, 자격증 3개(발급기관 포함), 보유 기술 5개 전부 올바른 칸에 들어감.
+- 한계/주의: ① 로컬 parse-pdf 서버(8002)가 꺼져 있어 지금 로컬에선 업로드가 실패함(따로 실행 필요), ② 스캔본(이미지 PDF) 미지원(422),
+  ③ 자기소개·수상·대외활동·어학 등 SECTIONS에 없는 항목은 버려짐, ④ "AWS(EC2 기초)"처럼 괄호 설명이 기술명에 붙어 들어와 공고 기술
+  "AWS"와 매칭 안 될 수 있음, ⑤ 프로젝트 설명에만 나온 기술(React 등)은 보유 기술로 안 들어감, ⑥ 기존 이력서에 다시 올리면 기존 항목
+  뒤에 이어 붙여서 학력/경력이 중복될 수 있음, ⑦ 이름/생년월일은 그 이력서에만 들어가고 계정 프로필(user)은 안 바뀜(설계상 의도).
+- 검증: 파서 함수 직접 호출만 함(서버/브라우저 업로드 경로는 실행 안 함).
+
+**수정 내용**
+- 없음 (DEVLOG.md 항목 추가만)
+
+---
+
+## 2026-10-14 19:57 — RAGAS 평가 지표 적용 방안 검토
+
+**질문**
+> 이 프로젝트에서 RAGAS 평가 지표를 활용하려고 해. 어떻게 할까?
+
+**답변 요약**
+- RAG 형태(검색→컨텍스트→생성)인 곳: ① `chat.py`(search_jobs 검색 결과 + 프로필 → 답변), ② `roadmap.py` `_explain`(갭 분석 +
+  acceptedprofile + bio/프로젝트 → 설명), ③ `_get_or_create_accepted_profile`(공고 description → "회사가 중시하는 가치" 합성).
+  `match.py`는 생성 단계가 없는 랭킹이라 RAGAS 대상 아님(평가하려면 정답 라벨 + nDCG 같은 IR 지표).
+- 추천 지표: Faithfulness(전부, 환각 검출 — 가장 중요), ResponseRelevancy(챗봇), 정답 없는 LLM 기반 ContextPrecision(챗봇 공고 검색 품질),
+  ToolCallAccuracy(챗봇이 사용자가 말 안 한 신입/지역을 채우는지 — 10-14 버그 재발 감시). ContextRecall은 정답 라벨이 필요해 소량만.
+- 구현 방향: Vercel 함수 의존성(`frontend/requirements.txt`)에 넣지 말고 별도 오프라인 평가 스크립트 + 별도 requirements로. 판정 LLM은
+  RAGAS 기본값(OpenAI) 대신 Gemini를 LangChain 래퍼로 연결. 테스트 질문 30~50개(테스트 계정 기준)로 시작, 무료 티어 rate limit 주의.
+- 주의: 생성/판정 모델이 같은 Gemini라 자기편향 가능, RAGAS 기본 프롬프트가 영어라 한국어 판정 정확도 확인 필요, ragas 버전별 API 차이가 커서
+  버전 고정 필요. RAGAS 점수는 내부 품질 지표라 CLAUDE.md 6번 "점수 비노출" 원칙과 충돌 안 함. 보고서용으로 "변경 전/후 비교"에 가장 유용.
+- 검증: 코드 조사만 함(ragas 설치/실행 안 함).
+
+**수정 내용**
+- 없음 (DEVLOG.md 항목 추가만)
+
+---
+
+## 2026-10-14 20:17 — 챗봇 RAGAS 평가 스크립트 추가
+
+**질문**
+> 챗봇에서 RAGAS 평가 지표를 만들고싶어. 어떻게 할까?
+
+**답변 요약**
+- `eval/` 폴더에 개발용 오프라인 평가 스크립트를 만듦(Vercel 번들과 분리). 테스트 질문 20개(공고 검색 11 / 내 프로필 4 / 일반 상담 5)마다
+  실제 `chat()`을 호출해서 유형별로 의미 있는 지표만 채점: faithfulness(검색·프로필), answer_relevancy(전체), context_relevance(검색, 결과
+  1건 이상), tool_call_accuracy(전체, LLM 안 씀 — 검색을 불러야 할 때만 불렀는지 + 사용자가 말한 career/location만 넣었는지, keywords는 제외).
+- 근거 수집: `chat()`에 선택 인자 `trace`를 추가해 Gemini 자동 함수 호출 기록(호출 인자 + search_jobs 반환값)과 프로필 텍스트를 받음.
+  `_last_jobs`는 마지막 호출만 갖고 있어서 이 기록을 씀. 서비스 경로는 trace를 안 넘겨서 동작 변화 없음.
+- ragas 0.4.3(`metrics.collections` 방식)으로 작성, 판정 LLM은 Gemini OpenAI 호환 엔드포인트(AsyncOpenAI) — ragas의 google 전용 경로는
+  동기 클라이언트라 비동기 채점이 안 됨. 임베딩은 `gemini-embedding-001`(GoogleEmbeddings).
+- 발견한 함정 2개: ① ragas 0.4.3 + 최신 langchain-community 0.4.x 조합은 import 단계에서 죽음 → `langchain-community<0.4` 고정,
+  ② requirements.txt에 한글 주석이 있으면 Windows pip이 cp1252로 읽다가 UnicodeDecodeError → 주석을 ASCII로.
+- 지역 비교는 `"서울,경기권"`과 `"서울, 경기"`처럼 표기만 다른 걸 같게 보도록 `_split_locations` 결과로 정규화해서 비교.
+- 결과는 `eval/results/`에 JSON(답변·근거·호출 전부, 한국어 판정이 맞는지 사람이 확인용) + CSV로 저장, 유형별 평균 출력. 테스트 계정 프로필이
+  들어가서 gitignore 처리.
+- 검증: 임시 venv에 requirements 설치/충돌 없음 확인, Gemini·DB만 가짜로 바꾼 모의 테스트로 chat()→trace→search_jobs 실제 로직→
+  tool_call_accuracy(정답 1.0 / 말 안 한 "신입" 채움 0.5 / 검색 누락 0.0 / 일반상담 미호출 1.0)→저장/요약까지 확인. LLM 채점기는 생성까지만
+  확인 — **로컬에 GEMINI_API_KEY/SUPABASE_SERVICE_KEY/루트 .env가 없어서 실제 Gemini 채점은 못 돌려봄**.
+
+**수정 내용**
+- `frontend/api/chat.py` — `chat()`에 선택 인자 `trace` 추가(평가용 근거/호출 인자 반환)
+- `eval/ragas_chatbot.py` — 신규, 평가 스크립트
+- `eval/chatbot_testset.json` — 신규, 테스트 질문 20개
+- `eval/requirements.txt` — 신규, 평가 전용 의존성
+- `.gitignore` — `eval/results/` 추가
+- `CLAUDE.md` — 8번 저장소 구조에 `eval/` 추가
+
+---
+
+## 2026-10-14 20:27 — 사이트 폰트를 Pretendard로 변경
+
+**질문**
+> 지금 일단, 사이트의 폰트를 Pretendard로 바꿀 수 있어?
+
+**답변 요약**
+- 전역 폰트가 `index.css`의 `body { font-family: 'Noto Sans KR' }` 한 곳에서 정해지고 각 페이지 CSS는 `inherit`만 쓰고 있어서, 여기만 바꾸면 전체에 적용됨.
+- Pretendard는 jsDelivr CDN의 가변 폰트 + 동적 서브셋(v1.3.9, 실제 쓰는 글자 범위만 받음)으로 로드. 로드 실패 시 Apple SD Gothic Neo/맑은 고딕으로 대체.
+- 버튼/입력창은 브라우저 기본값이 시스템 폰트라 `inherit`가 빠진 곳은 Pretendard가 안 먹을 수 있어서, `button, input, textarea, select { font-family: inherit }` 전역 규칙 추가.
+- 더 이상 안 쓰는 Noto Sans KR은 Google Fonts 링크에서 제거(Gochi Hand는 그대로 둠 — 현재 코드에서 안 쓰이지만 이번 범위 밖).
+- 검증: `npm run build` 성공. 실제 브라우저 화면 확인은 못 함.
+
+**수정 내용**
+- `frontend/index.html` — Noto Sans KR 링크 제거, Pretendard CDN 스타일시트 추가
+- `frontend/src/index.css` — body 폰트를 Pretendard로 변경, 폼 요소 폰트 상속 규칙 추가
+
+---
+
+## 2026-10-14 20:36 — 로그인 전 시작 화면(Start) 추가
+
+**질문**
+> 이 프로젝트 사이트를 들어가면, 처음부터 다짜고짜 로그인 창부터 뜨잖아, 로그인 창으로 가기 전에 페이지를 하나 더 만들고싶어. 페이지 이름은 start.css, start.jsx로 만들어주고, 그 화면은 Image Files  폴더 안의 main.png 파일을 뒷배경으로 깔아두고, 중앙에 pretendard 글씨체로 Future Drive를 써 놓고, 그 바로 아래에 빨간색 버튼을 만들고 버튼 안에는 "지금 시작하기" 문구를 넣어줘.
+
+**답변 요약**
+- 파일명은 기존 pages 규칙(Login.jsx/Login.css 등 PascalCase)에 맞춰 `Start.jsx`/`Start.css`로 만듦.
+- `Image Files/`는 Vite 루트(`frontend/`) 밖이라 개발 서버 접근 제한·Vercel 배포(Root Directory = frontend)에서 빠질 위험이 있어 `frontend/src/assets/main.png`로 복사해 import(빌드 시 해시 파일명으로 번들됨).
+- 배경 이미지 전체 화면 cover, 중앙에 흰색 Pretendard "Future Drive"(굵게, 화면 폭에 따라 44~96px), 바로 아래 빨간 알약형 "지금 시작하기" 버튼 → 누르면 로그인 화면.
+- `App.jsx`의 초기 `view`를 `'start'`로 변경. 이미 로그인 세션이 있으면 시작 화면 없이 바로 Dashboard. 로그아웃 후엔 시작 화면이 아니라 로그인 화면이 뜸(view가 이미 'login'이라). 새로고침하면 다시 시작 화면부터.
+- 주의: main.png가 4.6MB라 첫 로딩이 느릴 수 있음 — 필요하면 WebP 변환/리사이즈 권장.
+- 검증: `npm run build` 성공. 실제 브라우저 화면 확인은 못 함.
+
+**수정 내용**
+- `frontend/src/pages/Start.jsx` — 신규, 시작 화면
+- `frontend/src/pages/Start.css` — 신규, 시작 화면 스타일(모바일 768px 대응 포함)
+- `frontend/src/assets/main.png` — 신규, `Image Files/main.png` 복사본
+- `frontend/src/App.jsx` — 초기 view를 'start'로, 비로그인 시 Start 화면 라우팅 추가
+- `CLAUDE.md` — 8번 저장소 구조에 Start 페이지 추가
+
+---
+
+## 2026-10-14 20:39 — 시작 화면 제목 등장 애니메이션 + 소제목 추가
+
+**질문**
+> Future Drive 글씨가 왼쪽에서부터 서서히 오른쪽으로 진하게 나오게 만들수 있어? 그리고 그 Future Drive 아래에 작게 소제목 느낌으로, "당신의 가치를 한 단계 더 올려드립니다."로 바꿀거야.
+
+**답변 요약**
+- 제목에 CSS 마스크 애니메이션 적용: 불투명→투명 그라데이션 마스크(글자 폭의 2.5배)를 오른쪽에서 왼쪽으로 밀어서, 경계가 흐릿한 채로 글자가 왼쪽부터 차례로 진해짐(2초, 0.2초 지연, 한 번만 재생). JS 없이 CSS만 사용.
+- 마스크가 요소 박스 밖을 잘라 text-shadow가 각지게 끊기는 문제를 막으려고 padding 28px + margin -28px로 박스만 넓힘(레이아웃 변화 없음).
+- 제목 바로 아래에 소제목 "당신의 가치를 한 단계 더 올려드립니다." 추가(15~20px, 반투명 흰색). 제목·소제목은 12px 간격으로 묶고, 버튼과는 기존 32px 간격 유지.
+- 운영체제에서 "동작 줄이기"를 켠 사용자에겐 애니메이션 없이 바로 표시(`prefers-reduced-motion`).
+- 검증: `npm run build` 성공. 실제 브라우저에서 애니메이션 확인은 못 함.
+
+**수정 내용**
+- `frontend/src/pages/Start.jsx` — 제목+소제목을 `.start-heading`으로 묶고 소제목 추가
+- `frontend/src/pages/Start.css` — 마스크 reveal 애니메이션, 소제목 스타일, reduced-motion 대응 추가
+
+---
+
+## 2026-10-14 20:43 — 시작 화면 배경 이미지 교체
+
+**질문**
+> 지금 main.png를 Image Files에 새로운걸로 다시 만들었어. 이걸로 이미지 바꿔줘.
+
+**답변 요약**
+- 새 `Image Files/main.png`(2754×1536, 약 6.6MB)를 `frontend/src/assets/main.png`에 덮어씀 — 파일명이 같아서 코드 수정은 필요 없음. 해시 비교로 동일 파일 복사 확인.
+- 주의: 이전(4.6MB)보다 더 커져서 첫 로딩 시 배경이 늦게 뜰 수 있음 — 필요하면 WebP 변환/리사이즈 권장.
+- 검증: `npm run build` 성공. 실제 브라우저 화면 확인은 못 함.
+
+**수정 내용**
+- `frontend/src/assets/main.png` — 새 이미지로 교체
+
+---
+
+## 2026-10-14 20:45 — 로그인 화면 배경도 main.png로 변경
+
+**질문**
+> 로그인 페이지도 그걸로 일단 바꿔봐줄 수 있어? 배경을 그 사진파일로
+
+**답변 요약**
+- `.login-page`에 시작 화면과 같은 `src/assets/main.png`를 cover 배경으로 지정(이미지 로딩 전엔 어두운 남색 단색). `.login-page`는 Login.jsx에서만 쓰여서 회원가입/비밀번호 찾기 화면엔 영향 없음.
+- 빌드 결과 Start와 Login이 같은 해시 파일(`main-DelkeGY5.png`) 하나를 공유 — 시작 화면에서 이미 받은 이미지를 로그인 화면이 브라우저 캐시로 재사용.
+- 로그인 카드(크림색 패널)는 그대로 둬서 어두운 배경 위에 카드가 떠 있는 형태. 사진이 어두워 카드 아래 링크(회원가입/비밀번호 찾기)는 카드 안에 있으므로 가독성 문제 없음.
+- 검증: `npm run build` 성공. 실제 브라우저 화면 확인은 못 함.
+
+**수정 내용**
+- `frontend/src/pages/Login.css` — `.login-page`에 배경 이미지 추가
+
+---
+
+## 2026-10-14 20:47 — 시작 화면 → 로그인 화면 전환 부드럽게
+
+**질문**
+> 그 지금 시작하기 버튼을 누르면, 살짝 부자연스럽게 로그인창으로 깜빡거리면서 넘어가는데, 부드럽게 로그인창이 나오게 만들 수 있어?
+
+**답변 요약**
+- 추정 원인: 시작 화면(`.start-page`)과 로그인 화면(`.login-page`)이 각자 자기 요소에 배경 사진을 그려서, 화면이 바뀌는 순간 배경 요소가 통째로 교체·재페인트됨(큰 PNG라 디코딩 사이 대체 색이 비칠 수 있음) + 로그인 카드가 애니메이션 없이 갑자기 나타남. 브라우저에서 직접 재현은 못 함.
+- 배경을 `IntroBackdrop`(Start.jsx, 화면 전체 고정 레이어)으로 분리하고, App.jsx가 시작/로그인 두 화면 바깥 같은 자리에 한 번만 렌더링 → React가 같은 요소를 재사용해서 전환 중 배경이 그대로 유지됨. 두 페이지는 `z-index: 1`로 그 위에 올라감.
+- "지금 시작하기" 클릭 시 제목/소제목/버튼이 0.35초 동안 위로 살짝 올라가며 페이드아웃 → `animationend`(퇴장 애니메이션 이름으로 필터, 제목 등장 애니메이션 이벤트는 무시)에서 로그인으로 전환. 중복 클릭 방지로 버튼 비활성화.
+- 로그인 카드는 0.45초 동안 아래에서 살짝 올라오며 페이드인. 회원가입/비밀번호 찾기에서 돌아올 때나 로그아웃 후에도 같은 등장 효과가 나옴.
+- "동작 줄이기" 설정 시: 카드 애니메이션 없음, 시작 화면 퇴장은 1ms로 줄여 animationend가 여전히 발생하도록 함(none으로 끄면 로그인으로 못 넘어감).
+- 검증: `npm run build` 성공. 실제 브라우저에서 깜빡임이 사라졌는지는 확인 못 함.
+
+**수정 내용**
+- `frontend/src/pages/Start.jsx` — `IntroBackdrop` 분리(export), 퇴장 애니메이션 후 `onStart` 호출
+- `frontend/src/pages/Start.css` — `.intro-backdrop` 추가, `.start-page` 배경 제거·z-index, 퇴장 애니메이션, reduced-motion 처리
+- `frontend/src/pages/Login.css` — `.login-page` 배경 제거·z-index 1, `.login-card` 등장 애니메이션
+- `frontend/src/App.jsx` — 시작/로그인 분기를 `IntroBackdrop` 공유 구조로 변경
+
+---
+
+## 2026-10-14 20:57 — 추천학습 "학습 계획 생성하기" 구현 여부 확인
+
+**질문**
+> 이거 (취업 로드맵 > 추천학습)에서 학습 계획 생성하기는 아직 구현이 안된거지?
+
+**답변 요약**
+- 구현되어 있음. `RecommendedLearning.jsx`의 "학습 계획 생성하기" 버튼 → `POST /api/roadmap/learning`(`frontend/api/roadmap.py`의 `generate_learning_plan`) → Gemini로 부족한 기술별 할 일 + 추천 자격증/프로젝트 생성 → `learning_todo`에 저장.
+- 전제조건: 해당 공고로 비교분석을 먼저 돌려서 `roadmap`에 부족한 기술이 있어야 함(여기서 갭 분석을 다시 안 함). 부족한 기술도, 회사 분석(acceptedprofile)도 없으면 빈 목록이 나옴.
+- 로컬에선 `/api` 프록시 대상 Python 서버가 떠 있어야 동작. `learning_todo.stage`/`category` 컬럼이 DB에 적용 안 됐으면 insert 실패 가능.
+- 검증: 코드만 확인, 실제 실행은 안 함.
+
+**수정 내용**
+- 없음
+
+---
+
+## 2026-10-14 20:58 — 추천학습 "학습 계획 생성하기" 배포 환경 404 수정
+
+**질문**
+> 학습 계획 생성에 실패했어요. (HTTP 404)
+> 이런 오류가 나
+
+**답변 요약**
+- 원인: Vercel은 `api/roadmap.py`를 `/api/roadmap` 경로 하나에만 연결해서, 하위 경로 `/api/roadmap/learning`은 함수에 도달하지 못하고 404. 로컬은 vite 프록시가 `/api/roadmap/*`을 통째로 8001로 넘겨서 문제가 안 보였음.
+- 로컬에서 Python 서버가 꺼진 상태로 같은 요청을 보내면 vite가 404가 아니라 500을 돌려주는 걸 확인 → 사용자가 본 404는 배포 사이트 쪽으로 판단.
+- `frontend/vercel.json`에 rewrite 추가(`/api/roadmap/:path*` → `/api/roadmap`, `/api/match/:path*` → `/api/match`). rewrite는 원래 URL을 유지해서 FastAPI 라우터가 `/api/roadmap/learning`으로 분기함. 같은 이유로 배포에서 404였을 `/api/match/top`도 함께 처리.
+- 검증: 배포 전이라 실제 Vercel 동작은 확인 못 함. 커밋/푸시 후 재배포해야 반영됨.
+
+**수정 내용**
+- `frontend/vercel.json` — 신규, 하위 경로 rewrite
+- `CLAUDE.md` — 8번 저장소 구조에 vercel.json 설명 추가
+
+---
+
+## 2026-10-14 21:04 — 학습 계획 생성 결과 저장 위치 확인
+
+**질문**
+> 이거 학습계획생성이 되면 저장이 어디에 되는거야?
+
+**답변 요약**
+- Supabase `learning_todo` 테이블에 저장됨. 쓰기는 `frontend/api/roadmap.py`(`generate_learning_plan`)가 service_role로, 조회/완료토글은 `RecommendedLearning.jsx`가 RLS(본인 것만)로 직접.
+- 할 일 1개 = 1행. `(user_id, job_id)` 단위로 묶이고, `category`로 기술/자격증/프로젝트 구분, `stage`로 학습/실습/미니 프로젝트 단계 구분. 재생성 시 같은 공고의 기존 행을 지우고 새로 넣으므로 완료 체크도 초기화됨.
+- 공고(job) 삭제 시 cascade로 같이 삭제. 비교분석에서 목표기업을 지울 때 learning_todo도 지우는지는 확인 안 함.
+- 검증: 코드만 확인.
+
+**수정 내용**
+- 없음
+
+---
+
+## 2026-10-14 21:38 — 백엔드 발표 구성 조언
+
+**질문**
+> 이 프로젝트의 백엔드를 발표해야해. 어떤걸 어떻게 발표하는게 좋을까?
+
+**답변 요약**
+- `docs/api-spec.md`, `History.md`(⑦단계·TS-10~28·6장 수치), `SecurityConfig.java`를 바탕으로 발표 구성안 제안: 아키텍처 1장(서버 2개로 나눈 이유) → 인증/권한 설계(JWKS ES256 검증, 사용자 JWT 포워딩으로 RLS 재사용 vs service_role + 소유권 확인) → 데이터(12,061건, jobtech 커버리지 25.8%→98.8%) → 핵심 로직 1~2개 깊게(갭 분석 + acceptedprofile 회사 단위 캐싱, 챗봇 함수호출 + contextvars) → 트러블슈팅 2~3개 → 검증 방식 → 한계.
+- 주의점 발견: `frontend/src`에서 Spring Boot(`:8080`)를 호출하는 코드가 없음(fetch는 `/api/chat`·`/api/roadmap`·`/api/roadmap/learning`·`/api/parse-pdf` 4곳뿐, CRUD는 프론트가 Supabase 직접 호출). Spring Boot는 배포도 미정. `/api/match`를 호출하는 코드도 현재 src에 없음(History엔 메인 화면 연결로 적혀 있음). 질의응답에서 나올 수 있으니 미리 답변을 준비하거나 발표에서 먼저 밝히라고 안내.
+- 검증: 코드/문서 조회만 함. 실행 확인 없음.
+
+**수정 내용**
+- 없음
+
+---
+
+## 2026-10-14 21:39 — Spring Boot 실제 사용 여부 확인
+
+**질문**
+> 여기 Spring Boot가 쓰여?
+
+**답변 요약**
+- 실제 실행 경로에서는 안 쓰임. 근거: `frontend/src`의 `fetch`는 `/api/chat`·`/api/roadmap`·`/api/roadmap/learning`·`/api/parse-pdf`(전부 FastAPI)뿐이고, 환경변수도 Supabase URL/키만 있음. `vite.config.js` 프록시는 8000~8003(Python)만, 8080 없음. `dev-start.ps1`도 Spring Boot를 띄우지 않음. 배포(Vercel)에도 없음.
+- CRUD(프로필/이력서/공고/로드맵 조회·완료토글·삭제)는 프론트가 Supabase JS SDK로 직접 하고 RLS가 권한 담당. `backend/`(13개 엔드포인트)는 구현·테스트 계정 검증까지만 된 상태로 연결 안 됨.
+- 발표 시 "구현은 했지만 아직 미연결"이라고 먼저 밝히거나, 1~2개 API라도 실제 화면에 연결하는 방안 제시.
+- 검증: 코드 검색만 함. 실행 확인 없음.
+
+**수정 내용**
+- 없음
+
+---
+
+## 2026-10-14 21:42 — 백엔드 발표 구성 재작성 (Spring Boot 제외)
+
+**질문**
+> 추천 발표 구성 (10분 안팎 기준)을 다시 써줘. 우리는 SpringBoot를 쓰지 않아.
+
+**답변 요약**
+- 백엔드를 "Supabase(Auth + PostgreSQL + RLS) + Vercel Python 함수(FastAPI + Gemini)"로 보고 발표 구성 재작성: 아키텍처(서버가 필요한 곳에만 서버) → 인증·권한(RLS, auth.get_user, service_role 소유권 확인, 키 관리) → 데이터(12,061건, 커버리지 25.8%→98.8%) → AI 기능 2개 깊게(챗봇 함수호출, 비교분석→추천학습 + 회사 단위 캐싱) → 트러블슈팅 → 검증 → 한계.
+- 주의점: `eval/ragas_chatbot.py`는 실제 Gemini 채점을 아직 안 돌려봄(키 없음) — 발표에 수치를 쓰려면 미리 실행 필요. `match.py`는 프론트에서 호출 안 함. 1학기 계획/CLAUDE.md/api-spec.md엔 Spring Boot가 백엔드로 적혀 있어 질의응답 대비 필요.
+- 검증: 문서/코드 조회만 함.
+
+**수정 내용**
+- 없음
+
+---
+
+## 2026-10-14 22:54 — 비교분석 "학습 추천"에서 이미 가진 기술 제외
+
+**질문**
+> 비교분석에서, 이러한 학습을 추천해요가 있잖아. 그런데, 내 스펙에 담겨있는 기술들도 학습을 추천한다고 나와. 이건 뺄 수 없어?
+
+**답변 요약**
+- 원인 1: `_gap_analysis`가 이력서를 고르면(기본 이력서 자동 선택) 그 이력서의 `resume_usertech`만 보고 부족한 기술을 뽑아서, 내 스펙(마스터 풀 `usertech`)엔 있는데 그 이력서에 안 넣은 기술이 "학습 추천"으로 떴다.
+- 원인 2: techstack은 이름이 정확히 같아야 같은 행이라 `aws`/`AWS`, `NodeJS`/`Node.js`처럼 표기만 달라도 다른 기술로 취급됐다.
+- 수정: "학습 추천"(roadmap 행)은 마스터 풀에도 없는 기술만으로 바꿈. 이름 비교는 id 외에 대소문자/공백/점/하이픈 무시한 키(`_tech_key`)로도 함(C/C++/C#은 구분). 마스터 풀엔 있지만 이 이력서에 빠진 기술은 `missingInResume`로 따로 돌려주고, 화면엔 "이력서에 추가해보세요" 안내로만 표시, Gemini 설명 프롬프트에도 "배울 필요 없음, 이력서에 넣으라고 안내"로 전달.
+- 주의: 비교분석은 열 때마다 재분석하므로 roadmap은 자동으로 정리되지만, 이미 만들어진 추천학습(`learning_todo`)은 추천학습에서 다시 생성해야 반영됨.
+- 검증: Python 문법 검사, 이름 키 로직 확인, `vite build` 성공. 로컬에 Supabase/Gemini 키가 없어 실제 계정으로 API 호출/화면 확인은 못 함.
+
+**수정 내용**
+- `frontend/api/roadmap.py` — `_gap_analysis`가 마스터 풀을 항상 조회해 gap 계산, `_tech_key` 추가, `missing_in_resume` 계산·프롬프트 전달·응답(`missingInResume`) 추가
+- `frontend/src/pages/Compare.jsx` — `missingInResume` 상태 + "이력서에 추가해보세요" 안내, 학습할 기술 0개일 때 문구 분기
+- `frontend/src/pages/Roadmap.css` — `.roadmap-resume-hint` 추가
+- `CLAUDE.md` — 8번 항목에 변경 내용 한 줄 추가
+
+---
+
+## 2026-10-14 23:32 — Spring Boot 실제 사용 여부 확인
+
+**질문**
+> 이 프로젝트 SpringBoot 지금 사용해?
+
+**답변 요약**
+- `backend/`에 Spring Boot 코드(User/Job/Resume/Roadmap/Ping 컨트롤러, Supabase JWT 검증 `SecurityConfig`, `SupabaseRestClient`)는 존재함.
+- 하지만 프론트엔드(`frontend/src`)는 Spring Boot를 한 번도 호출하지 않음 — `fetch`는 `/api/chat`·`/api/roadmap`·`/api/roadmap/learning`·`/api/parse-pdf`(전부 Vercel Python 함수)뿐이고, 나머지 CRUD는 Supabase JS SDK로 DB에 직접 접근. `vite.config.js` 프록시/`vercel.json`에도 Spring Boot(8080 등) 경로 없음.
+- 결론: 코드는 있지만 실제 서비스 흐름에선 미사용(연결 안 된 상태). 연동하려면 프론트의 Supabase 직접 조회 일부를 Spring Boot API 호출로 바꾸고 배포 위치도 정해야 함.
+- 검증: 코드 검색으로만 확인, 서버 실행은 안 함.
+
+**수정 내용**
+- 없음
+
+---
+
+## 2026-10-14 23:33 — Spring Boot 필요성/장점 문의
+
+**질문**
+> SpringBoot 꼭 써야해? 장점이 뭐야
+
+**답변 요약**
+- 기술적으로는 필수 아님: 인증은 Supabase Auth, 권한은 RLS, AI 로직은 Vercel Python 함수가 이미 처리 중이라 Spring Boot 없이도 서비스가 전부 동작함.
+- 이 프로젝트에서 서버를 두면 얻는 실제 장점: ① 여러 테이블에 나눠 쓰는 저장(이력서 저장 등)을 트랜잭션으로 묶어 부분 실패 방지 ② 공유 사전(techstack/certificate)에 아무나 insert하는 걸 서버에서 검증 ③ 여러 번 쿼리하는 조회(사이드바 요약, 회사명 검색 2단계 쿼리)를 한 번에 처리 ④ 국내 백엔드 취업 포트폴리오(Java/Spring 수요). 단, ①~③은 Python 함수로도 가능함.
+- 단점: Vercel에선 Java를 못 돌려서 별도 배포(Render/Railway/EC2 등)와 비용·콜드스타트가 생기고, 프론트를 Supabase 직접 호출에서 API 호출로 바꾸는 작업이 필요함.
+- 권장: 1학기 발표/계획서에 Spring Boot를 넣었고 평가에서 그걸 볼 가능성이 있으면 일부만 실제로 연결하고, 아니면 빼고 "Supabase+서버리스로 바꾼 이유"를 문서화하는 게 나음 — 팀/지도교수 확인 필요.
+- 검증: 해당 없음(설명만).
+
+**수정 내용**
+- 없음
+
+---
+
+## 2026-10-14 23:37 — "Spring Boot는 JWT 검증만 맡는다" 문장 확인
+
+**질문**
+> Spring Boot는 이후 보호된 API 호출마다 발급된 JWT를 검증하는 역할만 맡는다. 
+> 라는데 맞아?
+
+**답변 요약**
+- "인증 흐름에서" Spring Boot의 역할로는 맞음: 로그인/회원가입/토큰 발급은 Supabase Auth가 하고, `SecurityConfig`는 `/ping` 외 모든 요청에 대해 Supabase JWT(ES256, JWKS)를 검증만 함.
+- 하지만 "Spring Boot 전체의 역할"로 읽히면 틀림: 각 컨트롤러가 JWT의 `sub`로 사용자를 식별한 뒤 User/Job/Resume/Roadmap 조회·수정(13개 엔드포인트)까지 함. 이때 사용자 토큰을 그대로 Supabase REST로 넘겨서 데이터 권한은 결국 RLS가 판단함.
+- 현재는 프론트가 Spring Boot를 호출하지 않아서 실제로는 검증조차 동작하지 않는 상태.
+- 보고서용 문장 수정안을 제시함.
+- 검증: 코드 확인만(`SecurityConfig.java`, `UserController.java`), 실행 안 함.
+
+**수정 내용**
+- 없음
+
+---
+
+## 2026-10-14 23:37 — 현재 JWT 검증을 실제로 Spring Boot가 하는지 확인
+
+**질문**
+> 지금 이 프로젝트에서 "Spring Boot는 이후 보호된 API 호출마다 발급된 JWT를 검증하는 역할만 맡는다." 이렇게 하고 있어?
+
+**답변 요약**
+- 아니다. 프론트가 Spring Boot를 호출하지 않아서 Spring Boot의 JWT 검증은 실제로 실행되지 않음(코드만 존재).
+- 실제 JWT 검증 위치: ① 프론트의 Supabase SDK 직접 조회 — Supabase(PostgREST)가 토큰을 검증하고 RLS로 본인 데이터만 허용 ② Vercel Python 함수(`chat.py`/`roadmap.py`/`parse-pdf.py`/`match.py`) — 각자 `_verify_user`에서 `auth.get_user`로 토큰 검증.
+- 문서(CLAUDE.md 5번 등)의 해당 문장은 계획/코드 기준이고 실제 동작과 다름 — 보고서엔 실제 구조로 적어야 함.
+- 검증: 코드 검색으로 확인, 실행 안 함.
+
+**수정 내용**
+- 없음
+
+---
+
+## 2026-10-14 23:41 — 현재 API 개수 확인
+
+**질문**
+> 그럼 API 개수는 몇개야
+
+**답변 요약**
+- 코드상 총 19개(헬스체크 `/ping` 제외): Spring Boot 13개(User 4, Resume 3, Job 2, Roadmap 4) + Vercel Python(FastAPI) 6개(chat 1, roadmap 2, parse-pdf 1, match 2). `/ping` 포함 시 20개.
+- 실제로 프론트가 호출하는 건 4개뿐: `POST /api/chat`, `POST /api/roadmap`, `POST /api/roadmap/learning`, `POST /api/parse-pdf`. Spring Boot 13개 전부와 `/api/match`·`/api/match/top`은 미사용.
+- 검증: 매핑 어노테이션/`@app.*` 데코레이터와 프론트 `fetch` 호출 검색으로 확인, 실행 안 함.
+
+**수정 내용**
+- 없음
+
+---
+
+## 2026-10-14 23:43 — Spring Boot를 실제로 쓰게 만들 수 있는지 문의
+
+**질문**
+> 그럼 SpringBoot를 쓰게 만들 수 있어?
+
+**답변 요약**
+- 가능하다고 답하고, 필요한 작업과 범위 선택지를 제시함(아직 착수 안 함 — 배포처/범위 결정 대기).
+- 필요한 작업: ① 배포처 확보(Vercel은 Java 불가 → Render/Railway/EC2 등 + Dockerfile) ② 브라우저 호출 경로(`vercel.json` rewrite 프록시 또는 Spring Boot CORS 설정 — 현재 CORS 설정 없음) ③ 로컬 `vite.config.js`에 8080 프록시 추가 ④ 각 화면의 Supabase 직접 호출을 Spring Boot API 호출로 교체.
+- 발견한 문제: Spring Boot 코드가 프론트보다 뒤처져 있음 — `ResumeController`의 저장 로직에 기술명 정규화(`techAliases`, "자바"→"Java")가 없어서 그대로 연결하면 이미 고친 버그가 다시 생김. 또 PostgREST를 여러 번 호출하는 구조라 트랜잭션 이점도 아직 없음.
+- 권장: 전부 옮기지 말고 서버가 의미 있는 2~3개(`/user/summary`, `/jobs` 검색, 로드맵 완료 토글 등)부터 연결.
+- 검증: 코드 확인만, 실행 안 함.
+
+**수정 내용**
+- 없음
+
+---

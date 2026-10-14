@@ -140,3 +140,35 @@
 .resume-list-new .resume-input {
   flex: 1;
 }
+
+/* 모바일(useIsMobile과 같은 768px) */
+@media (max-width: 768px) {
+  .resume-list {
+    padding: 18px 14px 24px;
+  }
+
+  .resume-list-title {
+    font-size: 19px;
+  }
+
+  .resume-list-row {
+    gap: 12px;
+    min-height: 0;
+    padding: 12px 12px 12px 14px;
+  }
+
+  .resume-list-label {
+    font-size: 15px;
+    overflow-wrap: anywhere;
+  }
+
+  .resume-list-edit,
+  .resume-list-new {
+    flex-wrap: wrap;
+  }
+
+  .resume-list-edit .resume-input,
+  .resume-list-new .resume-input {
+    flex-basis: 100%;
+  }
+}

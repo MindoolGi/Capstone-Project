@@ -521,3 +521,28 @@ alter table learning_todo add column if not exists category text not null defaul
 --    새로 생성되는 'tech' 카테고리 행만 stage가 채워진다 — 'certificate'/'project'는 기술
 --    묶음 개념이 없어서 계속 NULL.
 alter table learning_todo add column if not exists stage text;
+
+-- 20. 캘린더 일정 — 2026-10 추가
+--    그동안 Calendar.jsx는 일정을 코드에 고정값(EVENTS 상수)으로만 들고 있었다(저장 테이블이
+--    없어서 추천학습↔캘린더 연동도 미뤄둔 상태, 16번 항목). 날짜를 누르면 그날 24시간 타임라인
+--    모달이 뜨고 거기서 일정 추가(시간 + 제목 + 간단한 요약)/삭제를 할 수 있게 하면서 테이블을 만듦.
+--    저장/조회/삭제는 프론트가 본인 것만(RLS) 직접 한다 — learning_todo와 같은 패턴.
+--    end_time은 선택(비우면 시작 시각만 표시).
+create table if not exists calendar_event (
+  id          bigint generated always as identity primary key,
+  user_id     uuid not null references "user"(id) on delete cascade,
+  event_date  date not null,
+  start_time  time not null,
+  end_time    time,
+  title       text not null,
+  summary     text,
+  created_at  timestamptz not null default now(),
+  check (end_time is null or end_time > start_time)
+);
+
+create index if not exists calendar_event_user_date_idx on calendar_event (user_id, event_date);
+
+alter table calendar_event enable row level security;
+
+create policy "calendar_event_all_own" on calendar_event
+  for all using (auth.uid() = user_id) with check (auth.uid() = user_id);

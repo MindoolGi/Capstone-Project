@@ -6,5 +6,6 @@ backend/target/
 backend/.mvn/wrapper/maven-wrapper.jar
 backend/*.log
 backend/*.pid
-devlog.md
-devlog.md
+
+# RAGAS 평가 결과 — 테스트 계정 프로필/답변 원문이 들어가서 커밋하지 않음 (보고서용은 골라서 따로 옮길 것)
+eval/results/

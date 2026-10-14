@@ -86,8 +86,17 @@ body,
 
 body {
   margin: 0;
-  font-family: 'Noto Sans KR', system-ui, sans-serif;
+  font-family: 'Pretendard Variable', Pretendard, -apple-system, BlinkMacSystemFont, system-ui,
+    'Apple SD Gothic Neo', 'Malgun Gothic', sans-serif;
   background: var(--bg-app);
   color: var(--text-strong);
   transition: background 0.2s ease, color 0.2s ease;
+}
+
+/* 브라우저 기본값은 폼 요소에 시스템 폰트를 쓰므로 body 폰트를 그대로 물려받게 함 */
+button,
+input,
+textarea,
+select {
+  font-family: inherit;
 }

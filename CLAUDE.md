@@ -10,6 +10,32 @@
 > - `docs/ui-mockups/00_storyboard.png` — 화면 흐름도
 > - `docs/ui-mockups/01_login.png` ~ `16_ai-chatbot-matching.png` — 16개 화면 목업 (파일명에 화면 번호·이름 포함)
 
+## 0. 작업 기록(DEVLOG.md) 규칙 — 필수 (2026-10-13 추가)
+
+Claude Code로 이 저장소에서 작업할 때는 **사용자의 요청(질문) 하나를 처리할 때마다 저장소 루트의
+`DEVLOG.md` 맨 아래에 항목을 하나 추가한다.** 코드를 안 고친 질문(설명/조사만 한 경우)도 기록한다.
+
+- **시각**: 추측하지 말고 작업 시점에 실제 시각을 조회해서 적는다 (PowerShell `Get-Date -Format "yyyy-MM-dd HH:mm"`).
+- **형식** (기존 항목과 동일하게):
+  ```
+  ## YYYY-MM-DD HH:MM — 한 줄 제목
+
+  **질문**
+  > 사용자 요청 원문 그대로(이미지 첨부 등은 괄호로 설명)
+
+  **답변 요약**
+  - 무엇을 왜 그렇게 했는지, 원인/결정/트레이드오프, 남은 주의점
+  - 검증: 빌드/테스트/실제 화면 확인 여부 — 확인 못 한 건 못 했다고 적는다
+
+  **수정 내용**
+  - `파일 경로` — 무엇을 바꿨는지 (수정 없으면 "없음")
+  ```
+- 질문은 원문 그대로, 답변은 핵심 위주로 요약한다(답변 전문을 복사하지 않음).
+- 같은 요청 안에서 추가로 고친 게 있으면 새 항목을 만들지 말고 그 항목에 덧붙인다.
+- API 키·비밀번호·토큰·개인정보(`.env` 내용 등)는 절대 적지 않는다.
+- 이 CLAUDE.md(설계/현재 상태 문서)와 역할이 다르다: CLAUDE.md는 "지금 어떻게 되어 있는가",
+  DEVLOG.md는 "언제 누가 무엇을 요청해서 어떻게 바뀌었는가"의 시간순 기록. 둘 다 갱신해야 할 때는 둘 다 한다.
+
 ## 1. 프로젝트 개요
 
 - **프로젝트명**: Future Drive
@@ -85,6 +111,9 @@
   `roadmap`이 뽑은 부족한 기술마다 Gemini가 만든 구체적 학습 할 일 2~4개씩(여러 행). 쓰기는
   `frontend/api/roadmap.py`(`POST /api/roadmap/learning`)가 service_role로, 조회/완료토글은
   `RecommendedLearning.jsx`가 `roadmap`과 같은 패턴으로 본인 것만(RLS all) 직접 한다.
+- `calendar_event` — 캘린더 일정 (2026-10-13 추가, `docs/supabase_schema.sql` 20번 항목). `event_date`(date),
+  `start_time`/`end_time`(time, 종료는 선택), `title`, `summary`(간단한 요약, 선택). `Calendar.jsx`가 본인 것만
+  (RLS all) 직접 조회/추가/삭제. 아직 추천학습(`learning_todo`)과는 연동 안 됨.
 
 **관계 요약**:
 - 1:N — University→User, Company→Job, User→Resume/Project, Job→AcceptedProfile, User/Job→MatchResult, User/Job/TechStack→RoadMap
@@ -322,15 +351,21 @@ Capstone-Project/
 ├── Claude Code Files/
 │   ├── collect_wanted.py         # 원티드(Wanted) 채용공고 크롤러 — company/techstack/job/jobtech에 직접 적재
 │   └── backfill_company_tags.py  # 이미 수집된 job 행의 company_tags 백필용 1회성 스크립트
+├── eval/                # 챗봇 RAGAS 평가(개발용 오프라인, 2026-10-14) — ragas_chatbot.py + chatbot_testset.json.
+│                        #   ragas==0.4.3 고정, 판정 LLM은 Gemini OpenAI 호환 엔드포인트. 결과(eval/results/)는 gitignore.
+│                        #   점수는 내부 품질 지표라 6번 "점수 비노출" 원칙과 무관. chat()의 trace 인자가 근거/호출 인자를 넘겨줌
 ├── frontend/            # React + Vite — Vercel 배포(Root Directory = frontend)
 │   ├── api/chat.py      # AI 챗봇 API(FastAPI + Gemini 자동 함수호출, Vercel Python 함수). POST /api/chat —
 │   │                    #   취업 컨설턴트 역할, 공고 질문이면 search_jobs로 job 테이블을 조회해 최대 10개 나열
 │   ├── requirements.txt # api/chat.py 의존성 (Vercel이 이걸 보고 설치)
+│   ├── vercel.json      # /api/roadmap/*, /api/match/* 하위 경로를 각 함수로 rewrite — Vercel은 api/x.py를
+│   │                    #   /api/x 하나에만 연결해서, 없으면 /api/roadmap/learning 등이 배포에서만 404(2026-10-14)
 │   └── src/
 │       ├── supabaseClient.js   # Supabase 클라이언트 초기화 (.env 필요, frontend/.env.example 참고)
 │       ├── App.jsx              # 세션 상태(undefined/null/객체) 기반 라우팅
 │       ├── components/icons.jsx
 │       └── pages/
+│           ├── Start                              # 로그인 전 첫 화면(배경 + "지금 시작하기" → Login), 2026-10-14
 │           ├── Login, Signup, FindPassword       # 인증 (Supabase Auth)
 │           ├── Dashboard                          # 메인페이지 + 좌측 메뉴 + 우측 사이드바
 │           ├── MyPage                             # 마이페이지 (프로필/경력 수정/이력서 진입점)
@@ -401,6 +436,24 @@ backfill_jobtech.py`로 jobtech가 0건인 공고만 골라 description을 techs
   턴에만 보이고 채팅 기록을 다시 열면 사라졌었다(로드맵 설명과 같은 종류의 문제, 사용자
   피드백으로 발견) — `chat_message.jobs`(jsonb) 컬럼 추가해서 AI 답변 저장할 때 같이
   넣고, 채팅 기록을 다시 열 때 복원하도록 고침(`docs/supabase_schema.sql` 15번 항목).
+  **신입 필터 0건 버그 수정(2026-10-14)**: `search_jobs`의 신입 필터가 `career = '신입'`이었는데,
+  원티드 `job.career`엔 "신입"이라는 값이 한 건도 없고 "0~1년"/"0년 이상"처럼 연차 범위만 있어서
+  신입 조건이 붙으면 항상 0건이었다(사용자 보고: "네트워크 엔지니어 공고를 찾아달라니까 안 나와").
+  게다가 Gemini가 사용자가 말하지도 않은 "신입"/"서울"을 프로필로 추측해 채워 넣고 있었다. 신입 =
+  `career like '0%'`, 경력 = 그 반대로 바꾸고, 시스템 프롬프트/docstring에 "직접 말한 조건만 넣으라"고 명시.
+  같은 날 지역 필터도 수정 — Gemini가 여러 지역을 `"서울, 경기"` 문자열 하나로 넘기는데 통째로
+  `address ilike '%서울, 경기%'`로 찾아서 0건이었다. `_split_locations`가 쉼표/공백으로 나누고 "권/지역/
+  특별시/도" 같은 접미사를 떼서 지역별 OR로 검색하며, "경기"/"수도권"은 주소에 도 이름 없이 시로만 적힌
+  경우("성남시 …")까지 잡도록 주요 시 이름으로 펼친다(`_REGION_ALIASES`).
+  **공고 검색은 제목만 본다 (2026-10-14)**: 원래는 제목 결과가 10건 미만이면 본문(description)
+  매칭으로 채웠는데, 본문엔 "네트워크"/"인프라" 같은 단어가 흔해서 "백엔드 엔지니어(Python)" 같은
+  무관한 공고가 섞였다 — 사용자 결정으로 "적더라도 진짜 관련 공고만" 보여주도록 본문 검색을 제거.
+  대신 "네트워크엔지니어"처럼 붙여 쓴 검색어도 띄어쓴 제목에 걸리도록 `_clean_keyword`가 직무
+  접미사(엔지니어/개발자/관리자 등) 앞에 와일드카드를 넣는다.
+  카드의 "내 스펙과 일치"는 `jobtech` ∩ `usertech`(마스터 풀) 기술명 비교라, 등록한 기술이 0개면 항상
+  비어 있다 — 그때는 "일치하는 기술이 없어요" 대신 "등록된 기술이 없어서 비교할 수 없어요 + 경력 수정
+  바로가기"를 보여준다(Dashboard의 `careerSkills`로 판단, 2026-10-14). 자격증은 공고 쪽에 구조화된
+  자격증 데이터가 없어서 비교 대상이 아님.
 - **이력서 PDF 업로드 파싱 (2026-10)**: `Resume.jsx`/`MyPage.jsx`의 "UPLOAD FILE" 버튼이
   `frontend/api/parse-pdf.py`(PyMuPDF + Gemini)에 연결됨 — 편집 중인 이력서에 업로드하면 파싱 결과가
   draft에 병합되고(저장 버튼 눌러야 반영), 마이페이지 메인의 업로드는 새 이력서를 만들고 바로 그
@@ -448,6 +501,9 @@ backfill_jobtech.py`로 jobtech가 0건인 공고만 골라 description을 techs
   연동하려면 그 테이블부터 새로 만들어야 해서 범위가 커짐(사용자와 상의 후 다음 단계로
   분리, "천천히 할 수 있는 만큼" 원칙). 실제 테스트 계정으로 생성→저장→본인조회→완료토글→
   타인조회차단(RLS)→재생성 시 교체까지 전부 확인함.
+  → (2026-10-13) 캘린더 쪽 선행조건은 해결됨: `calendar_event` 테이블이 생기고 `Calendar.jsx`가
+  고정값 대신 DB 일정을 쓰며, 날짜를 누르면 24시간 타임라인 모달에서 일정 추가(시간+제목+요약)/
+  삭제 가능. 추천학습 → 캘린더 연동 자체는 여전히 미착수.
   새 스키마는 필요 없었음 — 기존 `roadmap`/`roadmap_summary` 테이블 재사용.
   **추천학습 프롬프트 품질 개선 (2026-10)** — 실제 생성된 데이터(`물류 담당자` 공고 기준)를
   직접 확인해보니, 할 일 2~4개가 전부 같은 레벨로 나란히 나열돼서 "계획"이라기보다 할 일
@@ -534,7 +590,18 @@ backfill_jobtech.py`로 jobtech가 0건인 공고만 골라 description을 techs
   `TargetManager.css`와 "취업 로드맵" 메뉴의 "목표기업관리" 항목을 삭제하고, 그 화면의
   유일한 추가 기능이던 "삭제(×)" 버튼만 비교분석의 "목표기업 목록" 각 행에 합침
   (`.target-manager-*` 클래스는 `Roadmap.css`의 `.roadmap-target-*`로 옮겨서 재사용).
-  **목표기업별 이력서 연결 (2026-10 추가)** — 11번 항목("마스터 풀 + 부분집합" 이력서
+- **모바일 레이아웃 (2026-10)**: 원래는 3단 그리드를 `useFitScale`(zoom)로 통째로 축소만 해서
+  폰에선 글자가 너무 작고 깨져 보였다. 화면 폭 768px 이하(`useIsMobile.js`, PC에서 창을 줄여도
+  동일)에선 `Dashboard.jsx`가 `.dashboard` 대신 `.m-shell`을 그린다 — 하단 탭바 "요약 / 챗봇 /
+  메뉴"(왼쪽부터)가 각각 데스크톱의 오른쪽 패널 / 가운데 채팅 / 왼쪽 패널에 대응하고, 맨 왼쪽에
+  "캘린더" 탭(메뉴 > TO-DO LIST > 캘린더의 바로가기, 메뉴 쪽 항목도 그대로 유지)이 하나 더 있음(같은 JSX 조각 재사용, 기능
+  동일). 하위 화면(마이페이지·비교분석 등)은 "메뉴" 탭 안에서 열리고, 채팅 기록은 챗봇 탭 헤더의
+  버튼으로 하단 시트로 연다. 탭들은 언마운트하지 않고 `hidden`으로만 숨기지만(채팅 스크롤
+  등 유지), 탭바의 "메뉴"를 누르면 언제나 메뉴 목록부터 보여준다 — 다른 탭에 다녀왔을 때 아까 보던
+  하위 화면이 다시 뜨는 게 헷갈린다는 피드백으로 변경(2026-10-13). 그래서 하위 화면에서 편집 중이던
+  내용은 다른 탭에 다녀오면 사라진다. 이 폭에선 `useFitScale`이 축소를 안 하고(배율 1), 각 페이지 CSS의
+  `@media (max-width: 768px)`가 여백/폭을 맞춘다. FAB(`ChatbotButton`)는 모바일에선 안 그림.
+- **목표기업별 이력서 연결 (2026-10 추가)** — 11번 항목("마스터 풀 + 부분집합" 이력서
   구조)에서 "매칭 점수는 이력서 부분집합 기준으로 계산해야 하는데, 매칭 파이프라인이
   먼저 있어야 해서 보류"라고 적어뒀던 부분을 드디어 완성(사용자 요청: "저 목표기업별로
   이력서를 연결할 수 있도록하자"). `roadmap_summary`에 `resume_id`(nullable) 컬럼을
@@ -546,6 +613,10 @@ backfill_jobtech.py`로 jobtech가 0건인 공고만 골라 description을 techs
   진짜 그 유저 소유인지 확인(service_role은 RLS를 안 타서 직접 막아야 함). `Compare.jsx`
   에 이력서 드롭다운(기본 이력서 자동 선택, 없으면 "전체 보유 스펙")을 추가해서 새
   목표기업 추가 시/상세분석 화면에서 공유하고, 상세 화면에서 바꾸면 그 즉시 재분석됨.
+  **(2026-10-14 보정)** 단, "학습 추천"(roadmap 행)은 이력서가 아니라 **마스터 풀에도 없는**
+  기술만 뽑는다 — 내 스펙엔 있는데 이력서에만 빠진 기술까지 "배우라"고 떠서 사용자 보고로
+  고침. 그런 기술은 `missingInResume`로 따로 돌려주고 "이력서에 추가해보세요" 안내만 한다.
+  기술명 비교도 id 외에 대소문자/공백/점/하이픈 무시한 키(`_tech_key`)로 같이 함.
 - 라우팅 라이브러리 없음 — `App.jsx`가 세션 유무로 Login/Signup/FindPassword/Dashboard를 state로 전환,
   `Dashboard.jsx` 내부는 `view` state로 mypage/career/admin-jobs/home을 전환. 그래서 **브라우저 뒤로가기가
   앱 화면 사이를 이동시켜주지 않고 사이트 밖으로 나가버리는 문제가 있음**(알려진 이슈, 발표 후

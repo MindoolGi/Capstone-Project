@@ -1,0 +1,8 @@
+# Eval-only deps (kept out of frontend/requirements.txt, which is the Vercel function bundle).
+# Keep this file ASCII-only: pip on Windows may decode it with the locale codepage.
+-r ../frontend/requirements.txt
+# ragas API changes a lot between minor versions; the script uses 0.4's metrics.collections API.
+ragas==0.4.3
+# ragas 0.4.3 imports langchain_community.chat_models.vertexai, which was removed in 0.4.
+langchain-community<0.4
+openai
