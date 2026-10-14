@@ -73,18 +73,19 @@ def _require_env(name: str, fallback: Optional[str] = None) -> str:
 # 클라이언트는 첫 요청 때 만든다. 파일을 불러오는 시점에 만들면 환경 변수가 빠졌을 때
 # 함수 자체가 시작도 못 하고 죽어서(Vercel 500) 화면에선 원인을 알 수 없게 된다.
 @lru_cache
-def _gemini() -> genai.Client:
+def _gemini(timeout_ms: Optional[int] = None) -> genai.Client:
     # Gemini가 503(서버 과부하, "high demand")/429(분당 한도)를 내면 바로 실패시키지 않고
     # 1초→2초 간격으로 최대 2번 더 자동 재시도한다(그래도 503이면 아래 대체 모델로 넘어감) — 2026-10 로컬 테스트 중 추천학습
     # 생성이 503으로 연달아 실패해서 추가(일시적 과부하라 잠깐 뒤 다시 부르면 대부분 성공).
     return genai.Client(
         api_key=_require_env("GEMINI_API_KEY"),
         http_options=types.HttpOptions(
+            timeout=timeout_ms,
             retry_options=types.HttpRetryOptions(
                 attempts=3,
                 initial_delay=1,
                 max_delay=4,
-                http_status_codes=[429, 500, 502, 503, 504],
+                http_status_codes=[429, 500, 502, 503],
             )
         ),
     )
@@ -95,7 +96,10 @@ def _gemini() -> genai.Client:
 # 시점에 대체 모델은 정상 응답하는 것을 확인함. 결과 형식은 같은 계열 모델이라 동일.
 # - 한 번 503이 나면 1분 동안은 기본 모델을 건너뛰고 바로 대체 모델을 쓴다(매 호출마다 막힌
 #   모델을 재시도하느라 응답이 57초까지 늘어났던 문제).
+# - 에러 없이 그냥 아주 느리게 응답하는 경우도 있어서(비교분석 1번에 279초 걸린 적 있음) 기본
+#   모델은 MAIN_TIMEOUT_MS 안에 답이 없으면 끊고 대체 모델로 넘어간다(이것도 1분 동안 유지).
 # - 대체 모델은 답하기 전 "생각" 단계가 있는 모델이라 느려서 thinking_level을 low로 낮춘다.
+MAIN_TIMEOUT_MS = 25_000
 FALLBACK_MODEL = os.getenv("GEMINI_FALLBACK_MODEL", "gemini-3-flash-preview")
 _main_model_down_until = 0.0
 
@@ -104,12 +108,16 @@ def _generate_content(**kwargs):
     global _main_model_down_until
     if time.time() >= _main_model_down_until:
         try:
-            return _gemini().models.generate_content(**kwargs)
+            return _gemini(MAIN_TIMEOUT_MS).models.generate_content(**kwargs)
         except Exception as e:
-            if kwargs.get("model") == FALLBACK_MODEL or ("503" not in str(e) and "UNAVAILABLE" not in str(e)):
+            # 시간 제한을 넘기면 Gemini가 504 DEADLINE_EXCEEDED로 끊는다(직접 확인함).
+            timed_out = "DEADLINE_EXCEEDED" in str(e) or "timeout" in type(e).__name__.lower()
+            overloaded = "503" in str(e) or "UNAVAILABLE" in str(e)
+            if kwargs.get("model") == FALLBACK_MODEL or not (timed_out or overloaded):
                 raise
             _main_model_down_until = time.time() + 60
-            print(f"[{kwargs.get('model')} 과부하(503) — 1분 동안 대체 모델 {FALLBACK_MODEL} 사용]")
+            reason = "응답 지연" if timed_out else "과부하(503)"
+            print(f"[{kwargs.get('model')} {reason} — 1분 동안 대체 모델 {FALLBACK_MODEL} 사용]")
 
     config = kwargs.get("config") or types.GenerateContentConfig()
     if config.thinking_config is None:
@@ -142,6 +150,9 @@ IT 직무 취업을 준비하는 사용자의 질문에 친절하고 구체적�
   당신의 답변은 1~2문장짜리 짧은 소개 멘트만 쓰세요 — 몇 건을 찾았는지, 어떤 기준으로 찾았는지
   정도만 자연스럽게 언급하면 됩니다. (예: "보유하신 React·TypeScript 기준으로 3건 찾았어요.
   카드에서 자세히 확인해보세요.")
+- 사용자가 "5개만", "3개 추천해줘"처럼 개수를 말하면 search_jobs의 count에 그 숫자를 넣으세요.
+  말하지 않았으면 {MAX_JOBS}를 넣으세요. 화면 카드는 count개만 표시되니, 답변에서 말하는 개수도
+  실제로 돌려받은 count(찾은 개수)와 맞추세요.
 - 결과가 0건이면 솔직히 없다고 말하고, 다른 검색어를 제안하세요.
 
 [일반 상담]
@@ -296,7 +307,7 @@ def _query_jobs(keywords: list, career: str, locations: list, limit: int) -> lis
     return query.order("id", desc=True).limit(limit).execute().data or []
 
 
-def search_jobs(keywords: list[str], career: str, location: str) -> dict:
+def search_jobs(keywords: list[str], career: str, location: str, count: int) -> dict:
     """채용공고 DB에서 진행 중인 공고를 검색한다.
 
     Args:
@@ -306,6 +317,8 @@ def search_jobs(keywords: list[str], career: str, location: str) -> dict:
             말하지 않았으면 빈 문자열 "" (프로필에 경력이 없다고 "신입"으로 추측하지 말 것).
         location: 근무 지역 (예: "서울", "판교", "부산"). 여러 곳이면 쉼표로 구분 (예: "서울, 경기").
             사용자가 직접 말한 경우에만 넣고, 말하지 않았으면 빈 문자열 "".
+        count: 보여줄 공고 개수(1~10). 사용자가 "5개만"처럼 개수를 말하면 그 숫자, 말하지
+            않았으면 10.
 
     Returns:
         count(찾은 개수)와 jobs(공고 목록: company, title, career, location, due_date, skills, url).
@@ -341,6 +354,15 @@ def search_jobs(keywords: list[str], career: str, location: str) -> dict:
                 "url": row["url"],
             }
         )
+
+    # 사용자가 개수를 정했으면("5개만") 그만큼만 — 예전엔 개수 인자가 없어서 답변은 "5건"이라고
+    # 하면서 카드는 검색된 10개가 전부 나가던 버그가 있었다(2026-10 실사용 중 발견). 줄일 땐 내
+    # 보유 기술과 겹치는 기술이 많은 공고부터 남긴다(정렬은 안정 정렬이라 같으면 최신순 유지).
+    try:
+        count = max(1, min(int(count), MAX_JOBS))
+    except (TypeError, ValueError):
+        count = MAX_JOBS
+    jobs = sorted(jobs, key=lambda j: -len(j["matchedSkills"]))[:count]
 
     # Gemini한테는 이 딕셔너리 그대로 반환하지만(프로세 생성용), 카드 렌더링에 필요한 원본은
     # 응답 텍스트와 별도로 HTTP 응답에 실어 보내야 해서 contextvar에도 저장해둔다.

@@ -78,18 +78,19 @@ def _require_env(name: str, fallback: Optional[str] = None) -> str:
 
 
 @lru_cache
-def _gemini() -> genai.Client:
+def _gemini(timeout_ms: Optional[int] = None) -> genai.Client:
     # Gemini가 503(서버 과부하, "high demand")/429(분당 한도)를 내면 바로 실패시키지 않고
     # 1초→2초 간격으로 최대 2번 더 자동 재시도한다(그래도 503이면 아래 대체 모델로 넘어감) — 2026-10 로컬 테스트 중 추천학습
     # 생성이 503으로 연달아 실패해서 추가(일시적 과부하라 잠깐 뒤 다시 부르면 대부분 성공).
     return genai.Client(
         api_key=_require_env("GEMINI_API_KEY"),
         http_options=types.HttpOptions(
+            timeout=timeout_ms,
             retry_options=types.HttpRetryOptions(
                 attempts=3,
                 initial_delay=1,
                 max_delay=4,
-                http_status_codes=[429, 500, 502, 503, 504],
+                http_status_codes=[429, 500, 502, 503],
             )
         ),
     )
@@ -100,7 +101,10 @@ def _gemini() -> genai.Client:
 # 시점에 대체 모델은 정상 응답하는 것을 확인함. 결과 형식은 같은 계열 모델이라 동일.
 # - 한 번 503이 나면 1분 동안은 기본 모델을 건너뛰고 바로 대체 모델을 쓴다(매 호출마다 막힌
 #   모델을 재시도하느라 응답이 57초까지 늘어났던 문제).
+# - 에러 없이 그냥 아주 느리게 응답하는 경우도 있어서(비교분석 1번에 279초 걸린 적 있음) 기본
+#   모델은 MAIN_TIMEOUT_MS 안에 답이 없으면 끊고 대체 모델로 넘어간다(이것도 1분 동안 유지).
 # - 대체 모델은 답하기 전 "생각" 단계가 있는 모델이라 느려서 thinking_level을 low로 낮춘다.
+MAIN_TIMEOUT_MS = 25_000
 FALLBACK_MODEL = os.getenv("GEMINI_FALLBACK_MODEL", "gemini-3-flash-preview")
 _main_model_down_until = 0.0
 
@@ -109,12 +113,16 @@ def _generate_content(**kwargs):
     global _main_model_down_until
     if time.time() >= _main_model_down_until:
         try:
-            return _gemini().models.generate_content(**kwargs)
+            return _gemini(MAIN_TIMEOUT_MS).models.generate_content(**kwargs)
         except Exception as e:
-            if kwargs.get("model") == FALLBACK_MODEL or ("503" not in str(e) and "UNAVAILABLE" not in str(e)):
+            # 시간 제한을 넘기면 Gemini가 504 DEADLINE_EXCEEDED로 끊는다(직접 확인함).
+            timed_out = "DEADLINE_EXCEEDED" in str(e) or "timeout" in type(e).__name__.lower()
+            overloaded = "503" in str(e) or "UNAVAILABLE" in str(e)
+            if kwargs.get("model") == FALLBACK_MODEL or not (timed_out or overloaded):
                 raise
             _main_model_down_until = time.time() + 60
-            print(f"[{kwargs.get('model')} 과부하(503) — 1분 동안 대체 모델 {FALLBACK_MODEL} 사용]")
+            reason = "응답 지연" if timed_out else "과부하(503)"
+            print(f"[{kwargs.get('model')} {reason} — 1분 동안 대체 모델 {FALLBACK_MODEL} 사용]")
 
     config = kwargs.get("config") or types.GenerateContentConfig()
     if config.thinking_config is None:

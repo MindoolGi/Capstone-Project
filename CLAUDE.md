@@ -772,7 +772,16 @@ RLS로 이미 권한 보장"이라는 전형적인 BaaS 직접 호출 케이스�
   currently experiencing high demand")였다. 잠깐 뒤 같은 요청을 다시 보내면 성공하는 일시적
   과부하인데, 코드가 한 번 실패하면 바로 에러를 띄우고 있었다. Gemini 클라이언트를 만드는
   `_gemini()`(chat/roadmap/parse-pdf/match 4개 파일)에 SDK 내장 재시도 옵션
-  (`HttpRetryOptions`, 429/5xx면 2초→4초→8초 간격으로 최대 3번 더)을 넣어서 해결.
+  (`HttpRetryOptions`)을 넣었다. 그래도 기본 모델(`gemini-3.1-flash-lite`, preview)만 수십 분씩
+  503이 이어지거나, 에러 없이 비교분석 1번에 279초 걸리는 경우까지 있어서(같은 시점에 다른
+  모델 `gemini-3-flash-preview`는 정상) chat/roadmap/parse-pdf의 `_generate_content()`가
+  **기본 모델이 503이거나 25초 안에 답이 없으면(504 DEADLINE_EXCEEDED) 대체 모델로 전환**하고
+  1분 동안 기본 모델을 건너뛰게 함. 대체 모델은 "생각" 단계가 있어 느려서 `thinking_level`을
+  low로 낮춤. Gemini는 시간 제한 최소값이 10초라는 것도 테스트 중 확인.
+- **챗봇에 "취업 추천 5개만 해주라"고 하면 답변은 "5건"인데 카드는 10개 나오던 버그 (2026-10,
+  실사용 중 발견)** — `search_jobs()`에 개수 인자가 없어서 답변 문구만 5건이고 카드는 검색된
+  10개(`MAX_JOBS`)가 전부 나갔다. `count` 인자를 추가해 Gemini가 사용자가 말한 개수를 넣게
+  하고, 줄일 땐 보유 기술과 겹치는 기술이 많은 공고부터 남기도록 함("5개만"→5장, "3개"→3장 확인).
 - **Windows 콘솔에서 크롤러 실행 시 한글/특수문자(`—` 등) 때문에 `UnicodeEncodeError`로 죽는 문제** —
   Windows 기본 콘솔 인코딩이 UTF-8이 아니어서 발생. 스크립트 맨 위에서
   `sys.stdout.reconfigure(encoding="utf-8")`로 고정해서 해결.
