@@ -690,3 +690,102 @@ Claude Code로 작업한 요청(질문)·답변·수정 내용·시간을 시간
 - `CLAUDE.md` — 8번 항목에 변경 내용 한 줄 추가
 
 ---
+
+## 2026-10-14 23:32 — Spring Boot 실제 사용 여부 확인
+
+**질문**
+> 이 프로젝트 SpringBoot 지금 사용해?
+
+**답변 요약**
+- `backend/`에 Spring Boot 코드(User/Job/Resume/Roadmap/Ping 컨트롤러, Supabase JWT 검증 `SecurityConfig`, `SupabaseRestClient`)는 존재함.
+- 하지만 프론트엔드(`frontend/src`)는 Spring Boot를 한 번도 호출하지 않음 — `fetch`는 `/api/chat`·`/api/roadmap`·`/api/roadmap/learning`·`/api/parse-pdf`(전부 Vercel Python 함수)뿐이고, 나머지 CRUD는 Supabase JS SDK로 DB에 직접 접근. `vite.config.js` 프록시/`vercel.json`에도 Spring Boot(8080 등) 경로 없음.
+- 결론: 코드는 있지만 실제 서비스 흐름에선 미사용(연결 안 된 상태). 연동하려면 프론트의 Supabase 직접 조회 일부를 Spring Boot API 호출로 바꾸고 배포 위치도 정해야 함.
+- 검증: 코드 검색으로만 확인, 서버 실행은 안 함.
+
+**수정 내용**
+- 없음
+
+---
+
+## 2026-10-14 23:33 — Spring Boot 필요성/장점 문의
+
+**질문**
+> SpringBoot 꼭 써야해? 장점이 뭐야
+
+**답변 요약**
+- 기술적으로는 필수 아님: 인증은 Supabase Auth, 권한은 RLS, AI 로직은 Vercel Python 함수가 이미 처리 중이라 Spring Boot 없이도 서비스가 전부 동작함.
+- 이 프로젝트에서 서버를 두면 얻는 실제 장점: ① 여러 테이블에 나눠 쓰는 저장(이력서 저장 등)을 트랜잭션으로 묶어 부분 실패 방지 ② 공유 사전(techstack/certificate)에 아무나 insert하는 걸 서버에서 검증 ③ 여러 번 쿼리하는 조회(사이드바 요약, 회사명 검색 2단계 쿼리)를 한 번에 처리 ④ 국내 백엔드 취업 포트폴리오(Java/Spring 수요). 단, ①~③은 Python 함수로도 가능함.
+- 단점: Vercel에선 Java를 못 돌려서 별도 배포(Render/Railway/EC2 등)와 비용·콜드스타트가 생기고, 프론트를 Supabase 직접 호출에서 API 호출로 바꾸는 작업이 필요함.
+- 권장: 1학기 발표/계획서에 Spring Boot를 넣었고 평가에서 그걸 볼 가능성이 있으면 일부만 실제로 연결하고, 아니면 빼고 "Supabase+서버리스로 바꾼 이유"를 문서화하는 게 나음 — 팀/지도교수 확인 필요.
+- 검증: 해당 없음(설명만).
+
+**수정 내용**
+- 없음
+
+---
+
+## 2026-10-14 23:37 — "Spring Boot는 JWT 검증만 맡는다" 문장 확인
+
+**질문**
+> Spring Boot는 이후 보호된 API 호출마다 발급된 JWT를 검증하는 역할만 맡는다. 
+> 라는데 맞아?
+
+**답변 요약**
+- "인증 흐름에서" Spring Boot의 역할로는 맞음: 로그인/회원가입/토큰 발급은 Supabase Auth가 하고, `SecurityConfig`는 `/ping` 외 모든 요청에 대해 Supabase JWT(ES256, JWKS)를 검증만 함.
+- 하지만 "Spring Boot 전체의 역할"로 읽히면 틀림: 각 컨트롤러가 JWT의 `sub`로 사용자를 식별한 뒤 User/Job/Resume/Roadmap 조회·수정(13개 엔드포인트)까지 함. 이때 사용자 토큰을 그대로 Supabase REST로 넘겨서 데이터 권한은 결국 RLS가 판단함.
+- 현재는 프론트가 Spring Boot를 호출하지 않아서 실제로는 검증조차 동작하지 않는 상태.
+- 보고서용 문장 수정안을 제시함.
+- 검증: 코드 확인만(`SecurityConfig.java`, `UserController.java`), 실행 안 함.
+
+**수정 내용**
+- 없음
+
+---
+
+## 2026-10-14 23:37 — 현재 JWT 검증을 실제로 Spring Boot가 하는지 확인
+
+**질문**
+> 지금 이 프로젝트에서 "Spring Boot는 이후 보호된 API 호출마다 발급된 JWT를 검증하는 역할만 맡는다." 이렇게 하고 있어?
+
+**답변 요약**
+- 아니다. 프론트가 Spring Boot를 호출하지 않아서 Spring Boot의 JWT 검증은 실제로 실행되지 않음(코드만 존재).
+- 실제 JWT 검증 위치: ① 프론트의 Supabase SDK 직접 조회 — Supabase(PostgREST)가 토큰을 검증하고 RLS로 본인 데이터만 허용 ② Vercel Python 함수(`chat.py`/`roadmap.py`/`parse-pdf.py`/`match.py`) — 각자 `_verify_user`에서 `auth.get_user`로 토큰 검증.
+- 문서(CLAUDE.md 5번 등)의 해당 문장은 계획/코드 기준이고 실제 동작과 다름 — 보고서엔 실제 구조로 적어야 함.
+- 검증: 코드 검색으로 확인, 실행 안 함.
+
+**수정 내용**
+- 없음
+
+---
+
+## 2026-10-14 23:41 — 현재 API 개수 확인
+
+**질문**
+> 그럼 API 개수는 몇개야
+
+**답변 요약**
+- 코드상 총 19개(헬스체크 `/ping` 제외): Spring Boot 13개(User 4, Resume 3, Job 2, Roadmap 4) + Vercel Python(FastAPI) 6개(chat 1, roadmap 2, parse-pdf 1, match 2). `/ping` 포함 시 20개.
+- 실제로 프론트가 호출하는 건 4개뿐: `POST /api/chat`, `POST /api/roadmap`, `POST /api/roadmap/learning`, `POST /api/parse-pdf`. Spring Boot 13개 전부와 `/api/match`·`/api/match/top`은 미사용.
+- 검증: 매핑 어노테이션/`@app.*` 데코레이터와 프론트 `fetch` 호출 검색으로 확인, 실행 안 함.
+
+**수정 내용**
+- 없음
+
+---
+
+## 2026-10-14 23:43 — Spring Boot를 실제로 쓰게 만들 수 있는지 문의
+
+**질문**
+> 그럼 SpringBoot를 쓰게 만들 수 있어?
+
+**답변 요약**
+- 가능하다고 답하고, 필요한 작업과 범위 선택지를 제시함(아직 착수 안 함 — 배포처/범위 결정 대기).
+- 필요한 작업: ① 배포처 확보(Vercel은 Java 불가 → Render/Railway/EC2 등 + Dockerfile) ② 브라우저 호출 경로(`vercel.json` rewrite 프록시 또는 Spring Boot CORS 설정 — 현재 CORS 설정 없음) ③ 로컬 `vite.config.js`에 8080 프록시 추가 ④ 각 화면의 Supabase 직접 호출을 Spring Boot API 호출로 교체.
+- 발견한 문제: Spring Boot 코드가 프론트보다 뒤처져 있음 — `ResumeController`의 저장 로직에 기술명 정규화(`techAliases`, "자바"→"Java")가 없어서 그대로 연결하면 이미 고친 버그가 다시 생김. 또 PostgREST를 여러 번 호출하는 구조라 트랜잭션 이점도 아직 없음.
+- 권장: 전부 옮기지 말고 서버가 의미 있는 2~3개(`/user/summary`, `/jobs` 검색, 로드맵 완료 토글 등)부터 연결.
+- 검증: 코드 확인만, 실행 안 함.
+
+**수정 내용**
+- 없음
+
+---
