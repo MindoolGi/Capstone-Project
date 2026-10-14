@@ -1,0 +1,6 @@
+{
+  "rewrites": [
+    { "source": "/api/roadmap/:path*", "destination": "/api/roadmap" },
+    { "source": "/api/match/:path*", "destination": "/api/match" }
+  ]
+}

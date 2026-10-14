@@ -574,3 +574,37 @@ Claude Code로 작업한 요청(질문)·답변·수정 내용·시간을 시간
 - `frontend/src/App.jsx` — 시작/로그인 분기를 `IntroBackdrop` 공유 구조로 변경
 
 ---
+
+## 2026-10-14 20:57 — 추천학습 "학습 계획 생성하기" 구현 여부 확인
+
+**질문**
+> 이거 (취업 로드맵 > 추천학습)에서 학습 계획 생성하기는 아직 구현이 안된거지?
+
+**답변 요약**
+- 구현되어 있음. `RecommendedLearning.jsx`의 "학습 계획 생성하기" 버튼 → `POST /api/roadmap/learning`(`frontend/api/roadmap.py`의 `generate_learning_plan`) → Gemini로 부족한 기술별 할 일 + 추천 자격증/프로젝트 생성 → `learning_todo`에 저장.
+- 전제조건: 해당 공고로 비교분석을 먼저 돌려서 `roadmap`에 부족한 기술이 있어야 함(여기서 갭 분석을 다시 안 함). 부족한 기술도, 회사 분석(acceptedprofile)도 없으면 빈 목록이 나옴.
+- 로컬에선 `/api` 프록시 대상 Python 서버가 떠 있어야 동작. `learning_todo.stage`/`category` 컬럼이 DB에 적용 안 됐으면 insert 실패 가능.
+- 검증: 코드만 확인, 실제 실행은 안 함.
+
+**수정 내용**
+- 없음
+
+---
+
+## 2026-10-14 20:58 — 추천학습 "학습 계획 생성하기" 배포 환경 404 수정
+
+**질문**
+> 학습 계획 생성에 실패했어요. (HTTP 404)
+> 이런 오류가 나
+
+**답변 요약**
+- 원인: Vercel은 `api/roadmap.py`를 `/api/roadmap` 경로 하나에만 연결해서, 하위 경로 `/api/roadmap/learning`은 함수에 도달하지 못하고 404. 로컬은 vite 프록시가 `/api/roadmap/*`을 통째로 8001로 넘겨서 문제가 안 보였음.
+- 로컬에서 Python 서버가 꺼진 상태로 같은 요청을 보내면 vite가 404가 아니라 500을 돌려주는 걸 확인 → 사용자가 본 404는 배포 사이트 쪽으로 판단.
+- `frontend/vercel.json`에 rewrite 추가(`/api/roadmap/:path*` → `/api/roadmap`, `/api/match/:path*` → `/api/match`). rewrite는 원래 URL을 유지해서 FastAPI 라우터가 `/api/roadmap/learning`으로 분기함. 같은 이유로 배포에서 404였을 `/api/match/top`도 함께 처리.
+- 검증: 배포 전이라 실제 Vercel 동작은 확인 못 함. 커밋/푸시 후 재배포해야 반영됨.
+
+**수정 내용**
+- `frontend/vercel.json` — 신규, 하위 경로 rewrite
+- `CLAUDE.md` — 8번 저장소 구조에 vercel.json 설명 추가
+
+---
