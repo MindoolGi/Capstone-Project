@@ -1,8 +1,12 @@
-# 로컬 개발용 서버 5개를 각각 새 PowerShell 창으로 띄운다.
+# 로컬 개발용 서버 6개를 각각 새 PowerShell 창으로 띄운다.
 #   - frontend/api/chat.py       (8000) — AI 챗봇
 #   - frontend/api/roadmap.py    (8001) — 취업 로드맵 생성
 #   - frontend/api/parse-pdf.py  (8002) — 이력서 PDF 분석
 #   - frontend/api/match.py      (8003) — 적합도 계산
+#   - frontend/api/core.py       (8004) — User/Job/Resume/Roadmap API 13개
+#     (원래 Spring Boot(backend/, 8080)였는데 Vercel 배포 때문에 FastAPI로 옮김 — Spring Boot는
+#      코드만 남아 있고 기본으로는 안 띄운다. 되돌리려면 frontend/src/springApi.js의 API_BASE를
+#      '/spring'으로 바꾸고 아래 Spring Boot 줄의 주석(#)을 풀면 된다.)
 #   - frontend (vite)            (5173 기본) — 화면
 #
 # 사용법: 프로젝트 루트에서
@@ -26,6 +30,11 @@ Start-DevWindow "chat.py (8000)"      $root               "python frontend/api/c
 Start-DevWindow "roadmap.py (8001)"   $root               "python frontend/api/roadmap.py"
 Start-DevWindow "parse-pdf.py (8002)" $root               "python frontend/api/parse-pdf.py"
 Start-DevWindow "match.py (8003)"     $root               "python frontend/api/match.py"
+Start-DevWindow "core.py (8004)"      $root               "python frontend/api/core.py"
+# spring-boot:run은 프로젝트 경로에 한글(캡스톤디자인_프로젝트)이 있으면 Java에 넘기는 클래스
+# 경로가 깨져서 "기본 클래스 BackendApplication을 찾거나 로드할 수 없습니다"로 실패한다
+# (2026-10 실제 발생). jar로 묶은 뒤 java -jar로 바로 실행하면 이 문제가 없다.
+# Start-DevWindow "Spring Boot (8080)"  (Join-Path $root 'backend') ".\mvnw.cmd -q package -DskipTests; if (`$?) { java -jar target\backend-0.1.0.jar }"
 Start-DevWindow "vite (frontend)"     (Join-Path $root 'frontend') "npm run dev"
 
-Write-Host "5개 서버를 새 창 5개로 띄웠어 — 각 창을 닫으면 그 서버만 꺼져."
+Write-Host "6개 서버를 새 창 6개로 띄웠어 — 각 창을 닫으면 그 서버만 꺼져."

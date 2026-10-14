@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
 import { supabase } from '../supabaseClient'
+import { springFetch } from '../springApi.js'
 import './Roadmap.css'
 import './RecommendedLearning.css'
 
@@ -47,26 +48,20 @@ export default function RecommendedLearning({ profile, onBack }) {
   const [generating, setGenerating] = useState(false)
   const [generateError, setGenerateError] = useState('')
 
+  // 목표기업 목록은 비교분석과 같은 Spring Boot GET /roadmap/jobs(최근 만든 순)를 쓴다.
   const loadTargets = async () => {
     if (!profile?.id) return
-    const { data, error } = await supabase
-      .from('roadmap')
-      .select('job_id, job(title, company(name))')
-      .eq('user_id', profile.id)
-      .order('id', { ascending: false })
-    if (error) {
-      setActionError(error.message)
-      return
+    try {
+      const list = ((await springFetch('/roadmap/jobs')) ?? []).map((t) => ({
+        jobId: t.jobId,
+        title: t.title ?? '',
+        companyName: t.companyName ?? '',
+      }))
+      setTargets(list)
+      return list
+    } catch (e) {
+      setActionError(e.message)
     }
-    const seen = new Set()
-    const list = []
-    for (const row of data ?? []) {
-      if (seen.has(row.job_id)) continue
-      seen.add(row.job_id)
-      list.push({ jobId: row.job_id, title: row.job?.title ?? '', companyName: row.job?.company?.name ?? '' })
-    }
-    setTargets(list)
-    return list
   }
 
   const openTarget = async (jobId) => {
@@ -76,21 +71,24 @@ export default function RecommendedLearning({ profile, onBack }) {
     setActionError('')
     setGenerateError('')
 
-    const [todoRes, gapRes] = await Promise.all([
+    // 할 일 체크리스트(learning_todo)는 프론트가 Supabase에서 직접(RLS로 본인 것만) 읽고,
+    // "부족한 기술이 있는지"는 Spring Boot GET /roadmap/{jobId}(로드맵 스텝 조회)로 확인한다.
+    const [todoRes, stepsRes] = await Promise.allSettled([
       supabase
         .from('learning_todo')
         .select('id, tech_id, category, stage, content, step_order, is_completed, techstack(name)')
         .eq('user_id', profile.id)
         .eq('job_id', jobId)
         .order('step_order', { ascending: true }),
-      supabase.from('roadmap').select('id').eq('user_id', profile.id).eq('job_id', jobId).limit(1),
+      springFetch(`/roadmap/${jobId}`),
     ])
-    if (todoRes.error) {
-      setActionError(todoRes.error.message)
+    const todoError = todoRes.status === 'rejected' ? todoRes.reason : todoRes.value.error
+    if (todoError) {
+      setActionError(todoError.message)
       return
     }
-    setTodos(todoRes.data ?? [])
-    setHasGap((gapRes.data ?? []).length > 0)
+    setTodos(todoRes.value.data ?? [])
+    setHasGap(stepsRes.status === 'fulfilled' && (stepsRes.value ?? []).length > 0)
   }
 
   // 목표기업 블록을 직접 눌러야 열린다 — Compare.jsx와 같은 이유로 자동 오픈하지 않는다.

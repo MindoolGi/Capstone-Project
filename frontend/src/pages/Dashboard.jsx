@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { supabase } from '../supabaseClient'
+import { springFetch } from '../springApi.js'
 import MyPage from './MyPage.jsx'
 import AdminJobs from './AdminJobs.jsx'
 import SpecPool from './SpecPool.jsx'
@@ -92,14 +93,11 @@ export default function Dashboard({ onChangePassword, view, onViewChange }) {
     let cancelled = false
 
     async function loadProfile() {
-      const { data: userData } = await supabase.auth.getUser()
-      const uid = userData?.user?.id
-      if (!uid) return
-
-      const { data, error } = await supabase.from('user').select('*').eq('id', uid).single()
-      if (!cancelled) {
-        if (error) console.error('프로필 조회 실패:', error)
-        else setProfile(data)
+      try {
+        const data = await springFetch('/user/me')
+        if (!cancelled && data?.id) setProfile(data)
+      } catch (error) {
+        if (!cancelled) console.error('프로필 조회 실패:', error)
       }
     }
 
@@ -121,62 +119,30 @@ export default function Dashboard({ onChangePassword, view, onViewChange }) {
     if (!profile?.id) return
     let cancelled = false
 
+    // 스펙/자격증/프로젝트/커리어는 Spring Boot GET /user/summary가 한 번에 모아준다.
+    // "목표 기업" 목록은 별도 저장 테이블이 없어서(아직 미구현, CLAUDE.md 8번) 비교분석에서
+    // 만든 로드맵 공고 목록(GET /roadmap/jobs, 최근 만든 순)을 그대로 쓴다.
     async function loadCareerSummary() {
-      const uid = profile.id
-      const [techRes, projectRes, certRes, resumeRes, roadmapRes] = await Promise.all([
-        supabase.from('usertech').select('techstack(name)').eq('user_id', uid),
-        supabase
-          .from('project')
-          .select('title, description, start_date, end_date')
-          .eq('user_id', uid)
-          .order('id'),
-        supabase.from('usercertificate').select('grade, certificate(name)').eq('user_id', uid),
-        supabase
-          .from('resume')
-          .select('parsed_data')
-          .eq('user_id', uid)
-          .order('is_default', { ascending: false })
-          .order('id', { ascending: true })
-          .limit(1)
-          .maybeSingle(),
-        // "목표 기업" 목록 — 별도 저장 테이블이 없어서(아직 미구현, CLAUDE.md 8번) 비교분석에서
-        // 생성해둔 roadmap 행들을 job_id 기준으로 묶어서 그대로 보여준다(최근 만든 순).
-        supabase
-          .from('roadmap')
-          .select('job_id, job(title, company(name))')
-          .eq('user_id', uid)
-          .order('id', { ascending: false }),
+      const [summaryRes, targetsRes] = await Promise.allSettled([
+        springFetch('/user/summary'),
+        springFetch('/roadmap/jobs'),
       ])
       if (cancelled) return
 
-      if (techRes.error) console.error('기술 스택 조회 실패:', techRes.error)
-      else setCareerSkills((techRes.data ?? []).map((row) => row.techstack?.name).filter(Boolean))
-
-      if (projectRes.error) console.error('프로젝트 조회 실패:', projectRes.error)
-      else setCareerProjects(projectRes.data ?? [])
-
-      if (certRes.error) console.error('자격증 조회 실패:', certRes.error)
-      else
-        setCareerCerts(
-          (certRes.data ?? [])
-            .map((row) => ({ name: row.certificate?.name, grade: row.grade }))
-            .filter((c) => c.name)
-        )
-
-      if (resumeRes.error) console.error('경력 조회 실패:', resumeRes.error)
-      else setCareerHistory(resumeRes.data?.parsed_data?.career ?? [])
-
-      if (roadmapRes.error) console.error('목표 기업 목록 조회 실패:', roadmapRes.error)
+      if (summaryRes.status === 'rejected') console.error('스펙 요약 조회 실패:', summaryRes.reason)
       else {
-        const seen = new Set()
-        const list = []
-        for (const row of roadmapRes.data ?? []) {
-          if (seen.has(row.job_id)) continue
-          seen.add(row.job_id)
-          list.push({ jobId: row.job_id, title: row.job?.title ?? '', companyName: row.job?.company?.name ?? '' })
-        }
-        setTargets(list)
+        const summary = summaryRes.value ?? {}
+        setCareerSkills(summary.skills ?? [])
+        setCareerProjects(summary.projects ?? [])
+        setCareerCerts(summary.certs ?? [])
+        setCareerHistory(summary.career ?? [])
       }
+
+      if (targetsRes.status === 'rejected') console.error('목표 기업 목록 조회 실패:', targetsRes.reason)
+      else
+        setTargets(
+          (targetsRes.value ?? []).map((t) => ({ jobId: t.jobId, title: t.title ?? '', companyName: t.companyName ?? '' }))
+        )
     }
 
     loadCareerSummary()

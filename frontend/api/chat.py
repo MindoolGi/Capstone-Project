@@ -25,6 +25,7 @@ import contextvars
 import os
 import re
 import sys
+import time
 from functools import lru_cache
 from pathlib import Path
 from typing import Literal, Optional
@@ -73,7 +74,47 @@ def _require_env(name: str, fallback: Optional[str] = None) -> str:
 # 함수 자체가 시작도 못 하고 죽어서(Vercel 500) 화면에선 원인을 알 수 없게 된다.
 @lru_cache
 def _gemini() -> genai.Client:
-    return genai.Client(api_key=_require_env("GEMINI_API_KEY"))
+    # Gemini가 503(서버 과부하, "high demand")/429(분당 한도)를 내면 바로 실패시키지 않고
+    # 1초→2초 간격으로 최대 2번 더 자동 재시도한다(그래도 503이면 아래 대체 모델로 넘어감) — 2026-10 로컬 테스트 중 추천학습
+    # 생성이 503으로 연달아 실패해서 추가(일시적 과부하라 잠깐 뒤 다시 부르면 대부분 성공).
+    return genai.Client(
+        api_key=_require_env("GEMINI_API_KEY"),
+        http_options=types.HttpOptions(
+            retry_options=types.HttpRetryOptions(
+                attempts=3,
+                initial_delay=1,
+                max_delay=4,
+                http_status_codes=[429, 500, 502, 503, 504],
+            )
+        ),
+    )
+
+
+# 기본 모델(gemini-3.1-flash-lite, preview)이 Google 쪽 과부하로 503을 길게 내는 경우가 있어서
+# (2026-10 발표 전 로컬 테스트 중 재시도를 넣어도 계속 실패) 그때는 대체 모델로 부른다 — 같은
+# 시점에 대체 모델은 정상 응답하는 것을 확인함. 결과 형식은 같은 계열 모델이라 동일.
+# - 한 번 503이 나면 1분 동안은 기본 모델을 건너뛰고 바로 대체 모델을 쓴다(매 호출마다 막힌
+#   모델을 재시도하느라 응답이 57초까지 늘어났던 문제).
+# - 대체 모델은 답하기 전 "생각" 단계가 있는 모델이라 느려서 thinking_level을 low로 낮춘다.
+FALLBACK_MODEL = os.getenv("GEMINI_FALLBACK_MODEL", "gemini-3-flash-preview")
+_main_model_down_until = 0.0
+
+
+def _generate_content(**kwargs):
+    global _main_model_down_until
+    if time.time() >= _main_model_down_until:
+        try:
+            return _gemini().models.generate_content(**kwargs)
+        except Exception as e:
+            if kwargs.get("model") == FALLBACK_MODEL or ("503" not in str(e) and "UNAVAILABLE" not in str(e)):
+                raise
+            _main_model_down_until = time.time() + 60
+            print(f"[{kwargs.get('model')} 과부하(503) — 1분 동안 대체 모델 {FALLBACK_MODEL} 사용]")
+
+    config = kwargs.get("config") or types.GenerateContentConfig()
+    if config.thinking_config is None:
+        config = config.model_copy(update={"thinking_config": types.ThinkingConfig(thinking_level="low")})
+    return _gemini().models.generate_content(**{**kwargs, "model": FALLBACK_MODEL, "config": config})
 
 
 @lru_cache
@@ -302,7 +343,7 @@ def chat(message: str, history: list, uid: Optional[str] = None) -> tuple[str, l
 
     # 파이썬 함수를 tools에 넘기면 SDK가 Gemini의 함수 호출 요청을 받아 직접 실행하고,
     # 그 결과를 다시 Gemini에게 넘겨 최종 답변까지 받아온다 (자동 함수 호출).
-    response = _gemini().models.generate_content(
+    response = _generate_content(
         model=MODEL,
         contents=contents,
         config=types.GenerateContentConfig(

@@ -29,7 +29,7 @@
 | 영역 | 계획 | 실제(현재) | 비고 |
 |---|---|---|---|
 | 프론트엔드 | React | React + Vite | 구현 진행 중 |
-| 백엔드 | Spring Boot (Java) | **13개 엔드포인트 구현** (2026-10) | User/Job/Resume/Roadmap CRUD 담당, `docs/api-spec.md` 참고 |
+| 백엔드 | Spring Boot (Java) | **13개 구현 후 FastAPI(`frontend/api/core.py`)로 이전** (2026-10) | User/Job/Resume/Roadmap CRUD. Vercel이 Java를 못 돌려서 같은 13개를 Python으로 옮겨 Vercel 한 곳에 배포. Spring Boot 코드는 `backend/`에 보관(되돌리기 가능), `docs/api-spec.md` 참고 |
 | AI 서버 | Python (FastAPI) | **6개 엔드포인트 구현** (2026-10) | Vercel Python 함수(`frontend/api/*.py`)로 챗봇·로드맵생성·추천학습·PDF파싱·적합도계산 담당 |
 | DB | PostgreSQL(Supabase) + pgvector | 동일 | 17개 테이블(3번 항목 참고) |
 | AI/LLM | (미정, OpenAI 검토) | **Google Gemini (gemini-3.1-flash-lite)** | 비용 효율(무료 티어 有) + 이미 PoC 검증됨. preview 모델이므로 최종 제출 전 정식(GA) 버전 확인 필요 |
@@ -555,6 +555,52 @@ backfill_jobtech.py`로 jobtech가 0건인 공고만 골라 description을 techs
 2026-10 기준 19개 엔드포인트 구현 완료(`docs/api-spec.md` 참고). DB(Supabase)는
 Auth·프로필(user)·Storage(avatars)·마스터 풀/이력서/로드맵/채팅 구조까지 완료.
 
+**프론트 ↔ Spring Boot 연결 (2026-10)** — 원래는 Spring Boot 13개 API가 구현만 돼 있고
+프론트는 전부 Supabase를 직접 호출하고 있었다(발표 자료에 "이 화면은 이 API를 쓴다"고 붙이려다
+발견). 이름/프로필 사진 변경, 사용자 요약, 이력서 목록·상세·저장, 공고 검색, 로드맵 목록·스텝
+조회·완료 토글·삭제를 Spring Boot 호출로 바꿈(`frontend/src/springApi.js`, vite `/spring` 프록시
+→ `:8080`, `dev-start.ps1`에 Spring Boot 창 추가 — 이제 6개). **Spring Boot는 배포 전이라 로컬에서만
+동작**하고, 배포된 Vercel 사이트에선 이 기능들이 깨진다 — 발표는 로컬 데모로 하기로 함(사용자 결정).
+대응하는 API가 없는 것(경력 수정, 채팅 기록, learning_todo, 이력서 생성/이름변경/삭제, 생년월일/
+자기소개, roadmap_summary 조회)은 Supabase 직접 호출 그대로. 이력서 저장 시 기술명 별칭 정규화는
+프론트가 미리 해서 보낸다(Spring Boot엔 `techAliases.js`가 없음). `match.py`(Match API)는 이어서
+비교분석 화면에 연결함(아래 문단).
+
+**비교분석 "내 스펙에 맞는 추천 공고" — match.py 화면 연결 (2026-10)** — 매칭 알고리즘을
+만들어두고 어느 화면에서도 안 쓰고 있어서(발표 때 "매칭은 어디서 보여요?"에 답할 수 없음)
+`Compare.jsx` 목록 화면에 추천 공고 섹션을 붙였다. 들어올 땐 `GET /api/match/top`(저장된
+결과)만 읽고, "추천 공고 찾기/다시 찾기" 버튼을 눌러야 `POST /api/match`로 새로 계산한다.
+누르면 바로 목표기업으로 추가(=비교분석 생성). 점수는 여전히 안 보여주고 정렬 순서로만 쓰고,
+대신 "내 스펙과 일치: Java, Python"(응답의 `matchedTechNames`)을 보여준다. 연결하면서
+match.py 자체의 문제 2개도 고침: ① 필터 없이 부르면 "가장 최근 공고 30개"만 점수를 매겨서
+내 스펙과 상관없는 공고만 후보가 됐음 → jobtech로 내 기술이 겹치는 공고를 먼저 후보로
+뽑도록(`candidate_job_ids`) 변경. ② 공고마다 DB 조회 + 임베딩을 1건씩 따로 불러서 느렸고,
+본문 전체를 30건 한꺼번에 임베딩하면 Gemini 무료 티어 분당 토큰 한도(429)에 걸림(실제
+테스트에서 발생) → 본문 조회는 한 쿼리로 합치고, 임베딩은 한 번에 묶어 보내되 본문 앞
+1000자만 쓰고(`embed_many`), 그래도 429가 나면 에러 없이 관련성 점수만 중립값(0.5)으로 두고
+기술/경력 점수로 정렬하게 함(발표 중 한도에 걸려도 화면이 안 깨지게). 1분 안에 연달아
+누르면 이 대체 경로를 탄다.
+
+**Spring Boot 13개 → FastAPI(`core.py`) 이전 (2026-10)** — 위처럼 프론트를 Spring Boot에
+연결했더니 "배포 사이트에선 안 됨" 문제가 남았다. Vercel은 Java를 못 돌려서 Spring Boot만
+Render 같은 곳에 따로 올려야 했는데(Vercel+Render 2곳 배포, Render 무료는 15분 무사용 시
+잠듦), 조원 의견("배포를 같이 못 한다")과 상의 끝에 **같은 13개를 FastAPI로 옮겨 Vercel 한
+곳에서 배포**하기로 함(사용자 결정, "혹시 모르니 Spring Boot는 냅두고"). `frontend/api/core.py`가
+Spring Boot와 경로·요청·응답을 1:1로 똑같이 구현(`/api/core` 접두사만 추가), 인증도 같은
+방식(사용자 토큰을 PostgREST에 그대로 실어 RLS 적용). 임시 테스트 계정을 만들어 13개 전부를
+Spring Boot와 core.py에 똑같이 보내서 응답이 전부 동일한 것 확인 후 계정 삭제. 프론트는
+`springApi.js`의 `API_BASE` 한 줄만 바뀌었고, 그 값을 `'/spring'`으로 되돌리면 Spring Boot로
+복귀. `dev-start.ps1`은 Spring Boot 대신 core.py(8004)를 띄우고 Spring Boot 줄은 주석으로 남김.
+배포용으로 `frontend/vercel.json`에 `/api/core/*` → `core.py` rewrite 추가(배포 후 실제 동작은
+아직 미확인). **트레이드오프**: 1학기 계획/발표 자료의 "Spring Boot 백엔드"와 달라짐 — 발표에선
+"Vercel이 Java를 지원하지 않아 배포 단순화를 위해 Python으로 통합"으로 설명.
+
+**SpecPool(마스터 풀) CRUD는 의도적으로 백엔드 API를 안 만듦 (2026-10 검토 후 결정)** — 한때
+Spring Boot에 `/spec/*` 12개 엔드포인트를 실제로 구현했었는데, "본인 데이터 단순 CRUD +
+RLS로 이미 권한 보장"이라는 전형적인 BaaS 직접 호출 케이스라 백엔드 API를 하나 더 씌울
+이유가 없다고 판단해 삭제함. `SpecPool.jsx`가 Supabase를 직접 호출하는 지금 구조가 오히려
+정석 — `docs/api-spec.md` 참고.
+
 ## 9. 알려진 문서 간 불일치 (정리 필요)
 
 > ℹ️ **우선순위 원칙**: `docs/` 아래의 PPT·PDF·ERD·목업 이미지는 대부분 **초기 설계안**이다. 구현하면서
@@ -644,6 +690,18 @@ Auth·프로필(user)·Storage(avatars)·마스터 풀/이력서/로드맵/채�
 - **크롤링 중간에 `httpx.RemoteProtocolError`로 스크립트가 죽는 문제** — 수천 건씩 요청을 보내다 보니
   중간에 연결이 끊기는 경우가 있었다. 재시도(retry + 지수 백오프) 로직을 추가하고, 스크립트 자체를
   "이미 처리된 건 건너뛰기"(idempotent) 구조로 짜서 중간에 죽어도 이어서 돌릴 수 있게 함.
+- **로컬에서 Spring Boot가 "기본 클래스 BackendApplication을(를) 찾거나 로드할 수 없습니다"로
+  안 뜨던 문제 (2026-10, 발표 전 로컬 테스트 중 발견)** — 컴파일은 정상이고 `.class` 파일도
+  있었는데 `mvnw spring-boot:run`만 실패했다. 원인은 프로젝트 경로의 한글(`캡스톤디자인_프로젝트`):
+  이 명령은 Java를 새 프로세스로 띄우면서 클래스 경로를 넘기는데, 그 과정에서 한글 경로가
+  깨져 클래스를 못 찾았다. `mvnw package`로 jar를 만든 뒤 `java -jar`로 실행하도록
+  `dev-start.ps1`을 바꿔서 해결(경로를 옮기지 않아도 됨).
+- **추천학습 생성이 "학습 계획 생성에 실패했어요"로 연달아 실패 (2026-10, 발표 전 로컬 테스트 중)**
+  — 서버 로그를 보니 우리 코드 문제가 아니라 Gemini 쪽 `503 UNAVAILABLE`("This model is
+  currently experiencing high demand")였다. 잠깐 뒤 같은 요청을 다시 보내면 성공하는 일시적
+  과부하인데, 코드가 한 번 실패하면 바로 에러를 띄우고 있었다. Gemini 클라이언트를 만드는
+  `_gemini()`(chat/roadmap/parse-pdf/match 4개 파일)에 SDK 내장 재시도 옵션
+  (`HttpRetryOptions`, 429/5xx면 2초→4초→8초 간격으로 최대 3번 더)을 넣어서 해결.
 - **Windows 콘솔에서 크롤러 실행 시 한글/특수문자(`—` 등) 때문에 `UnicodeEncodeError`로 죽는 문제** —
   Windows 기본 콘솔 인코딩이 UTF-8이 아니어서 발생. 스크립트 맨 위에서
   `sys.stdout.reconfigure(encoding="utf-8")`로 고정해서 해결.

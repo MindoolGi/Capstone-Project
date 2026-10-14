@@ -75,7 +75,20 @@ def _require_env(name: str, fallback: Optional[str] = None) -> str:
 
 @lru_cache
 def _gemini() -> genai.Client:
-    return genai.Client(api_key=_require_env("GEMINI_API_KEY"))
+    # Gemini가 503(서버 과부하, "high demand")/429(분당 한도)를 내면 바로 실패시키지 않고
+    # 2초→4초→8초 간격으로 최대 3번 더 자동 재시도한다 — 2026-10 로컬 테스트 중 추천학습
+    # 생성이 503으로 연달아 실패해서 추가(일시적 과부하라 잠깐 뒤 다시 부르면 대부분 성공).
+    return genai.Client(
+        api_key=_require_env("GEMINI_API_KEY"),
+        http_options=types.HttpOptions(
+            retry_options=types.HttpRetryOptions(
+                attempts=4,
+                initial_delay=2,
+                max_delay=10,
+                http_status_codes=[429, 500, 502, 503, 504],
+            )
+        ),
+    )
 
 
 @lru_cache
@@ -122,6 +135,34 @@ def embed(text: str) -> list[float]:
         config=types.EmbedContentConfig(output_dimensionality=EMBED_DIM),
     )
     return response.embeddings[0].values
+
+
+def embed_many(texts: list[str], max_chars: int = 1000) -> list[list[float]]:
+    """여러 텍스트를 한 번의 API 호출로 임베딩 — 공고 30건을 1건씩 부르면 너무 느려서.
+    빈 텍스트는 API에 안 보내고 그 자리에 []를 채운다(relevance_score가 중립값 처리).
+
+    공고 본문 전체를 한꺼번에 보내면 Gemini 무료 티어의 분당 토큰 한도(429)에 걸려서
+    (2026-10 실제 테스트에서 발생) 앞부분 max_chars자만 쓴다 — 공고 앞부분에 직무 소개/
+    주요 업무가 오는 경우가 대부분이라 관련성 판단엔 충분. 그래도 한도에 걸리면 에러로
+    죽이지 않고 전부 []로 돌려준다 — relevance_score가 중립값이 되고 기술/경력 점수만으로
+    정렬된다(발표/데모 중에 한도에 걸려도 화면이 안 깨지게)."""
+    cleaned = [(t or "").strip()[:max_chars] for t in texts]
+    targets = [i for i, t in enumerate(cleaned) if t]
+    results: list[list[float]] = [[] for _ in cleaned]
+    try:
+        for start in range(0, len(targets), 100):  # embed_content 한 번에 최대 100건
+            chunk = targets[start : start + 100]
+            response = _gemini().models.embed_content(
+                model=EMBED_MODEL,
+                contents=[cleaned[i] for i in chunk],
+                config=types.EmbedContentConfig(output_dimensionality=EMBED_DIM),
+            )
+            for i, emb in zip(chunk, response.embeddings):
+                results[i] = emb.values
+    except Exception as e:
+        print(f"[임베딩 실패 — 관련성 점수는 중립값으로 계산] {type(e).__name__}: {e}")
+        return [[] for _ in cleaned]
+    return results
 
 
 def cosine_similarity(a: list[float], b: list[float]) -> float:
@@ -194,22 +235,53 @@ def career_score(required: tuple, user_years: float) -> float:
 # ---------------------------------------------------------------------------
 # 4. 종합 계산
 # ---------------------------------------------------------------------------
+def candidate_job_ids(db, user_tech_ids: list, size: int) -> list[int]:
+    """내 보유 기술이 하나라도 들어간 공고를, 겹치는 기술 수가 많은 순(같으면 최신순)으로 뽑는다.
+
+    처음엔 필터가 없으면 그냥 "가장 최근 공고 30개"만 점수를 매겼는데, 그러면 내 스펙과
+    전혀 상관없는 공고만 후보가 돼서 추천이 의미가 없었다(2026-10, 화면 연결하면서 발견).
+    12,000여 건 전체를 임베딩할 순 없으니, jobtech로 먼저 후보를 좁힌 뒤에만 점수를 매긴다.
+    """
+    overlap: dict[int, int] = {}
+    page_size = 1000  # Supabase(PostgREST) 기본 최대 행 수
+    for page in range(20):  # 안전장치 — 최대 2만 행까지만 훑는다
+        rows = (
+            db.table("jobtech")
+            .select("job_id")
+            .in_("techstack_id", user_tech_ids)
+            .range(page * page_size, (page + 1) * page_size - 1)
+            .execute()
+            .data
+            or []
+        )
+        for r in rows:
+            overlap[r["job_id"]] = overlap.get(r["job_id"], 0) + 1
+        if len(rows) < page_size:
+            break
+    ranked = sorted(overlap, key=lambda job_id: (-overlap[job_id], -job_id))
+    return ranked[:size]
+
+
 def compute_matches(uid: str, token: str, filters: dict, limit: int) -> list[dict]:
     db = _db()
 
     user_tech_rows = (
-        db.table("usertech").select("techstack(name)").eq("user_id", uid).execute().data or []
+        db.table("usertech").select("techstack_id,techstack(name)").eq("user_id", uid).execute().data
+        or []
     )
     user_tech_names = {r["techstack"]["name"] for r in user_tech_rows if r.get("techstack")}
+    user_tech_ids = [r["techstack_id"] for r in user_tech_rows]
 
     project_rows = (
         db.table("project").select("title,description").eq("user_id", uid).execute().data or []
     )
-    project_embeddings = [
-        embed(f"{p.get('title', '')}\n{p.get('description', '')}")
-        for p in project_rows
-        if (p.get("title") or p.get("description"))
-    ]
+    project_embeddings = embed_many(
+        [
+            f"{p.get('title', '')}\n{p.get('description', '')}"
+            for p in project_rows
+            if (p.get("title") or p.get("description"))
+        ]
+    )
 
     resume_row = (
         db.table("resume")
@@ -226,11 +298,11 @@ def compute_matches(uid: str, token: str, filters: dict, limit: int) -> list[dic
 
     query = (
         db.table("job")
-        .select("id,title,career,url,company(name),jobtech(techstack(name))")
+        .select("id,title,career,url,description,company(name),jobtech(techstack(name))")
         .eq("is_closed", False)
         .order("id", desc=True)
-        .limit(limit)
     )
+    has_filters = any(filters.get(k) for k in ("category", "address", "keyword"))
     if filters.get("category"):
         query = query.eq("category", filters["category"])
     if filters.get("address"):
@@ -238,15 +310,26 @@ def compute_matches(uid: str, token: str, filters: dict, limit: int) -> list[dic
     if filters.get("keyword"):
         kw = filters["keyword"]
         query = query.ilike("title", f"%{kw}%")
-    jobs = query.execute().data or []
+    if not has_filters and user_tech_ids:
+        # 조건 없이 "나한테 맞는 공고"를 찾는 경우 — 내 기술이 들어간 공고로 후보를 좁힌다.
+        # 마감된 공고가 섞여 있을 수 있어서 넉넉히 뽑아두고 위 is_closed 조건으로 거른 뒤,
+        # 겹치는 기술이 많은 순서를 유지한 채 limit개만 남긴다(임베딩 비용은 limit개분만).
+        ids = candidate_job_ids(db, user_tech_ids, limit * 2)
+        if not ids:
+            return []
+        rank = {job_id: i for i, job_id in enumerate(ids)}
+        jobs = query.in_("id", ids).limit(len(ids)).execute().data or []
+        jobs = sorted(jobs, key=lambda j: rank[j["id"]])[:limit]
+    else:
+        jobs = query.limit(limit).execute().data or []
+
+    job_embeddings = embed_many([job.get("description") or "" for job in jobs])
 
     results = []
-    for job in jobs:
+    for job, job_embedding in zip(jobs, job_embeddings):
         job_tech_names = {
             jt["techstack"]["name"] for jt in (job.get("jobtech") or []) if jt.get("techstack")
         }
-        desc_row = db.table("job").select("description").eq("id", job["id"]).single().execute().data
-        job_embedding = embed(desc_row.get("description") if desc_row else "")
 
         t = tech_score(job_tech_names, user_tech_names)
         r = relevance_score(project_embeddings, job_embedding)
@@ -260,6 +343,7 @@ def compute_matches(uid: str, token: str, filters: dict, limit: int) -> list[dic
                 "companyName": (job.get("company") or {}).get("name"),
                 "url": job.get("url"),
                 "techNames": sorted(job_tech_names),
+                "matchedTechNames": sorted(job_tech_names & user_tech_names),
                 "techScore": round(t, 4),
                 "relevanceScore": round(r, 4),
                 "careerScore": round(c, 4),
@@ -314,6 +398,7 @@ class MatchItem(BaseModel):
     companyName: Optional[str] = None
     url: Optional[str] = None
     techNames: list[str] = []
+    matchedTechNames: list[str] = []  # 내 보유 기술과 겹치는 실제 기술명 — 화면엔 점수 대신 이걸 보여준다
     techScore: float
     relevanceScore: float
     careerScore: float
@@ -344,6 +429,13 @@ def match_top_endpoint(size: int = 10, authorization: Optional[str] = Header(Non
     try:
         uid = _verify_user(authorization)
         size = max(1, min(size, 50))
+        my_tech_names = {
+            r["techstack"]["name"]
+            for r in (
+                _db().table("usertech").select("techstack(name)").eq("user_id", uid).execute().data or []
+            )
+            if r.get("techstack")
+        }
         rows = (
             _db()
             .table("matchresult")
@@ -364,24 +456,27 @@ def match_top_endpoint(size: int = 10, authorization: Optional[str] = Header(Non
         print(f"[match 조회 실패] {type(e).__name__}: {e}")
         raise HTTPException(status_code=502, detail="적합도 조회에 실패했어요. 잠시 후 다시 시도해주세요.")
 
-    return [
-        MatchItem(
-            job_id=r["job_id"],
-            title=(r.get("job") or {}).get("title") or "",
-            companyName=((r.get("job") or {}).get("company") or {}).get("name"),
-            url=(r.get("job") or {}).get("url"),
-            techNames=sorted(
-                jt["techstack"]["name"]
-                for jt in ((r.get("job") or {}).get("jobtech") or [])
-                if jt.get("techstack")
-            ),
-            techScore=r["tech_score"] or 0,
-            relevanceScore=r["project_score"] or 0,
-            careerScore=r["edu_score"] or 0,
-            totalScore=r["total_score"] or 0,
+    items = []
+    for r in rows:
+        job = r.get("job") or {}
+        job_tech_names = {
+            jt["techstack"]["name"] for jt in (job.get("jobtech") or []) if jt.get("techstack")
+        }
+        items.append(
+            MatchItem(
+                job_id=r["job_id"],
+                title=job.get("title") or "",
+                companyName=(job.get("company") or {}).get("name"),
+                url=job.get("url"),
+                techNames=sorted(job_tech_names),
+                matchedTechNames=sorted(job_tech_names & my_tech_names),
+                techScore=r["tech_score"] or 0,
+                relevanceScore=r["project_score"] or 0,
+                careerScore=r["edu_score"] or 0,
+                totalScore=r["total_score"] or 0,
+            )
         )
-        for r in rows
-    ]
+    return items
 
 
 if __name__ == "__main__":

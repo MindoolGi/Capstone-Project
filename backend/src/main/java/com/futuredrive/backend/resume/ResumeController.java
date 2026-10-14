@@ -46,7 +46,7 @@ public class ResumeController {
   @GetMapping
   public List<Map<String, Object>> list(@AuthenticationPrincipal Jwt jwt) {
     return supabase.get(
-        "/resume?select=id,title&user_id=eq." + jwt.getSubject() + "&order=id.asc",
+        "/resume?select=id,title,is_default&user_id=eq." + jwt.getSubject() + "&order=id.asc",
         jwt.getTokenValue(), new ParameterizedTypeReference<>() {});
   }
 

@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import { supabase } from '../supabaseClient'
+import { springFetch } from '../springApi.js'
 import './Roadmap.css'
 
 // Gemini 응답을 기다리는 동안 보여줄 점 3개짜리 타이핑 인디케이터 — Roadmap.css의
@@ -50,6 +51,14 @@ export default function Compare({ profile, openJobId, onOpenJobIdConsumed, onBac
   const [generating, setGenerating] = useState(false)
   const [generateError, setGenerateError] = useState('')
 
+  // "내 스펙에 맞는 추천 공고" — match.py(적합도 계산)의 결과를 정렬 순서로만 쓴다.
+  // 점수는 API 응답엔 있지만 화면엔 절대 숫자로 안 보여준다(CLAUDE.md 6번 "적합도 점수
+  // 비노출" 결정) — 대신 "내 스펙과 일치하는 기술"을 보여준다(챗봇 공고 카드와 같은 방식).
+  // null = 아직 불러오는 중, [] = 계산된 결과 없음.
+  const [recommendations, setRecommendations] = useState(null)
+  const [recommending, setRecommending] = useState(false)
+  const [recommendError, setRecommendError] = useState('')
+
   // 검색어는 타이핑 끝나고 400ms 뒤에 반영 — AdminJobs.jsx와 동일한 디바운스 패턴
   useEffect(() => {
     const id = setTimeout(() => setDebouncedKeyword(keyword.trim()), 400)
@@ -63,24 +72,15 @@ export default function Compare({ profile, openJobId, onOpenJobIdConsumed, onBac
     }
     let cancelled = false
 
+    // Spring Boot GET /jobs?keyword= — 공고 제목/회사명 부분일치, 마감 안 된 공고만.
+    // (회사명은 PostgREST or()로 바로 못 걸러서 서버가 회사 id를 먼저 찾는 2단계로 처리)
     async function search() {
-      // PostgREST or()는 join된 컬럼(company.name)을 직접 못 걸러서, 회사명은 먼저 id로 조회
-      // (AdminJobs.jsx와 동일한 2단계 쿼리 우회).
-      const kw = debouncedKeyword.replace(/[%,()]/g, '')
-      const { data: matchedCompanies } = await supabase.from('company').select('id').ilike('name', `%${kw}%`)
-      const companyIds = (matchedCompanies ?? []).map((c) => c.id)
-      const orParts = [`title.ilike.%${kw}%`]
-      if (companyIds.length > 0) orParts.push(`company_id.in.(${companyIds.join(',')})`)
-
-      const { data, error } = await supabase
-        .from('job')
-        .select('id, title, company(name)')
-        .eq('is_closed', false)
-        .or(orParts.join(','))
-        .limit(8)
-
-      if (cancelled) return
-      if (!error) setSearchResults(data ?? [])
+      try {
+        const data = await springFetch(`/jobs?keyword=${encodeURIComponent(debouncedKeyword)}&size=8`)
+        if (!cancelled) setSearchResults(data?.items ?? [])
+      } catch (e) {
+        if (!cancelled) console.error('공고 검색 실패:', e)
+      }
     }
 
     search()
@@ -89,57 +89,74 @@ export default function Compare({ profile, openJobId, onOpenJobIdConsumed, onBac
     }
   }, [debouncedKeyword])
 
+  // match.py는 chat.py/roadmap.py처럼 Supabase 로그인 토큰으로 사용자를 확인한다.
+  const matchFetch = async (path, options = {}) => {
+    const { data: sessionData } = await supabase.auth.getSession()
+    const res = await fetch(path, {
+      ...options,
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${sessionData.session?.access_token ?? ''}`,
+      },
+    })
+    const body = await res.json().catch(() => null)
+    if (!res.ok) {
+      throw new Error(typeof body?.detail === 'string' ? body.detail : `추천 공고를 불러오지 못했어요. (HTTP ${res.status})`)
+    }
+    return body ?? []
+  }
+
+  // 화면에 들어오면 예전에 계산해둔 결과(matchresult)만 가볍게 읽는다 — 매번 새로 계산하면
+  // 공고 30건을 임베딩해야 해서 느리고 Gemini 한도도 금방 찬다. 새로 계산은 버튼으로만.
+  useEffect(() => {
+    if (!profile?.id) return
+    matchFetch('/api/match/top?size=10')
+      .then(setRecommendations)
+      .catch((e) => {
+        setRecommendations([])
+        setRecommendError(e.message)
+      })
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [profile?.id])
+
+  const refreshRecommendations = async () => {
+    setRecommending(true)
+    setRecommendError('')
+    try {
+      const list = await matchFetch('/api/match', { method: 'POST', body: JSON.stringify({}) })
+      setRecommendations(list)
+    } catch (e) {
+      setRecommendError(e.message)
+    } finally {
+      setRecommending(false)
+    }
+  }
+
   // 이력서 목록은 한 번만 불러와서 선택지로 쓴다 — 기본 이력서(is_default)가 있으면 그걸,
   // 없으면 가장 먼저 만든 이력서를 처음 선택값으로 깔아둔다(Dashboard.jsx "내 커리어"와
   // 같은 기본값 규칙).
   useEffect(() => {
     if (!profile?.id) return
-    supabase
-      .from('resume')
-      .select('id, title, is_default')
-      .eq('user_id', profile.id)
-      .order('id', { ascending: true })
-      .then(({ data, error }) => {
-        if (error) {
-          setActionError(error.message)
-          return
-        }
+    springFetch('/resume')
+      .then((data) => {
         const list = data ?? []
         setResumes(list)
         const defaultResume = list.find((r) => r.is_default) ?? list[0]
         setSelectedResumeId((prev) => prev ?? defaultResume?.id ?? null)
       })
+      .catch((e) => setActionError(e.message))
   }, [profile?.id])
 
+  // Spring Boot GET /roadmap/jobs — 공고별 완료/전체 스텝 수(실제 집계값)까지 묶어서 준다.
   const loadTargets = async () => {
     if (!profile?.id) return
-    const { data, error } = await supabase
-      .from('roadmap')
-      .select('job_id, is_completed, job(title, company(name))')
-      .eq('user_id', profile.id)
-
-    if (error) {
-      setActionError(error.message)
-      return
+    try {
+      const list = (await springFetch('/roadmap/jobs')) ?? []
+      setTargets(list)
+      return list
+    } catch (e) {
+      setActionError(e.message)
     }
-    const byJob = new Map()
-    for (const row of data ?? []) {
-      if (!byJob.has(row.job_id)) {
-        byJob.set(row.job_id, {
-          jobId: row.job_id,
-          title: row.job?.title ?? '',
-          companyName: row.job?.company?.name ?? '',
-          total: 0,
-          completed: 0,
-        })
-      }
-      const entry = byJob.get(row.job_id)
-      entry.total += 1
-      if (row.is_completed) entry.completed += 1
-    }
-    const list = [...byJob.values()]
-    setTargets(list)
-    return list
   }
 
   useEffect(() => {
@@ -228,10 +245,11 @@ export default function Compare({ profile, openJobId, onOpenJobIdConsumed, onBac
   const toggleStep = async (step) => {
     const next = !step.is_completed
     setSteps((prev) => prev.map((s) => (s.id === step.id ? { ...s, is_completed: next } : s)))
-    const { error } = await supabase.from('roadmap').update({ is_completed: next }).eq('id', step.id)
-    if (error) {
+    try {
+      await springFetch(`/roadmap/${step.id}/complete`, { method: 'PATCH', body: { completed: next } })
+    } catch (e) {
       setSteps((prev) => prev.map((s) => (s.id === step.id ? { ...s, is_completed: !next } : s)))
-      setActionError(error.message)
+      setActionError(e.message)
       return
     }
     loadTargets() // 완료 개수 갱신
@@ -239,9 +257,10 @@ export default function Compare({ profile, openJobId, onOpenJobIdConsumed, onBac
 
   const deleteTarget = async (jobId, label) => {
     if (!window.confirm(`"${label}" 목표기업을 삭제할까요? 로드맵/체크리스트도 같이 삭제돼요.`)) return
-    const { error } = await supabase.from('roadmap').delete().eq('user_id', profile.id).eq('job_id', jobId)
-    if (error) {
-      setActionError(error.message)
+    try {
+      await springFetch(`/roadmap/${jobId}`, { method: 'DELETE' })
+    } catch (e) {
+      setActionError(e.message)
       return
     }
     await loadTargets()
@@ -257,6 +276,10 @@ export default function Compare({ profile, openJobId, onOpenJobIdConsumed, onBac
   }
 
   const activeTarget = targets?.find((t) => t.jobId === activeJobId)
+
+  // 이미 목표기업으로 추가한 공고는 추천에서 빼고 상위 5개만 보여준다.
+  const targetJobIds = new Set((targets ?? []).map((t) => t.jobId))
+  const visibleRecommendations = (recommendations ?? []).filter((j) => !targetJobIds.has(j.job_id)).slice(0, 5)
   const completionPct =
     activeTarget && activeTarget.total > 0 ? Math.round((activeTarget.completed / activeTarget.total) * 100) : null
 
@@ -424,6 +447,56 @@ export default function Compare({ profile, openJobId, onOpenJobIdConsumed, onBac
           </ul>
         )}
         {generateError && <p className="roadmap-error">{generateError}</p>}
+      </div>
+
+      <div className="roadmap-search">
+        <div className="roadmap-recommend-head">
+          <h3 className="roadmap-section-title">내 스펙에 맞는 추천 공고</h3>
+          <button
+            type="button"
+            className="roadmap-recommend-refresh"
+            onClick={refreshRecommendations}
+            disabled={recommending || generating}
+          >
+            {recommending ? '찾는 중...' : recommendations?.length ? '다시 찾기' : '추천 공고 찾기'}
+          </button>
+        </div>
+        <p className="roadmap-recommend-hint">
+          보유 기술·프로젝트·경력을 공고와 비교해서 잘 맞는 순서로 보여줘요. 누르면 바로 목표기업으로 추가돼요.
+        </p>
+        {recommending ? (
+          <p className="roadmap-empty roadmap-loading">
+            공고를 비교하는 중이에요<LoadingDots />
+          </p>
+        ) : recommendations === null ? (
+          <p className="roadmap-empty">불러오는 중...</p>
+        ) : visibleRecommendations.length === 0 ? (
+          <p className="roadmap-empty">
+            {recommendations.length === 0
+              ? '아직 찾아본 추천 공고가 없어요. "추천 공고 찾기"를 눌러보세요.'
+              : '추천 공고가 전부 이미 목표기업에 있어요.'}
+          </p>
+        ) : (
+          <ul className="roadmap-search-results">
+            {visibleRecommendations.map((job) => (
+              <li key={job.job_id}>
+                <button
+                  type="button"
+                  className="roadmap-recommend-item"
+                  onClick={() => generate(job.job_id)}
+                  disabled={generating}
+                >
+                  <span className="roadmap-search-title">{job.title}</span>
+                  <span className="roadmap-search-company">{job.companyName}</span>
+                  {job.matchedTechNames?.length > 0 && (
+                    <span className="roadmap-recommend-match">내 스펙과 일치: {job.matchedTechNames.join(', ')}</span>
+                  )}
+                </button>
+              </li>
+            ))}
+          </ul>
+        )}
+        {recommendError && <p className="roadmap-error">{recommendError}</p>}
       </div>
 
       <div className="roadmap-target-list-section">

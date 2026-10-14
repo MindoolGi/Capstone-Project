@@ -13,8 +13,23 @@
 
 | | 담당 | 실행 위치 | 인증 |
 |---|---|---|---|
-| **Spring Boot** (`backend/`) | User/Job/Resume/Roadmap의 단순 CRUD | 로컬 `:8080` (배포 미정) | Supabase JWT 검증 후, 호출자 본인의 토큰을 그대로 PostgREST에 포워딩 — RLS가 권한을 담당 |
+| **Spring Boot** (`backend/`) → **`core.py`로 이전** | User/Job/Resume/Roadmap의 단순 CRUD | 지금은 `frontend/api/core.py`(Vercel, 로컬 `:8004`)가 담당, Spring Boot(`:8080`)는 코드만 보관 | Supabase JWT 검증 후, 호출자 본인의 토큰을 그대로 PostgREST에 포워딩 — RLS가 권한을 담당 |
 | **FastAPI** (`frontend/api/*.py`) | Gemini 호출이 필요한 기능(챗봇, 로드맵 생성, PDF 분석, 적합도 계산) | Vercel Python 함수 (로컬은 파일마다 별도 포트: 8000~8003) | `auth.get_user(token)`으로 검증, DB 접근은 `service_role` 키(RLS 우회, user_id는 검증된 값만 사용) |
+
+> **프론트 연결 (2026-10)**: 화면(Dashboard/MyPage/ResumeList/Resume/Compare/
+> RecommendedLearning)이 아래 13개 API를 실제로 호출한다(`frontend/src/springApi.js`). 경력
+> 수정(SpecPool)·채팅 기록·learning_todo·이력서 생성/이름변경/삭제·생년월일/자기소개처럼
+> 대응하는 API가 없는 것은 계속 Supabase 직접 호출(RLS).
+>
+> **13개를 FastAPI로 이전 (2026-10)**: Vercel이 Java를 못 돌려서 Spring Boot를 배포하려면 Render
+> 같은 별도 서버가 필요했고, 배포처가 두 곳으로 갈라지는 걸 피하려고 같은 13개를
+> **`frontend/api/core.py`**(FastAPI)로 그대로 옮겼다 — 이제 프론트는 `/api/core/*`를 부르고,
+> 배포도 Vercel 한 곳에서 된다(`frontend/vercel.json`이 `/api/core/*`를 `core.py`로 연결). 경로·
+> 요청·응답 형식은 아래 Spring Boot 명세와 **완전히 같다**(앞에 `/api/core`만 붙음, 예:
+> `GET /api/core/user/me`) — 임시 테스트 계정으로 13개 전부를 두 서버에 똑같이 보내 응답이
+> 동일한 것을 확인함. 인증 방식도 같다(사용자 토큰을 그대로 PostgREST에 실어 보내서 RLS 적용,
+> 서비스 롤 키 안 씀). Spring Boot 코드(`backend/`)는 혹시 몰라 그대로 남겨뒀고,
+> `springApi.js`의 `API_BASE`를 `'/spring'`으로 바꾸면 다시 Spring Boot로 돌아간다.
 
 두 서버 다 **Auth API가 없다** — 로그인/회원가입/비밀번호 찾기·재설정은 프론트가 Supabase Auth
 SDK로 직접 처리한다(CLAUDE.md 5번 항목). 아래 모든 엔드포인트는 `Authorization: Bearer <Supabase
@@ -22,7 +37,7 @@ access_token>` 헤더가 필요하다(명시된 예외 없음).
 
 ---
 
-## Spring Boot (`backend/`, `:8080`)
+## Spring Boot (`backend/`, `:8080`) — 같은 명세를 `core.py`가 `/api/core` 접두사로 제공
 
 ### User API
 
@@ -78,7 +93,7 @@ access_token>` 헤더가 필요하다(명시된 예외 없음).
 
 | Method | Path | 설명 |
 |---|---|---|
-| GET | `/resume` | 내 이력서 목록 (`id`, `title`) |
+| GET | `/resume` | 내 이력서 목록 (`id`, `title`, `is_default`) |
 | GET | `/resume/{resumeId}` | 이력서 상세 |
 | PUT | `/resume/{resumeId}` | 이력서 저장 |
 
@@ -102,7 +117,12 @@ access_token>` 헤더가 필요하다(명시된 예외 없음).
 }
 ```
 > `GET` 응답의 `personal`은 Resume.jsx 내부 state에서는 4개 고정 행 배열로 쓰이지만, API 레벨에서는
-> `{name, birth, phone, address}` 플랫 객체로 주고받는다 — UI 전용 표현은 프론트에서만 변환한다.
+> `{name, birth, phone, address}` 플랫 객체로 주고받는다 — UI 전용 표현은 프론트에서만 변환한다
+> (`personalToRows`/`rowsToPersonal`). 프론트가 Supabase에 직접 저장하던 시절의 이력서는
+> `parsed_data.personal`이 배열로 남아있을 수 있어서, 읽을 때는 배열도 그대로 받아준다.
+>
+> 기술명 별칭 정규화("자바"→"Java", `techAliases.js`)는 Spring Boot에 없어서, Resume.jsx가 PUT
+> 보내기 전에 `skills[].period`를 미리 정규화해서 보낸다.
 
 `PUT`은 중복 제목/이름을 dedupe(첫 번째만 유지)한 뒤 저장하므로, 같은 이름을 두 번 보내도 에러
 없이 하나만 반영된다.
@@ -111,7 +131,7 @@ access_token>` 헤더가 필요하다(명시된 예외 없음).
 
 | Method | Path | 설명 |
 |---|---|---|
-| GET | `/roadmap/jobs` | 로드맵을 만들어둔 공고 목록 + 공고별 완료/전체 스텝 개수(실제 집계값) |
+| GET | `/roadmap/jobs` | 로드맵을 만들어둔 공고 목록 + 공고별 완료/전체 스텝 개수(실제 집계값), 최근 만든 공고 먼저 |
 | GET | `/roadmap/{jobId}` | 그 공고의 스텝 전체(순서대로) |
 | PATCH | `/roadmap/{id}/complete` | 스텝 완료/미완료 토글 — 요청 `{ "completed": true }` |
 | DELETE | `/roadmap/{jobId}` | 그 공고의 로드맵 전체 삭제 |
@@ -129,6 +149,15 @@ access_token>` 헤더가 필요하다(명시된 예외 없음).
 > **생성(`POST /roadmap`)은 Spring Boot에 없다** — 아래 FastAPI `POST /api/roadmap`이 담당한다
 > (Gemini 설명이 필요해서). 둘이 같은 `roadmap` 테이블을 공유한다 — Python이 만들고 Java가 읽는
 > 구조.
+
+> **SpecPool(마스터 풀) CRUD는 의도적으로 안 만듦 (2026-10 검토 후 결정)** — 한때 Spring Boot에
+> `/spec/projects`·`/spec/techstack`·`/spec/certificates` 12개 엔드포인트를 실제로 구현했었는데,
+> 돌이켜보니 이건 틀린 방향이었다. `project`/`usertech`/`usercertificate`는 "본인 데이터 단순
+> CRUD"라 RLS가 이미 권한을 막아주는 전형적인 BaaS(Supabase) 직접 호출 케이스고, 외부 API 호출도
+> 여러 테이블 걸친 복잡한 로직도 없다 — 백엔드 API를 하나 더 씌울 이유가 없다. `SpecPool.jsx`가
+> Supabase를 직접 호출하는 지금 구조가 오히려 정석이다. 게다가 그 API로 전환하면 프론트에만 있는
+> 한글↔영문 기술명 별칭 정규화(`techAliases.js`, "자바"→"Java" 버그 수정)가 깨질 위험까지 있어서,
+> 구현했던 컨트롤러를 삭제하고 이 결정만 기록해둔다.
 
 ---
 
@@ -246,13 +275,19 @@ total_score = tech_score×0.50 + relevance_score×0.35 + career_score×0.15
 연차. `cert_score`는 뺐음(대체 신호 없음).
 
 `POST /api/match` 요청: `{ "category"?, "address"?, "keyword"?, "limit"? }`(기본 30, 최대 30 —
-공고 1건당 임베딩 1번씩 호출해서 너무 크면 느림). 응답: 점수 순 정렬된 배열, `matchresult`
-테이블에 저장(재계산 시 이전 결과 교체). `GET /api/match/top?size=`는 저장된 결과를 재계산 없이
-조회만.
+공고마다 임베딩이 필요해서 너무 크면 느림). 필터를 하나도 안 주면 내 보유 기술(`usertech`)이
+겹치는 공고를 겹치는 개수 순으로 먼저 후보로 뽑는다. 임베딩은 한 번에 묶어서 보내고 공고
+본문은 앞 1000자만 쓰며, Gemini 한도(429)에 걸리면 `relevanceScore`만 중립값 0.5로 두고 계속
+계산한다. 응답: 점수 순 정렬된 배열, `matchresult` 테이블에 저장(재계산 시 이전 결과 교체).
+`GET /api/match/top?size=`는 저장된 결과를 재계산 없이 조회만.
 ```json
-[{ "job_id": 16, "title": "...", "companyName": "...", "techScore": 0.5, "relevanceScore": 0.6,
-   "careerScore": 0.8, "totalScore": 0.58 }]
+[{ "job_id": 16, "title": "...", "companyName": "...", "url": "...", "techNames": ["Java", "Python"],
+   "matchedTechNames": ["Java"], "techScore": 0.5, "relevanceScore": 0.6, "careerScore": 0.8,
+   "totalScore": 0.58 }]
 ```
+`matchedTechNames`는 공고 요구 기술 중 내 보유 기술과 겹치는 것 — 화면엔 점수 대신 이걸
+보여준다. **사용처**: `Compare.jsx`(비교분석) 목록 화면의 "내 스펙에 맞는 추천 공고" — 들어올 때
+`GET /api/match/top`, "추천 공고 찾기/다시 찾기" 버튼으로 `POST /api/match`.
 점수는 API 응답엔 있지만 **화면에 숫자로 노출하지 않는다**(CLAUDE.md 6번 결정 유지) — 공고
 정렬 순서를 정하는 내부 지표로만 쓸 것.
 

@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import { supabase } from '../supabaseClient'
+import { springFetch } from '../springApi.js'
 import { ResumeIcon } from '../components/icons.jsx'
 import './ResumeList.css'
 
@@ -13,17 +14,11 @@ export default function ResumeList({ profile, onOpen, onBack }) {
   const [renaming, setRenaming] = useState(false)
 
   const load = async () => {
-    const { data, error: queryError } = await supabase
-      .from('resume')
-      .select('id, title')
-      .eq('user_id', profile.id)
-      .order('id', { ascending: true })
-
-    if (queryError) {
-      setError(queryError.message)
-      return
+    try {
+      setResumes((await springFetch('/resume')) ?? [])
+    } catch (e) {
+      setError(e.message)
     }
-    setResumes(data ?? [])
   }
 
   useEffect(() => {

@@ -1,5 +1,6 @@
 import { Fragment, useEffect, useRef, useState } from 'react'
 import { supabase } from '../supabaseClient'
+import { springFetch } from '../springApi.js'
 import { normalizeTechName } from '../techAliases.js'
 import './Resume.css'
 
@@ -75,36 +76,25 @@ function emptyResume(profile) {
   }
 }
 
-// techstack/certificate는 이름 기준으로 없으면 만들고 있으면 그 id를 그대로 쓴다.
-// upsert(ON CONFLICT DO UPDATE)로 하면 이미 있는 이름일 때 update 권한까지 필요해져서
-// (RLS: "new row violates row-level security policy... for table certificate") 대신
-// 조회 후 없는 것만 insert하는 방식으로 처리 — select/insert 권한만 있으면 된다.
-// techstack은 PDF 이력서에서 "자바"처럼 한글로 뽑혀도 SpecPool.jsx의 getOrCreateId와 같은
-// normalizeTechName으로 정규화해서 공고 쪽(영문) 행과 겹치게 한다.
-async function getOrCreateIds(table, names) {
-  const normalize = table === 'techstack' ? normalizeTechName : (n) => n.trim()
-  const uniqueNames = [...new Set(names.map(normalize).filter(Boolean))]
-  if (uniqueNames.length === 0) return new Map()
+// 기본정보는 화면에선 4줄짜리 배열(이름/생년월일/연락처/주소)로 다루지만, Resume API
+// (GET/PUT /resume/{id})는 {name, birth, phone, address} 객체로 주고받는다(docs/api-spec.md).
+// 예전에 배열 그대로 저장된 이력서도 있어서 읽을 때는 둘 다 받아준다.
+function personalToRows(personal, profile) {
+  if (Array.isArray(personal)) return personal
+  const hasAny = personal && ['name', 'birth', 'phone', 'address'].some((k) => personal[k])
+  if (!hasAny) return emptyPersonal(profile)
+  const values = [personal.name, personal.birth, personal.phone, personal.address]
+  return PERSONAL_FIELDS.map((field, i) => ({
+    ...EMPTY_ENTRY,
+    period: field.label,
+    type: field.type ?? 'text',
+    title: values[i] ?? '',
+  }))
+}
 
-  const { data: existing, error: selectError } = await supabase
-    .from(table)
-    .select('id, name')
-    .in('name', uniqueNames)
-  if (selectError) throw selectError
-
-  const idByName = new Map(existing.map((row) => [row.name, row.id]))
-  const missing = uniqueNames.filter((name) => !idByName.has(name))
-
-  if (missing.length > 0) {
-    const { data: inserted, error: insertError } = await supabase
-      .from(table)
-      .insert(missing.map((name) => ({ name })))
-      .select('id, name')
-    if (insertError) throw insertError
-    inserted.forEach((row) => idByName.set(row.name, row.id))
-  }
-
-  return idByName
+function rowsToPersonal(rows) {
+  const [name, birth, phone, address] = rows.map((row) => row.title ?? '')
+  return { name, birth, phone, address }
 }
 
 // 이력서마다 있는 project/license/skills 항목을 이 공통 shape(period/periodSub/title/note)로
@@ -169,71 +159,28 @@ export default function Resume({ profile, resumeId, initialUploadFile, onInitial
     if (!profile?.id || !resumeId) return
     let cancelled = false
 
+    // Spring Boot GET /resume/{id}. 학력/경력/기본정보는 이력서별 스냅샷(parsed_data)에서,
+    // 프로젝트/자격증/기술은 마스터 풀 + 이 이력서의 연결(resume_project 등)에서 실시간으로
+    // 모아서 돌려준다 — 마스터 풀에서 지운 항목이 이력서에 남는 문제가 없도록(2026-09).
     async function load() {
       setLoading(true)
-      const uid = profile.id
-
-      // 학력/경력/기본정보는 여전히 parsed_data(이력서별 자유 입력) 스냅샷에서 온다.
-      // 프로젝트/자격증/기술은 마스터 풀 + 이 이력서의 연결(resume_project 등)에서 실시간으로
-      // 읽는다 — parsed_data에 저장해두고 마스터 풀에서 지워도 안 사라지는 문제를 원천적으로
-      // 없애기 위해서(2026-09).
-      const [
-        { data: row, error: resumeError },
-        { data: projectLinks, error: projectError },
-        { data: certLinks, error: certError },
-        { data: techLinks, error: techError },
-      ] = await Promise.all([
-        supabase.from('resume').select('title, parsed_data').eq('id', resumeId).maybeSingle(),
-        supabase.from('resume_project').select('project(title, description, start_date, end_date)').eq('resume_id', resumeId),
-        supabase.from('resume_usercertificate').select('certificate_id, certificate(name)').eq('resume_id', resumeId),
-        supabase.from('resume_usertech').select('techstack_id, techstack(name)').eq('resume_id', resumeId),
-      ])
-
-      if (cancelled) return
-      const loadError = resumeError || projectError || certError || techError
-      if (loadError) {
-        console.error('이력서 조회 실패:', loadError)
-        setLoading(false)
-        return
+      try {
+        const detail = await springFetch(`/resume/${resumeId}`)
+        if (cancelled) return
+        setResumeTitle(detail?.title ?? '')
+        setResume({
+          personal: personalToRows(detail?.personal, profile),
+          education: detail?.education ?? [],
+          career: detail?.career ?? [],
+          license: detail?.license ?? [],
+          project: detail?.project ?? [],
+          skills: detail?.skills ?? [],
+        })
+      } catch (e) {
+        if (!cancelled) console.error('이력서 조회 실패:', e)
+      } finally {
+        if (!cancelled) setLoading(false)
       }
-
-      setResumeTitle(row?.title ?? '')
-
-      const certIds = (certLinks ?? []).map((c) => c.certificate_id)
-      const techIds = (techLinks ?? []).map((t) => t.techstack_id)
-
-      const [certDetailsRes, techDetailsRes] = await Promise.all([
-        certIds.length > 0
-          ? supabase.from('usercertificate').select('certificate_id, acquired_date, issuer, grade').eq('user_id', uid).in('certificate_id', certIds)
-          : Promise.resolve({ data: [] }),
-        techIds.length > 0
-          ? supabase.from('usertech').select('techstack_id, level').eq('user_id', uid).in('techstack_id', techIds)
-          : Promise.resolve({ data: [] }),
-      ])
-      if (cancelled) return
-
-      const certDetailById = new Map((certDetailsRes.data ?? []).map((d) => [d.certificate_id, d]))
-      const techDetailById = new Map((techDetailsRes.data ?? []).map((d) => [d.techstack_id, d]))
-
-      const projectEntries = (projectLinks ?? []).map((r) => toProjectEntry(r.project ?? {}))
-
-      const licenseEntries = (certLinks ?? []).map((r) =>
-        toLicenseEntry({ ...(certDetailById.get(r.certificate_id) ?? {}), certificate: r.certificate })
-      )
-
-      const skillEntries = (techLinks ?? []).map((r) =>
-        toSkillEntry({ ...(techDetailById.get(r.techstack_id) ?? {}), techstack: r.techstack })
-      )
-
-      setResume({
-        personal: row?.parsed_data?.personal ?? emptyPersonal(profile),
-        education: row?.parsed_data?.education ?? [],
-        career: row?.parsed_data?.career ?? [],
-        license: licenseEntries,
-        project: projectEntries,
-        skills: skillEntries,
-      })
-      setLoading(false)
     }
 
     load()
@@ -248,8 +195,6 @@ export default function Resume({ profile, resumeId, initialUploadFile, onInitial
     setSaveError('')
 
     try {
-      const uid = profile.id
-
       // "가져오기"로 같은 항목을 두 번 담거나 같은 이름을 직접 두 번 입력하면, 아래 upsert가
       // 같은 충돌 키(title/이름)를 가진 행을 한 번에 두 개 건드리게 돼서 Postgres가 통째로
       // 에러를 낸다("ON CONFLICT DO UPDATE command cannot affect row a second time") — 그러면
@@ -271,127 +216,28 @@ export default function Resume({ profile, resumeId, initialUploadFile, onInitial
       // resume_usertech에 같은 (resume_id, techstack_id) 쌍을 두 번 넣으려다 에러가 난다.
       const skillEntries = dedupeByKey(draft.skills, (e) => normalizeTechName(e.period))
 
-      // 기본정보(이름/생년월일/연락처/주소)는 이 이력서만의 값이라 user 테이블(계정 공용)은
-      // 건드리지 않고, 이 이력서의 parsed_data 스냅샷에만 저장한다 — 이력서마다 다르게 쓸 수 있다.
-      // 프로젝트/자격증/기술은 마스터 풀 테이블이 진짜 소스라 여기 안 넣는다(중복 저장 방지).
-      const { error: resumeError } = await supabase
-        .from('resume')
-        .update({ parsed_data: { personal: draft.personal, education: draft.education, career: draft.career } })
-        .eq('id', resumeId)
-      if (resumeError) throw resumeError
+      // 기술명은 저장 전에 별칭표로 정규화해서 보낸다("자바" → "Java") — 공고 쪽(영문)
+      // techstack 행과 같은 id에 붙어야 비교분석에서 매칭된다. Spring Boot 쪽엔 이 별칭표가
+      // 없어서(프론트 techAliases.js에만 있음) 여기서 미리 바꿔서 넘긴다.
+      const normalizedSkills = skillEntries.map((e) => ({ ...e, period: normalizeTechName(e.period) }))
 
-      // 3) 프로젝트 — project 테이블 자체가 "마스터 풀"이다. (user_id, title) 기준으로
-      //    upsert(본인 소유 행이라 update 권한 있음 — DO UPDATE 써도 RLS 문제 없음).
-      //    이 이력서에 포함시킬 항목(resume_project)만 교체하고, project 자체는 지우지
-      //    않는다 — 다른 이력서가 같은 프로젝트를 쓰고 있을 수 있어서.
-      const projectRows = projectEntries
-        .filter((e) => e.title.trim())
-        .map((e) => ({
-          user_id: uid,
-          title: e.title.trim(),
-          description: e.note,
-          start_date: e.period,
-          end_date: e.periodSub,
-        }))
+      // Spring Boot PUT /resume/{id}: 기본정보/학력/경력은 이 이력서의 parsed_data 스냅샷에,
+      // 프로젝트/자격증/기술은 마스터 풀(project/usercertificate/usertech)에 upsert한 뒤
+      // 이 이력서가 포함할 항목(resume_project 등)만 교체한다. techstack/certificate(공유
+      // 어휘)는 서버가 "있으면 재사용, 없으면 생성"으로 처리한다(update 권한 없음).
+      await springFetch(`/resume/${resumeId}`, {
+        method: 'PUT',
+        body: {
+          personal: rowsToPersonal(draft.personal),
+          education: draft.education,
+          career: draft.career,
+          project: projectEntries,
+          license: licenseEntries,
+          skills: normalizedSkills,
+        },
+      })
 
-      let projectIdByTitle = new Map()
-      if (projectRows.length > 0) {
-        const { data: upserted, error } = await supabase
-          .from('project')
-          .upsert(projectRows, { onConflict: 'user_id,title' })
-          .select('id, title')
-        if (error) throw error
-        projectIdByTitle = new Map(upserted.map((row) => [row.title, row.id]))
-      }
-
-      const { error: deleteResumeProjectError } = await supabase
-        .from('resume_project')
-        .delete()
-        .eq('resume_id', resumeId)
-      if (deleteResumeProjectError) throw deleteResumeProjectError
-
-      const resumeProjectLinks = [...projectIdByTitle.values()].map((project_id) => ({
-        resume_id: resumeId,
-        project_id,
-        user_id: uid,
-      }))
-      if (resumeProjectLinks.length > 0) {
-        const { error } = await supabase.from('resume_project').insert(resumeProjectLinks)
-        if (error) throw error
-      }
-
-      // 4) 자격증 — certificate(공유 어휘)는 get-or-create. usercertificate(마스터 풀)에는
-      //    취득일/발급기관/등급까지 같이 저장(DO UPDATE — 본인 소유 행이라 권한 문제 없음).
-      //    이 이력서에 포함시킬 항목(resume_usercertificate)만 별도로 교체.
-      const licenseNames = licenseEntries.map((e) => e.title)
-      const certIds = await getOrCreateIds('certificate', licenseNames)
-
-      const certDetailRows = licenseEntries
-        .filter((e) => e.title.trim() && certIds.has(e.title.trim()))
-        .map((e) => ({
-          user_id: uid,
-          certificate_id: certIds.get(e.title.trim()),
-          acquired_date: e.period || null,
-          issuer: e.periodSub || null,
-          grade: e.note || null,
-        }))
-      if (certDetailRows.length > 0) {
-        const { error } = await supabase
-          .from('usercertificate')
-          .upsert(certDetailRows, { onConflict: 'user_id,certificate_id' })
-        if (error) throw error
-      }
-
-      const { error: deleteResumeCertError } = await supabase
-        .from('resume_usercertificate')
-        .delete()
-        .eq('resume_id', resumeId)
-      if (deleteResumeCertError) throw deleteResumeCertError
-
-      const resumeCertLinks = licenseEntries
-        .filter((e) => e.title.trim() && certIds.has(e.title.trim()))
-        .map((e) => ({ resume_id: resumeId, certificate_id: certIds.get(e.title.trim()), user_id: uid }))
-      if (resumeCertLinks.length > 0) {
-        const { error } = await supabase.from('resume_usercertificate').insert(resumeCertLinks)
-        if (error) throw error
-      }
-
-      // 5) 보유 기술 — techstack(공유 어휘) get-or-create, usertech(마스터 풀)에 수준/설명까지
-      //    저장(DO UPDATE). skills는 simple 섹션이라 기술명이 title이 아니라 period 자리에 들어간다.
-      // getOrCreateIds가 techstack 이름을 normalizeTechName으로 정규화해서 키로 쓰기 때문에
-      // (예: "자바" → "Java"), 여기서 다시 찾을 때도 같은 정규화를 거쳐야 한다 — 원본 그대로
-      // (e.period.trim())로 찾으면 별칭표에 걸리는 이름(자바 등)은 맵에 없어서 조용히 걸러져
-      // "가져오기"가 아니라 직접 새로 입력한 기술이 저장 안 되는 버그가 있었다(사용자 보고).
-      const skillNames = skillEntries.map((e) => e.period)
-      const techIds = await getOrCreateIds('techstack', skillNames)
-
-      const techDetailRows = skillEntries
-        .filter((e) => e.period.trim() && techIds.has(normalizeTechName(e.period)))
-        .map((e) => ({
-          user_id: uid,
-          techstack_id: techIds.get(normalizeTechName(e.period)),
-          level: e.title || null,
-        }))
-      if (techDetailRows.length > 0) {
-        const { error } = await supabase.from('usertech').upsert(techDetailRows, { onConflict: 'user_id,techstack_id' })
-        if (error) throw error
-      }
-
-      const { error: deleteResumeTechError } = await supabase
-        .from('resume_usertech')
-        .delete()
-        .eq('resume_id', resumeId)
-      if (deleteResumeTechError) throw deleteResumeTechError
-
-      const resumeTechLinks = skillEntries
-        .filter((e) => e.period.trim() && techIds.has(normalizeTechName(e.period)))
-        .map((e) => ({ resume_id: resumeId, techstack_id: techIds.get(normalizeTechName(e.period)), user_id: uid }))
-      if (resumeTechLinks.length > 0) {
-        const { error } = await supabase.from('resume_usertech').insert(resumeTechLinks)
-        if (error) throw error
-      }
-
-      setResume(draft)
+      setResume({ ...draft, skills: normalizedSkills })
       setDraft(null)
     } catch (e) {
       console.error('이력서 저장 실패:', e)

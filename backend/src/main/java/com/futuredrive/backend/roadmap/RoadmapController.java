@@ -34,12 +34,13 @@ public class RoadmapController {
     this.supabase = supabase;
   }
 
-  /** 로드맵을 만들어둔 공고(목표 기업/직무) 목록 — 공고별 완료 개수/전체 개수 포함. */
+  /** 로드맵을 만들어둔 공고(목표 기업/직무) 목록 — 공고별 완료 개수/전체 개수 포함, 최근에 만든 공고 먼저. */
   @GetMapping("/jobs")
   @SuppressWarnings("unchecked")
   public List<Map<String, Object>> jobs(@AuthenticationPrincipal Jwt jwt) {
     List<Map<String, Object>> rows = supabase.get(
-        "/roadmap?select=job_id,is_completed,job(title,company(name))&user_id=eq." + jwt.getSubject(),
+        "/roadmap?select=job_id,is_completed,job(title,company(name))&user_id=eq." + jwt.getSubject()
+            + "&order=id.desc",
         jwt.getTokenValue(), new ParameterizedTypeReference<>() {});
 
     Map<Object, Map<String, Object>> byJob = new LinkedHashMap<>();

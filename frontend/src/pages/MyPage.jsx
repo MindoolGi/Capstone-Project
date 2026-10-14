@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { supabase } from '../supabaseClient'
+import { springFetch } from '../springApi.js'
 import { CalendarIcon, ResumeIcon } from '../components/icons.jsx'
 import Resume from './Resume.jsx'
 import ResumeList from './ResumeList.jsx'
@@ -111,43 +112,23 @@ export default function MyPage({
 
     setAvatarSaving(true)
     setAvatarError('')
-    const { data: userData } = await supabase.auth.getUser()
-    const uid = userData?.user?.id
-    if (!uid) {
-      setAvatarError('세션을 확인할 수 없어요.')
+
+    // Spring Boot PUT /user/profile-image가 Storage(avatars/<uid>/avatar 고정 경로, 덮어쓰기)
+    // 업로드와 user.avatar_url 갱신(캐시 무효화용 ?v= 포함)을 한 번에 처리한다.
+    let publicUrl
+    try {
+      const updated = await springFetch('/user/profile-image', {
+        method: 'PUT',
+        rawBody: pickedFile,
+        contentType: pickedFile.type || 'image/png',
+      })
+      publicUrl = updated?.avatar_url
+    } catch (e) {
+      setAvatarError(`저장 실패: ${e.message}`)
       setAvatarSaving(false)
       return
     }
-
-    // 확장자 없이 고정 경로를 써서 upsert로 항상 덮어쓴다 (파일이 계속 안 쌓이게).
-    // upsert가 내부적으로 "이미 있는지" 확인하려면 select 정책이 필요한데(docs/supabase_schema.sql
-    // 6번 항목 참고) 그게 빠져있어서 한동안 원인불명의 RLS 오류가 났었다 — select_own 정책 추가로 해결.
-    const path = `${uid}/avatar`
-    const { error: uploadError } = await supabase.storage
-      .from('avatars')
-      .upload(path, pickedFile, { upsert: true, contentType: pickedFile.type })
-
-    if (uploadError) {
-      setAvatarError(`업로드 실패: ${uploadError.message}`)
-      setAvatarSaving(false)
-      return
-    }
-
-    const { data: urlData } = supabase.storage.from('avatars').getPublicUrl(path)
-    // 경로가 그대로라 캐시된 옛날 이미지가 보일 수 있어서 쿼리스트링으로 캐시를 무효화한다.
-    const publicUrl = `${urlData.publicUrl}?v=${Date.now()}`
-
-    const { error: updateError } = await supabase
-      .from('user')
-      .update({ avatar_url: publicUrl })
-      .eq('id', uid)
-
     setAvatarSaving(false)
-
-    if (updateError) {
-      setAvatarError(`저장 실패: ${updateError.message}`)
-      return
-    }
 
     setAvatar(publicUrl)
     onAvatarChange?.(publicUrl) // 대시보드 사이드바 아바타도 같이 갱신
@@ -168,11 +149,12 @@ export default function MyPage({
     }
 
     setNameSaving(true)
-    const { data: userData } = await supabase.auth.getUser()
-    const uid = userData?.user?.id
-    const { error } = uid
-      ? await supabase.from('user').update({ name: trimmed }).eq('id', uid)
-      : { error: new Error('세션을 확인할 수 없어요.') }
+    let error = null
+    try {
+      await springFetch('/user/name', { method: 'PATCH', body: { name: trimmed } })
+    } catch (e) {
+      error = e
+    }
     setNameSaving(false)
 
     if (error) {
