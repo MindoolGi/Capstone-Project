@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import { supabase } from './supabaseClient'
+import Start, { IntroBackdrop } from './pages/Start.jsx'
 import Login from './pages/Login.jsx'
 import Signup from './pages/Signup.jsx'
 import FindPassword from './pages/FindPassword.jsx'
@@ -12,7 +13,9 @@ const AUTH_FLOW_VIEWS = ['signup', 'find-password']
 export default function App() {
   // undefined = 세션 확인 중, null = 로그아웃 상태, 객체 = 로그인 상태
   const [session, setSession] = useState(undefined)
-  const [view, setView] = useState('login') // 'login' | 'signup' | 'find-password'
+  // 'start'(로그인 전 첫 화면) | 'login' | 'signup' | 'find-password'
+  // 이미 로그인된 세션이 있으면 view와 상관없이 바로 Dashboard로 간다(아래 라우팅 참고).
+  const [view, setView] = useState('start')
   // find-password에 로그인 전(Login)에서 왔는지, 로그인 후(MyPage)에서 왔는지 구분.
   // 코드 인증 순간 임시 세션이 생기는데, 이걸 구분 안 하면 로그인 전에 들어와서
   // 코드만 확인하고 뒤로가기를 눌러도 세션이 생겨버려서 대시보드로 새버리는 문제가 있다.
@@ -79,13 +82,22 @@ export default function App() {
       />
     )
   }
+  // 시작 화면 ↔ 로그인 화면은 배경(IntroBackdrop)을 같은 자리에 두고 안쪽 화면만 바꾼다 —
+  // React가 배경 요소를 그대로 재사용해서 전환할 때 배경이 다시 그려지며 깜빡이지 않는다.
   return (
-    <Login
-      onSignupClick={() => setView('signup')}
-      onFindPasswordClick={() => {
-        setFindPasswordFrom('login')
-        setView('find-password')
-      }}
-    />
+    <>
+      <IntroBackdrop />
+      {view === 'start' ? (
+        <Start onStart={() => setView('login')} />
+      ) : (
+        <Login
+          onSignupClick={() => setView('signup')}
+          onFindPasswordClick={() => {
+            setFindPasswordFrom('login')
+            setView('find-password')
+          }}
+        />
+      )}
+    </>
   )
 }

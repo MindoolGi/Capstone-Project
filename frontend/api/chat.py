@@ -310,11 +310,16 @@ def search_jobs(keywords: list[str], career: str, location: str) -> dict:
 # ---------------------------------------------------------------------------
 # 2. 대화
 # ---------------------------------------------------------------------------
-def chat(message: str, history: list, uid: Optional[str] = None) -> tuple[str, list]:
+def chat(
+    message: str, history: list, uid: Optional[str] = None, trace: Optional[dict] = None
+) -> tuple[str, list]:
     """사용자 질문 하나에 대한 답변을 만든다.
 
     history: 이전 대화 [{"role": "user" | "ai", "text": "..."}] (오래된 것부터)
     uid: 로그인한 사용자 id — 있으면 프로필(기술/프로젝트/자격증/경력)을 조회해 답변에 반영한다.
+    trace: RAGAS 평가 스크립트(eval/ragas_chatbot.py)용. 딕셔너리를 넘기면 Gemini가 실제로 본 근거
+        (profile_text, search_jobs 호출 인자 tool_calls / 반환값 tool_results)를 채워준다.
+        서비스 경로(chat_endpoint)는 안 넘기므로 동작이 바뀌지 않는다.
 
     Returns: (답변 텍스트, search_jobs가 찾은 공고 카드 목록 — 없으면 빈 리스트)
     """
@@ -350,6 +355,20 @@ def chat(message: str, history: list, uid: Optional[str] = None) -> tuple[str, l
         ),
     )
     answer = (response.text or "").strip() or "죄송해요, 답변을 만들지 못했어요. 다시 한 번 물어봐 주세요."
+    if trace is not None:
+        # 자동 함수 호출 기록에 Gemini가 보낸 호출 인자와 search_jobs 반환값이 그대로 남아 있다.
+        # _last_jobs는 마지막 호출 결과만 갖고 있어서(최대 3번 호출) 평가용 근거로는 이걸 쓴다.
+        trace["profile_text"] = profile_text
+        trace["tool_calls"] = []
+        trace["tool_results"] = []
+        for content in response.automatic_function_calling_history or []:
+            for part in content.parts or []:
+                if part.function_call:
+                    trace["tool_calls"].append(
+                        {"name": part.function_call.name, "args": dict(part.function_call.args or {})}
+                    )
+                if part.function_response:
+                    trace["tool_results"].append(part.function_response.response or {})
     return answer, _last_jobs.get()
 
 

@@ -351,6 +351,9 @@ Capstone-Project/
 ├── Claude Code Files/
 │   ├── collect_wanted.py         # 원티드(Wanted) 채용공고 크롤러 — company/techstack/job/jobtech에 직접 적재
 │   └── backfill_company_tags.py  # 이미 수집된 job 행의 company_tags 백필용 1회성 스크립트
+├── eval/                # 챗봇 RAGAS 평가(개발용 오프라인, 2026-10-14) — ragas_chatbot.py + chatbot_testset.json.
+│                        #   ragas==0.4.3 고정, 판정 LLM은 Gemini OpenAI 호환 엔드포인트. 결과(eval/results/)는 gitignore.
+│                        #   점수는 내부 품질 지표라 6번 "점수 비노출" 원칙과 무관. chat()의 trace 인자가 근거/호출 인자를 넘겨줌
 ├── frontend/            # React + Vite — Vercel 배포(Root Directory = frontend)
 │   ├── api/chat.py      # AI 챗봇 API(FastAPI + Gemini 자동 함수호출, Vercel Python 함수). POST /api/chat —
 │   │                    #   취업 컨설턴트 역할, 공고 질문이면 search_jobs로 job 테이블을 조회해 최대 10개 나열
@@ -360,6 +363,7 @@ Capstone-Project/
 │       ├── App.jsx              # 세션 상태(undefined/null/객체) 기반 라우팅
 │       ├── components/icons.jsx
 │       └── pages/
+│           ├── Start                              # 로그인 전 첫 화면(배경 + "지금 시작하기" → Login), 2026-10-14
 │           ├── Login, Signup, FindPassword       # 인증 (Supabase Auth)
 │           ├── Dashboard                          # 메인페이지 + 좌측 메뉴 + 우측 사이드바
 │           ├── MyPage                             # 마이페이지 (프로필/경력 수정/이력서 진입점)

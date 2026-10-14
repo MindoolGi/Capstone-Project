@@ -7,6 +7,8 @@
   align-items: center;
   justify-content: center;
   position: relative;
+  /* 배경 사진은 App.jsx가 시작 화면과 공유하는 IntroBackdrop(Start.jsx)으로 깔고, 이 페이지는 그 위에 올라간다 */
+  z-index: 1;
   overflow-x: hidden;
 }
 
@@ -22,6 +24,20 @@
   display: flex;
   flex-direction: column;
   align-items: center;
+  animation: login-card-enter 0.45s ease-out both;
+}
+
+@keyframes login-card-enter {
+  from {
+    opacity: 0;
+    transform: translateY(16px);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .login-card {
+    animation: none;
+  }
 }
 
 .login-title {

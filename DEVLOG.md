@@ -410,3 +410,167 @@ Claude Code로 작업한 요청(질문)·답변·수정 내용·시간을 시간
 - 없음 (DEVLOG.md 항목 추가만)
 
 ---
+
+## 2026-10-14 19:57 — RAGAS 평가 지표 적용 방안 검토
+
+**질문**
+> 이 프로젝트에서 RAGAS 평가 지표를 활용하려고 해. 어떻게 할까?
+
+**답변 요약**
+- RAG 형태(검색→컨텍스트→생성)인 곳: ① `chat.py`(search_jobs 검색 결과 + 프로필 → 답변), ② `roadmap.py` `_explain`(갭 분석 +
+  acceptedprofile + bio/프로젝트 → 설명), ③ `_get_or_create_accepted_profile`(공고 description → "회사가 중시하는 가치" 합성).
+  `match.py`는 생성 단계가 없는 랭킹이라 RAGAS 대상 아님(평가하려면 정답 라벨 + nDCG 같은 IR 지표).
+- 추천 지표: Faithfulness(전부, 환각 검출 — 가장 중요), ResponseRelevancy(챗봇), 정답 없는 LLM 기반 ContextPrecision(챗봇 공고 검색 품질),
+  ToolCallAccuracy(챗봇이 사용자가 말 안 한 신입/지역을 채우는지 — 10-14 버그 재발 감시). ContextRecall은 정답 라벨이 필요해 소량만.
+- 구현 방향: Vercel 함수 의존성(`frontend/requirements.txt`)에 넣지 말고 별도 오프라인 평가 스크립트 + 별도 requirements로. 판정 LLM은
+  RAGAS 기본값(OpenAI) 대신 Gemini를 LangChain 래퍼로 연결. 테스트 질문 30~50개(테스트 계정 기준)로 시작, 무료 티어 rate limit 주의.
+- 주의: 생성/판정 모델이 같은 Gemini라 자기편향 가능, RAGAS 기본 프롬프트가 영어라 한국어 판정 정확도 확인 필요, ragas 버전별 API 차이가 커서
+  버전 고정 필요. RAGAS 점수는 내부 품질 지표라 CLAUDE.md 6번 "점수 비노출" 원칙과 충돌 안 함. 보고서용으로 "변경 전/후 비교"에 가장 유용.
+- 검증: 코드 조사만 함(ragas 설치/실행 안 함).
+
+**수정 내용**
+- 없음 (DEVLOG.md 항목 추가만)
+
+---
+
+## 2026-10-14 20:17 — 챗봇 RAGAS 평가 스크립트 추가
+
+**질문**
+> 챗봇에서 RAGAS 평가 지표를 만들고싶어. 어떻게 할까?
+
+**답변 요약**
+- `eval/` 폴더에 개발용 오프라인 평가 스크립트를 만듦(Vercel 번들과 분리). 테스트 질문 20개(공고 검색 11 / 내 프로필 4 / 일반 상담 5)마다
+  실제 `chat()`을 호출해서 유형별로 의미 있는 지표만 채점: faithfulness(검색·프로필), answer_relevancy(전체), context_relevance(검색, 결과
+  1건 이상), tool_call_accuracy(전체, LLM 안 씀 — 검색을 불러야 할 때만 불렀는지 + 사용자가 말한 career/location만 넣었는지, keywords는 제외).
+- 근거 수집: `chat()`에 선택 인자 `trace`를 추가해 Gemini 자동 함수 호출 기록(호출 인자 + search_jobs 반환값)과 프로필 텍스트를 받음.
+  `_last_jobs`는 마지막 호출만 갖고 있어서 이 기록을 씀. 서비스 경로는 trace를 안 넘겨서 동작 변화 없음.
+- ragas 0.4.3(`metrics.collections` 방식)으로 작성, 판정 LLM은 Gemini OpenAI 호환 엔드포인트(AsyncOpenAI) — ragas의 google 전용 경로는
+  동기 클라이언트라 비동기 채점이 안 됨. 임베딩은 `gemini-embedding-001`(GoogleEmbeddings).
+- 발견한 함정 2개: ① ragas 0.4.3 + 최신 langchain-community 0.4.x 조합은 import 단계에서 죽음 → `langchain-community<0.4` 고정,
+  ② requirements.txt에 한글 주석이 있으면 Windows pip이 cp1252로 읽다가 UnicodeDecodeError → 주석을 ASCII로.
+- 지역 비교는 `"서울,경기권"`과 `"서울, 경기"`처럼 표기만 다른 걸 같게 보도록 `_split_locations` 결과로 정규화해서 비교.
+- 결과는 `eval/results/`에 JSON(답변·근거·호출 전부, 한국어 판정이 맞는지 사람이 확인용) + CSV로 저장, 유형별 평균 출력. 테스트 계정 프로필이
+  들어가서 gitignore 처리.
+- 검증: 임시 venv에 requirements 설치/충돌 없음 확인, Gemini·DB만 가짜로 바꾼 모의 테스트로 chat()→trace→search_jobs 실제 로직→
+  tool_call_accuracy(정답 1.0 / 말 안 한 "신입" 채움 0.5 / 검색 누락 0.0 / 일반상담 미호출 1.0)→저장/요약까지 확인. LLM 채점기는 생성까지만
+  확인 — **로컬에 GEMINI_API_KEY/SUPABASE_SERVICE_KEY/루트 .env가 없어서 실제 Gemini 채점은 못 돌려봄**.
+
+**수정 내용**
+- `frontend/api/chat.py` — `chat()`에 선택 인자 `trace` 추가(평가용 근거/호출 인자 반환)
+- `eval/ragas_chatbot.py` — 신규, 평가 스크립트
+- `eval/chatbot_testset.json` — 신규, 테스트 질문 20개
+- `eval/requirements.txt` — 신규, 평가 전용 의존성
+- `.gitignore` — `eval/results/` 추가
+- `CLAUDE.md` — 8번 저장소 구조에 `eval/` 추가
+
+---
+
+## 2026-10-14 20:27 — 사이트 폰트를 Pretendard로 변경
+
+**질문**
+> 지금 일단, 사이트의 폰트를 Pretendard로 바꿀 수 있어?
+
+**답변 요약**
+- 전역 폰트가 `index.css`의 `body { font-family: 'Noto Sans KR' }` 한 곳에서 정해지고 각 페이지 CSS는 `inherit`만 쓰고 있어서, 여기만 바꾸면 전체에 적용됨.
+- Pretendard는 jsDelivr CDN의 가변 폰트 + 동적 서브셋(v1.3.9, 실제 쓰는 글자 범위만 받음)으로 로드. 로드 실패 시 Apple SD Gothic Neo/맑은 고딕으로 대체.
+- 버튼/입력창은 브라우저 기본값이 시스템 폰트라 `inherit`가 빠진 곳은 Pretendard가 안 먹을 수 있어서, `button, input, textarea, select { font-family: inherit }` 전역 규칙 추가.
+- 더 이상 안 쓰는 Noto Sans KR은 Google Fonts 링크에서 제거(Gochi Hand는 그대로 둠 — 현재 코드에서 안 쓰이지만 이번 범위 밖).
+- 검증: `npm run build` 성공. 실제 브라우저 화면 확인은 못 함.
+
+**수정 내용**
+- `frontend/index.html` — Noto Sans KR 링크 제거, Pretendard CDN 스타일시트 추가
+- `frontend/src/index.css` — body 폰트를 Pretendard로 변경, 폼 요소 폰트 상속 규칙 추가
+
+---
+
+## 2026-10-14 20:36 — 로그인 전 시작 화면(Start) 추가
+
+**질문**
+> 이 프로젝트 사이트를 들어가면, 처음부터 다짜고짜 로그인 창부터 뜨잖아, 로그인 창으로 가기 전에 페이지를 하나 더 만들고싶어. 페이지 이름은 start.css, start.jsx로 만들어주고, 그 화면은 Image Files  폴더 안의 main.png 파일을 뒷배경으로 깔아두고, 중앙에 pretendard 글씨체로 Future Drive를 써 놓고, 그 바로 아래에 빨간색 버튼을 만들고 버튼 안에는 "지금 시작하기" 문구를 넣어줘.
+
+**답변 요약**
+- 파일명은 기존 pages 규칙(Login.jsx/Login.css 등 PascalCase)에 맞춰 `Start.jsx`/`Start.css`로 만듦.
+- `Image Files/`는 Vite 루트(`frontend/`) 밖이라 개발 서버 접근 제한·Vercel 배포(Root Directory = frontend)에서 빠질 위험이 있어 `frontend/src/assets/main.png`로 복사해 import(빌드 시 해시 파일명으로 번들됨).
+- 배경 이미지 전체 화면 cover, 중앙에 흰색 Pretendard "Future Drive"(굵게, 화면 폭에 따라 44~96px), 바로 아래 빨간 알약형 "지금 시작하기" 버튼 → 누르면 로그인 화면.
+- `App.jsx`의 초기 `view`를 `'start'`로 변경. 이미 로그인 세션이 있으면 시작 화면 없이 바로 Dashboard. 로그아웃 후엔 시작 화면이 아니라 로그인 화면이 뜸(view가 이미 'login'이라). 새로고침하면 다시 시작 화면부터.
+- 주의: main.png가 4.6MB라 첫 로딩이 느릴 수 있음 — 필요하면 WebP 변환/리사이즈 권장.
+- 검증: `npm run build` 성공. 실제 브라우저 화면 확인은 못 함.
+
+**수정 내용**
+- `frontend/src/pages/Start.jsx` — 신규, 시작 화면
+- `frontend/src/pages/Start.css` — 신규, 시작 화면 스타일(모바일 768px 대응 포함)
+- `frontend/src/assets/main.png` — 신규, `Image Files/main.png` 복사본
+- `frontend/src/App.jsx` — 초기 view를 'start'로, 비로그인 시 Start 화면 라우팅 추가
+- `CLAUDE.md` — 8번 저장소 구조에 Start 페이지 추가
+
+---
+
+## 2026-10-14 20:39 — 시작 화면 제목 등장 애니메이션 + 소제목 추가
+
+**질문**
+> Future Drive 글씨가 왼쪽에서부터 서서히 오른쪽으로 진하게 나오게 만들수 있어? 그리고 그 Future Drive 아래에 작게 소제목 느낌으로, "당신의 가치를 한 단계 더 올려드립니다."로 바꿀거야.
+
+**답변 요약**
+- 제목에 CSS 마스크 애니메이션 적용: 불투명→투명 그라데이션 마스크(글자 폭의 2.5배)를 오른쪽에서 왼쪽으로 밀어서, 경계가 흐릿한 채로 글자가 왼쪽부터 차례로 진해짐(2초, 0.2초 지연, 한 번만 재생). JS 없이 CSS만 사용.
+- 마스크가 요소 박스 밖을 잘라 text-shadow가 각지게 끊기는 문제를 막으려고 padding 28px + margin -28px로 박스만 넓힘(레이아웃 변화 없음).
+- 제목 바로 아래에 소제목 "당신의 가치를 한 단계 더 올려드립니다." 추가(15~20px, 반투명 흰색). 제목·소제목은 12px 간격으로 묶고, 버튼과는 기존 32px 간격 유지.
+- 운영체제에서 "동작 줄이기"를 켠 사용자에겐 애니메이션 없이 바로 표시(`prefers-reduced-motion`).
+- 검증: `npm run build` 성공. 실제 브라우저에서 애니메이션 확인은 못 함.
+
+**수정 내용**
+- `frontend/src/pages/Start.jsx` — 제목+소제목을 `.start-heading`으로 묶고 소제목 추가
+- `frontend/src/pages/Start.css` — 마스크 reveal 애니메이션, 소제목 스타일, reduced-motion 대응 추가
+
+---
+
+## 2026-10-14 20:43 — 시작 화면 배경 이미지 교체
+
+**질문**
+> 지금 main.png를 Image Files에 새로운걸로 다시 만들었어. 이걸로 이미지 바꿔줘.
+
+**답변 요약**
+- 새 `Image Files/main.png`(2754×1536, 약 6.6MB)를 `frontend/src/assets/main.png`에 덮어씀 — 파일명이 같아서 코드 수정은 필요 없음. 해시 비교로 동일 파일 복사 확인.
+- 주의: 이전(4.6MB)보다 더 커져서 첫 로딩 시 배경이 늦게 뜰 수 있음 — 필요하면 WebP 변환/리사이즈 권장.
+- 검증: `npm run build` 성공. 실제 브라우저 화면 확인은 못 함.
+
+**수정 내용**
+- `frontend/src/assets/main.png` — 새 이미지로 교체
+
+---
+
+## 2026-10-14 20:45 — 로그인 화면 배경도 main.png로 변경
+
+**질문**
+> 로그인 페이지도 그걸로 일단 바꿔봐줄 수 있어? 배경을 그 사진파일로
+
+**답변 요약**
+- `.login-page`에 시작 화면과 같은 `src/assets/main.png`를 cover 배경으로 지정(이미지 로딩 전엔 어두운 남색 단색). `.login-page`는 Login.jsx에서만 쓰여서 회원가입/비밀번호 찾기 화면엔 영향 없음.
+- 빌드 결과 Start와 Login이 같은 해시 파일(`main-DelkeGY5.png`) 하나를 공유 — 시작 화면에서 이미 받은 이미지를 로그인 화면이 브라우저 캐시로 재사용.
+- 로그인 카드(크림색 패널)는 그대로 둬서 어두운 배경 위에 카드가 떠 있는 형태. 사진이 어두워 카드 아래 링크(회원가입/비밀번호 찾기)는 카드 안에 있으므로 가독성 문제 없음.
+- 검증: `npm run build` 성공. 실제 브라우저 화면 확인은 못 함.
+
+**수정 내용**
+- `frontend/src/pages/Login.css` — `.login-page`에 배경 이미지 추가
+
+---
+
+## 2026-10-14 20:47 — 시작 화면 → 로그인 화면 전환 부드럽게
+
+**질문**
+> 그 지금 시작하기 버튼을 누르면, 살짝 부자연스럽게 로그인창으로 깜빡거리면서 넘어가는데, 부드럽게 로그인창이 나오게 만들 수 있어?
+
+**답변 요약**
+- 추정 원인: 시작 화면(`.start-page`)과 로그인 화면(`.login-page`)이 각자 자기 요소에 배경 사진을 그려서, 화면이 바뀌는 순간 배경 요소가 통째로 교체·재페인트됨(큰 PNG라 디코딩 사이 대체 색이 비칠 수 있음) + 로그인 카드가 애니메이션 없이 갑자기 나타남. 브라우저에서 직접 재현은 못 함.
+- 배경을 `IntroBackdrop`(Start.jsx, 화면 전체 고정 레이어)으로 분리하고, App.jsx가 시작/로그인 두 화면 바깥 같은 자리에 한 번만 렌더링 → React가 같은 요소를 재사용해서 전환 중 배경이 그대로 유지됨. 두 페이지는 `z-index: 1`로 그 위에 올라감.
+- "지금 시작하기" 클릭 시 제목/소제목/버튼이 0.35초 동안 위로 살짝 올라가며 페이드아웃 → `animationend`(퇴장 애니메이션 이름으로 필터, 제목 등장 애니메이션 이벤트는 무시)에서 로그인으로 전환. 중복 클릭 방지로 버튼 비활성화.
+- 로그인 카드는 0.45초 동안 아래에서 살짝 올라오며 페이드인. 회원가입/비밀번호 찾기에서 돌아올 때나 로그아웃 후에도 같은 등장 효과가 나옴.
+- "동작 줄이기" 설정 시: 카드 애니메이션 없음, 시작 화면 퇴장은 1ms로 줄여 animationend가 여전히 발생하도록 함(none으로 끄면 로그인으로 못 넘어감).
+- 검증: `npm run build` 성공. 실제 브라우저에서 깜빡임이 사라졌는지는 확인 못 함.
+
+**수정 내용**
+- `frontend/src/pages/Start.jsx` — `IntroBackdrop` 분리(export), 퇴장 애니메이션 후 `onStart` 호출
+- `frontend/src/pages/Start.css` — `.intro-backdrop` 추가, `.start-page` 배경 제거·z-index, 퇴장 애니메이션, reduced-motion 처리
+- `frontend/src/pages/Login.css` — `.login-page` 배경 제거·z-index 1, `.login-card` 등장 애니메이션
+- `frontend/src/App.jsx` — 시작/로그인 분기를 `IntroBackdrop` 공유 구조로 변경
+
+---
