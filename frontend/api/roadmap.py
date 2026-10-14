@@ -373,29 +373,43 @@ def _gap_analysis(uid: str, job_id: int, resume_id: Optional[int] = None) -> dic
         if jt.get("techstack")
     }
 
+    def techs(rows) -> dict:
+        return {row["techstack"]["id"]: row["techstack"]["name"] for row in (rows or []) if row.get("techstack")}
+
+    # 마스터 풀(usertech)은 항상 같이 본다 — "학습을 추천해요"(gap)는 마스터 풀에도 없는,
+    # 진짜로 안 가진 기술만이어야 한다. 예전엔 이력서를 고르면 그 이력서 부분집합만 보고
+    # gap을 뽑아서, 내 스펙엔 있는데 그 이력서에 안 넣은 기술까지 "학습 추천"으로 떠버렸다
+    # (사용자 보고, 2026-10-14). 그런 기술은 배울 게 아니라 이력서에 넣으면 되는 거라
+    # missing_in_resume로 따로 뺀다.
+    pool = techs(_db().table("usertech").select("techstack(id, name)").eq("user_id", uid).execute().data)
+
     # resume_id가 있으면 "이 이력서를 냈을 때" 기준으로 보기 위해 그 이력서가 포함한
-    # 부분집합(resume_usertech)만 본다 — 없으면 기존처럼 유저 전체 마스터 풀(usertech).
+    # 부분집합(resume_usertech)을 "갖춘 기술"로 본다 — 없으면 유저 전체 마스터 풀.
     # (docs/supabase_schema.sql 11번 항목 "마스터 풀 + 부분집합" 설계의 연장.)
     if resume_id is not None:
-        possessed_res = (
+        possessed = techs(
             _db()
             .table("resume_usertech")
             .select("techstack(id, name)")
             .eq("user_id", uid)
             .eq("resume_id", resume_id)
             .execute()
+            .data
         )
     else:
-        possessed_res = (
-            _db().table("usertech").select("techstack(id, name)").eq("user_id", uid).execute()
-        )
-    possessed = {
-        row["techstack"]["id"]: row["techstack"]["name"]
-        for row in (possessed_res.data or [])
-        if row.get("techstack")
-    }
+        possessed = pool
 
-    gap = {tid: name for tid, name in required.items() if tid not in possessed}
+    # techstack은 이름이 글자 하나라도 다르면 별개 행이라("aws"/"AWS", "NodeJS"/"Node.js"),
+    # id가 달라도 이름 키가 같으면 같은 기술로 본다.
+    def has(tid: int, name: str, owned: dict) -> bool:
+        return tid in owned or _tech_key(name) in {_tech_key(n) for n in owned.values()}
+
+    gap = {tid: name for tid, name in required.items() if not has(tid, name, pool)}
+    missing_in_resume = {
+        tid: name
+        for tid, name in required.items()
+        if tid not in gap and not has(tid, name, possessed)
+    }
 
     return {
         "job": job,  # _get_or_create_accepted_profile에 그대로 넘겨서 중복 조회 안 하려고 들고 있음
@@ -405,8 +419,15 @@ def _gap_analysis(uid: str, job_id: int, resume_id: Optional[int] = None) -> dic
         "required": required,
         "possessed": possessed,
         "gap": gap,
+        "missing_in_resume": missing_in_resume,
         "resume_id": resume_id,
     }
+
+
+def _tech_key(name: str) -> str:
+    """기술명 비교용 키 — 대소문자/공백/점/하이픈/밑줄 차이를 무시한다("Node.js" == "NodeJS",
+    "Spring Boot" == "springboot"). +/#은 남겨서 C/C++/C#은 구분된다."""
+    return "".join(ch for ch in (name or "").casefold() if ch not in " .-_\t")
 
 
 def _user_narrative(uid: str) -> dict:
@@ -443,12 +464,14 @@ def _explain(analysis: dict, accepted_profile: str = "", narrative: Optional[dic
     required_names = list(analysis["required"].values())
     possessed_names = list(analysis["possessed"].values())
     gap_names = list(analysis["gap"].values())
+    missing_in_resume_names = list(analysis["missing_in_resume"].values())
     narrative = narrative or {}
 
     prompt = f"""목표 공고: {analysis['company_name']} - {analysis['job_title']}
 공고가 요구하는 기술: {', '.join(required_names) or '명시된 기술 없음'}
 지원자가 이미 갖춘 기술: {', '.join(possessed_names) or '없음'}
 부족한 기술: {', '.join(gap_names) or '없음 (요구 기술을 이미 모두 갖췄어요)'}
+보유하고 있지만 이번 이력서에 안 넣은 기술(새로 배울 필요 없음, 이력서에 추가하라고만 안내): {', '.join(missing_in_resume_names) or '없음'}
 회사 특징 태그: {', '.join(analysis['company_tags']) or '정보 없음'}
 이 회사/직무가 중시하는 가치: {accepted_profile or '분석 정보 없음'}
 지원자의 자기소개: {narrative.get('bio') or '작성하지 않음'}
@@ -545,7 +568,13 @@ def generate_roadmap(uid: str, job_id: int, resume_id: Optional[int] = None) -> 
         # (또는 이번 생성에서는 재생성처럼) 다시 생성해야 하는 정도라 치명적이지 않다.
         print(f"[roadmap_summary 저장 실패] {type(e).__name__}: {e}")
 
-    return {"explanation": explanation, "steps": steps, "hasRequirements": has_requirements, "resumeId": resume_id}
+    return {
+        "explanation": explanation,
+        "steps": steps,
+        "hasRequirements": has_requirements,
+        "resumeId": resume_id,
+        "missingInResume": list(analysis["missing_in_resume"].values()),
+    }
 
 
 def _parse_learning_json(text: str) -> list[dict]:
@@ -748,9 +777,10 @@ class RoadmapResponse(BaseModel):
     steps: list[RoadmapStep]
     hasRequirements: bool
     resumeId: Optional[int] = None
+    missingInResume: list[str] = []  # 보유했지만 이 이력서엔 안 넣은 요구 기술(학습 추천 아님)
 
 
-@app.post("/api/roadmap", response_model=RoadmapResponse)
+@app.post("/api/roadmap",response_model=RoadmapResponse)
 def roadmap_endpoint(req: RoadmapRequest, authorization: Optional[str] = Header(None)) -> RoadmapResponse:
     # _verify_user를 포함해 핸들러 전체를 감싼다 — 여기서 하나라도 안 잡힌 예외가 새면
     # FastAPI가 바디 없는 맨 "Internal Server Error" 500을 그대로 내보내서 프론트가 원인을

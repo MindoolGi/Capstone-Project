@@ -608,3 +608,85 @@ Claude Code로 작업한 요청(질문)·답변·수정 내용·시간을 시간
 - `CLAUDE.md` — 8번 저장소 구조에 vercel.json 설명 추가
 
 ---
+
+## 2026-10-14 21:04 — 학습 계획 생성 결과 저장 위치 확인
+
+**질문**
+> 이거 학습계획생성이 되면 저장이 어디에 되는거야?
+
+**답변 요약**
+- Supabase `learning_todo` 테이블에 저장됨. 쓰기는 `frontend/api/roadmap.py`(`generate_learning_plan`)가 service_role로, 조회/완료토글은 `RecommendedLearning.jsx`가 RLS(본인 것만)로 직접.
+- 할 일 1개 = 1행. `(user_id, job_id)` 단위로 묶이고, `category`로 기술/자격증/프로젝트 구분, `stage`로 학습/실습/미니 프로젝트 단계 구분. 재생성 시 같은 공고의 기존 행을 지우고 새로 넣으므로 완료 체크도 초기화됨.
+- 공고(job) 삭제 시 cascade로 같이 삭제. 비교분석에서 목표기업을 지울 때 learning_todo도 지우는지는 확인 안 함.
+- 검증: 코드만 확인.
+
+**수정 내용**
+- 없음
+
+---
+
+## 2026-10-14 21:38 — 백엔드 발표 구성 조언
+
+**질문**
+> 이 프로젝트의 백엔드를 발표해야해. 어떤걸 어떻게 발표하는게 좋을까?
+
+**답변 요약**
+- `docs/api-spec.md`, `History.md`(⑦단계·TS-10~28·6장 수치), `SecurityConfig.java`를 바탕으로 발표 구성안 제안: 아키텍처 1장(서버 2개로 나눈 이유) → 인증/권한 설계(JWKS ES256 검증, 사용자 JWT 포워딩으로 RLS 재사용 vs service_role + 소유권 확인) → 데이터(12,061건, jobtech 커버리지 25.8%→98.8%) → 핵심 로직 1~2개 깊게(갭 분석 + acceptedprofile 회사 단위 캐싱, 챗봇 함수호출 + contextvars) → 트러블슈팅 2~3개 → 검증 방식 → 한계.
+- 주의점 발견: `frontend/src`에서 Spring Boot(`:8080`)를 호출하는 코드가 없음(fetch는 `/api/chat`·`/api/roadmap`·`/api/roadmap/learning`·`/api/parse-pdf` 4곳뿐, CRUD는 프론트가 Supabase 직접 호출). Spring Boot는 배포도 미정. `/api/match`를 호출하는 코드도 현재 src에 없음(History엔 메인 화면 연결로 적혀 있음). 질의응답에서 나올 수 있으니 미리 답변을 준비하거나 발표에서 먼저 밝히라고 안내.
+- 검증: 코드/문서 조회만 함. 실행 확인 없음.
+
+**수정 내용**
+- 없음
+
+---
+
+## 2026-10-14 21:39 — Spring Boot 실제 사용 여부 확인
+
+**질문**
+> 여기 Spring Boot가 쓰여?
+
+**답변 요약**
+- 실제 실행 경로에서는 안 쓰임. 근거: `frontend/src`의 `fetch`는 `/api/chat`·`/api/roadmap`·`/api/roadmap/learning`·`/api/parse-pdf`(전부 FastAPI)뿐이고, 환경변수도 Supabase URL/키만 있음. `vite.config.js` 프록시는 8000~8003(Python)만, 8080 없음. `dev-start.ps1`도 Spring Boot를 띄우지 않음. 배포(Vercel)에도 없음.
+- CRUD(프로필/이력서/공고/로드맵 조회·완료토글·삭제)는 프론트가 Supabase JS SDK로 직접 하고 RLS가 권한 담당. `backend/`(13개 엔드포인트)는 구현·테스트 계정 검증까지만 된 상태로 연결 안 됨.
+- 발표 시 "구현은 했지만 아직 미연결"이라고 먼저 밝히거나, 1~2개 API라도 실제 화면에 연결하는 방안 제시.
+- 검증: 코드 검색만 함. 실행 확인 없음.
+
+**수정 내용**
+- 없음
+
+---
+
+## 2026-10-14 21:42 — 백엔드 발표 구성 재작성 (Spring Boot 제외)
+
+**질문**
+> 추천 발표 구성 (10분 안팎 기준)을 다시 써줘. 우리는 SpringBoot를 쓰지 않아.
+
+**답변 요약**
+- 백엔드를 "Supabase(Auth + PostgreSQL + RLS) + Vercel Python 함수(FastAPI + Gemini)"로 보고 발표 구성 재작성: 아키텍처(서버가 필요한 곳에만 서버) → 인증·권한(RLS, auth.get_user, service_role 소유권 확인, 키 관리) → 데이터(12,061건, 커버리지 25.8%→98.8%) → AI 기능 2개 깊게(챗봇 함수호출, 비교분석→추천학습 + 회사 단위 캐싱) → 트러블슈팅 → 검증 → 한계.
+- 주의점: `eval/ragas_chatbot.py`는 실제 Gemini 채점을 아직 안 돌려봄(키 없음) — 발표에 수치를 쓰려면 미리 실행 필요. `match.py`는 프론트에서 호출 안 함. 1학기 계획/CLAUDE.md/api-spec.md엔 Spring Boot가 백엔드로 적혀 있어 질의응답 대비 필요.
+- 검증: 문서/코드 조회만 함.
+
+**수정 내용**
+- 없음
+
+---
+
+## 2026-10-14 22:54 — 비교분석 "학습 추천"에서 이미 가진 기술 제외
+
+**질문**
+> 비교분석에서, 이러한 학습을 추천해요가 있잖아. 그런데, 내 스펙에 담겨있는 기술들도 학습을 추천한다고 나와. 이건 뺄 수 없어?
+
+**답변 요약**
+- 원인 1: `_gap_analysis`가 이력서를 고르면(기본 이력서 자동 선택) 그 이력서의 `resume_usertech`만 보고 부족한 기술을 뽑아서, 내 스펙(마스터 풀 `usertech`)엔 있는데 그 이력서에 안 넣은 기술이 "학습 추천"으로 떴다.
+- 원인 2: techstack은 이름이 정확히 같아야 같은 행이라 `aws`/`AWS`, `NodeJS`/`Node.js`처럼 표기만 달라도 다른 기술로 취급됐다.
+- 수정: "학습 추천"(roadmap 행)은 마스터 풀에도 없는 기술만으로 바꿈. 이름 비교는 id 외에 대소문자/공백/점/하이픈 무시한 키(`_tech_key`)로도 함(C/C++/C#은 구분). 마스터 풀엔 있지만 이 이력서에 빠진 기술은 `missingInResume`로 따로 돌려주고, 화면엔 "이력서에 추가해보세요" 안내로만 표시, Gemini 설명 프롬프트에도 "배울 필요 없음, 이력서에 넣으라고 안내"로 전달.
+- 주의: 비교분석은 열 때마다 재분석하므로 roadmap은 자동으로 정리되지만, 이미 만들어진 추천학습(`learning_todo`)은 추천학습에서 다시 생성해야 반영됨.
+- 검증: Python 문법 검사, 이름 키 로직 확인, `vite build` 성공. 로컬에 Supabase/Gemini 키가 없어 실제 계정으로 API 호출/화면 확인은 못 함.
+
+**수정 내용**
+- `frontend/api/roadmap.py` — `_gap_analysis`가 마스터 풀을 항상 조회해 gap 계산, `_tech_key` 추가, `missing_in_resume` 계산·프롬프트 전달·응답(`missingInResume`) 추가
+- `frontend/src/pages/Compare.jsx` — `missingInResume` 상태 + "이력서에 추가해보세요" 안내, 학습할 기술 0개일 때 문구 분기
+- `frontend/src/pages/Roadmap.css` — `.roadmap-resume-hint` 추가
+- `CLAUDE.md` — 8번 항목에 변경 내용 한 줄 추가
+
+---

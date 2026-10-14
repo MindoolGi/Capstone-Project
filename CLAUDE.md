@@ -613,6 +613,10 @@ backfill_jobtech.py`로 jobtech가 0건인 공고만 골라 description을 techs
   진짜 그 유저 소유인지 확인(service_role은 RLS를 안 타서 직접 막아야 함). `Compare.jsx`
   에 이력서 드롭다운(기본 이력서 자동 선택, 없으면 "전체 보유 스펙")을 추가해서 새
   목표기업 추가 시/상세분석 화면에서 공유하고, 상세 화면에서 바꾸면 그 즉시 재분석됨.
+  **(2026-10-14 보정)** 단, "학습 추천"(roadmap 행)은 이력서가 아니라 **마스터 풀에도 없는**
+  기술만 뽑는다 — 내 스펙엔 있는데 이력서에만 빠진 기술까지 "배우라"고 떠서 사용자 보고로
+  고침. 그런 기술은 `missingInResume`로 따로 돌려주고 "이력서에 추가해보세요" 안내만 한다.
+  기술명 비교도 id 외에 대소문자/공백/점/하이픈 무시한 키(`_tech_key`)로 같이 함.
 - 라우팅 라이브러리 없음 — `App.jsx`가 세션 유무로 Login/Signup/FindPassword/Dashboard를 state로 전환,
   `Dashboard.jsx` 내부는 `view` state로 mypage/career/admin-jobs/home을 전환. 그래서 **브라우저 뒤로가기가
   앱 화면 사이를 이동시켜주지 않고 사이트 밖으로 나가버리는 문제가 있음**(알려진 이슈, 발표 후

@@ -35,6 +35,9 @@ export default function Compare({ profile, openJobId, onOpenJobIdConsumed, onBac
   // 없다")와 진짜로 다 갖춘 경우를 구분하기 위한 값 — roadmap_summary에 같이 저장돼 있어서
   // 기존 로드맵을 다시 열 때도 정확히 복원된다.
   const [hasRequirements, setHasRequirements] = useState(true)
+  // 내 스펙(마스터 풀)엔 있지만 선택한 이력서엔 안 넣은 요구 기술 — 배울 게 아니라 이력서에
+  // 넣으면 되는 거라 "학습 추천" 체크리스트와 따로 안내만 한다(2026-10-14).
+  const [missingInResume, setMissingInResume] = useState([])
   const [actionError, setActionError] = useState('')
 
   // 어떤 이력서(부분집합) 기준으로 분석할지 — null이면 유저 전체 마스터 풀을 본다(기존
@@ -168,6 +171,7 @@ export default function Compare({ profile, openJobId, onOpenJobIdConsumed, onBac
     setActiveJobId(jobId)
     setExplanation('')
     setHasRequirements(true)
+    setMissingInResume([])
     setSteps(null)
     setActionError('')
 
@@ -207,6 +211,7 @@ export default function Compare({ profile, openJobId, onOpenJobIdConsumed, onBac
       setActiveJobId(jobId)
       setExplanation(body.explanation)
       setHasRequirements(body.hasRequirements)
+      setMissingInResume(body.missingInResume ?? [])
       setSelectedResumeId(body.resumeId ?? null)
       setSteps(
         (body.steps ?? []).map((s) => ({
@@ -337,6 +342,8 @@ export default function Compare({ profile, openJobId, onOpenJobIdConsumed, onBac
                 <p className="roadmap-empty">
                   이 공고는 요구 기술 정보가 등록돼 있지 않아서 비교 분석을 할 수 없어요. 다른 공고를 선택해보세요.
                 </p>
+              ) : steps.length === 0 && missingInResume.length > 0 ? (
+                <p className="roadmap-empty">새로 배워야 할 기술은 없어요! 아래 기술만 이력서에 넣어보세요.</p>
               ) : steps.length === 0 ? (
                 <p className="roadmap-empty">이미 요구 기술을 모두 갖추고 계세요! 🎉</p>
               ) : (
@@ -350,6 +357,11 @@ export default function Compare({ profile, openJobId, onOpenJobIdConsumed, onBac
                     </li>
                   ))}
                 </ul>
+              )}
+              {steps !== null && missingInResume.length > 0 && (
+                <p className="roadmap-resume-hint">
+                  💡 내 스펙에 있지만 이 이력서엔 빠진 기술: <b>{missingInResume.join(', ')}</b> — 이력서에 추가해보세요.
+                </p>
               )}
             </div>
 

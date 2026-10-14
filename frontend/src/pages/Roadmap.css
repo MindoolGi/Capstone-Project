@@ -69,6 +69,14 @@
   margin: 4px 0;
 }
 
+/* 내 스펙엔 있지만 선택한 이력서엔 빠진 기술 안내 — 학습 체크리스트와 구분되게 작은 메모로 */
+.roadmap-resume-hint {
+  margin: 12px 0 0;
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--text-faint);
+}
+
 /* Gemini를 기다리는 동안(분석/학습 계획 생성)의 로딩 표시 — 가만히 있는 글자 대신
    채팅창의 "답변을 준비하고 있어요..."(Dashboard.css .chat-bubble-pending, 점멸 애니메이션)
    같은 느낌으로, 여기서는 점 3개가 순서대로 통통 튀는 타이핑 인디케이터를 곁들인다
