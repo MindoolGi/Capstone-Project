@@ -93,6 +93,8 @@ IT 직무 취업을 준비하는 사용자의 질문에 친절하고 구체적�
 - keywords에는 공고 제목에 들어갈 법한 표현을 여러 개 넣으세요.
   띄어쓰기 변형과 영문 표기를 함께 넣으면 좋습니다.
   예) 네트워크엔지니어 → ["네트워크", "Network", "인프라"]
+- career(신입/경력)와 location(지역)은 사용자가 대화 중에 직접 말한 경우에만 채우세요. 말하지 않은
+  조건을 프로필 등으로 추측해서 넣으면 검색 범위가 좁아져 공고가 안 나옵니다.
 - "나한테 맞는 공고", "내 기술로 갈 수 있는 곳" 처럼 조건을 직접 안 알려줘도, 아래 [사용자 프로필]에
   보유 기술이 있으면 그 기술명들을 keywords로 써서 검색하세요.
 - **공고 목록 자체는 화면에 카드로 따로 표시되니, 회사명/기술/링크를 텍스트로 나열하지 마세요.**
@@ -193,25 +195,63 @@ def _clean_keyword(keyword: str) -> str:
     # PostgREST or() 문법을 깨뜨리는 문자 제거, 띄어쓰기는 와일드카드로 —
     # "네트워크 엔지니어"로 검색해도 "네트워크엔지니어" 제목이 걸리게.
     keyword = re.sub(r"[%,()*\\\"]", "", keyword).strip()
+    # 반대로 "네트워크엔지니어"처럼 붙여 쓴 검색어도 "네트워크 엔지니어" 제목에 걸리게, 흔한 직무
+    # 접미사 앞에 와일드카드를 넣는다 (제목만 검색하게 바뀌면서 이런 표기 차이로 놓치는 게 더 아까워짐).
+    keyword = re.sub(r"(?<=\S)(엔지니어|개발자|관리자|담당자|매니저|디자이너|기획자|운영자)", r" \1", keyword)
     return re.sub(r"\s+", "%", keyword)
 
 
-def _query_jobs(column: str, keywords: list, career: str, location: str,
-                exclude_ids: list, limit: int) -> list:
+# job.address는 "서울 강남구 …"/"서울특별시 …"/"경기도 …" 말고도 "성남시 분당구 …"처럼 도 이름 없이
+# 시로만 시작하는 경우가 있어서, 넓은 지역명은 주소에 실제로 쓰이는 이름들로 펼쳐서 찾는다.
+_GYEONGGI_CITIES = [
+    "경기", "성남", "판교", "분당", "수원", "용인", "안양", "고양", "부천", "화성", "평택", "하남",
+    "광명", "과천", "의왕", "군포", "안산", "시흥", "김포", "파주", "의정부", "남양주", "구리",
+]
+_REGION_ALIASES = {
+    "경기": _GYEONGGI_CITIES,
+    "수도권": ["서울", *_GYEONGGI_CITIES, "인천"],
+}
+
+
+def _split_locations(location: str) -> list[str]:
+    """"서울, 경기권" 같은 지역 문자열을 주소 검색어 목록(["서울", "경기", "성남", ...])으로 바꾼다.
+
+    Gemini가 여러 지역을 쉼표/공백으로 이어 붙인 문자열 하나로 넘기는데, 예전엔 그걸 통째로
+    ilike("%서울, 경기%")로 찾아서 항상 0건이었다.
+    """
+    terms = []
+    for part in re.split(r"[,/·\s]+|및|또는", location):
+        part = re.sub(r"[%()*\\\"]", "", part).strip()
+        if part in _REGION_ALIASES:  # "수도권"은 아래에서 "권"을 떼면 "수도"가 돼버려서 먼저 확인
+            terms += _REGION_ALIASES[part]
+            continue
+        part = re.sub(r"(권|지역|쪽|근처|일대)$", "", part)
+        part = re.sub(r"(특별시|광역시|특별자치시|특별자치도|시|도)$", "", part) if len(part) > 2 else part
+        if part:
+            terms += _REGION_ALIASES.get(part, [part])
+    return list(dict.fromkeys(terms))  # 순서 유지 중복 제거
+
+
+def _query_jobs(keywords: list, career: str, locations: list, limit: int) -> list:
+    # 제목에서만 찾는다. 예전엔 제목 결과가 limit보다 적으면 본문(description)에서도 찾아 채웠는데,
+    # 본문엔 "네트워크"/"인프라" 같은 단어가 직무와 상관없이 흔하게 들어가서 "백엔드 엔지니어(Python)"
+    # 같은 무관한 공고가 섞였다 — 적더라도 진짜 관련 공고만 보여주기로 함(2026-10-14).
     query = (
         _db().table("job")
         .select(JOB_COLUMNS)
         .eq("is_closed", False)
-        .or_(",".join(f"{column}.ilike.%{kw}%" for kw in keywords))
+        .or_(",".join(f"title.ilike.%{kw}%" for kw in keywords))
     )
+    # 원티드 career 값엔 "신입"이라는 글자가 아예 없고 "0~1년"/"0~4년"/"0년 이상"처럼 연차 범위로만
+    # 들어온다 — 그래서 "신입 가능" = 최소 연차가 0(= "0"으로 시작), "경력" = 최소 연차가 1 이상.
+    # (예전엔 ilike("career", "신입")이라 신입 조건이 붙으면 항상 0건이었다)
     if career == "신입":
-        query = query.ilike("career", "신입")
+        query = query.ilike("career", "0%")
     elif career == "경력":
-        query = query.not_.ilike("career", "신입")
-    if location:
-        query = query.ilike("address", f"%{location}%")
-    if exclude_ids:
-        query = query.not_.in_("id", exclude_ids)
+        query = query.not_.ilike("career", "0%")
+    if locations:
+        # 위 키워드 or()와 별개의 or() — PostgREST가 둘을 AND로 묶는다(키워드 중 하나 AND 지역 중 하나)
+        query = query.or_(",".join(f"address.ilike.%{loc}%" for loc in locations))
     return query.order("id", desc=True).limit(limit).execute().data or []
 
 
@@ -221,8 +261,10 @@ def search_jobs(keywords: list[str], career: str, location: str) -> dict:
     Args:
         keywords: 공고 제목에서 찾을 검색어 목록. 하나라도 포함되면 결과에 들어간다.
             예: ["네트워크", "Network", "인프라"]
-        career: "신입", "경력" 중 하나. 사용자가 경력 조건을 말하지 않았으면 빈 문자열 "".
-        location: 근무 지역 (예: "서울", "판교", "부산"). 말하지 않았으면 빈 문자열 "".
+        career: "신입", "경력" 중 하나. 사용자가 직접 "신입"/"경력"이라고 말한 경우에만 넣고,
+            말하지 않았으면 빈 문자열 "" (프로필에 경력이 없다고 "신입"으로 추측하지 말 것).
+        location: 근무 지역 (예: "서울", "판교", "부산"). 여러 곳이면 쉼표로 구분 (예: "서울, 경기").
+            사용자가 직접 말한 경우에만 넣고, 말하지 않았으면 빈 문자열 "".
 
     Returns:
         count(찾은 개수)와 jobs(공고 목록: company, title, career, location, due_date, skills, url).
@@ -232,11 +274,7 @@ def search_jobs(keywords: list[str], career: str, location: str) -> dict:
         _last_jobs.set([])
         return {"count": 0, "jobs": []}
 
-    rows = _query_jobs("title", cleaned, career, location, [], MAX_JOBS)
-    # 제목만으로 부족하면 본문(주요 업무/자격 요건 등)에서도 찾아 채운다
-    if len(rows) < MAX_JOBS:
-        rows += _query_jobs("description", cleaned, career, location,
-                            [r["id"] for r in rows], MAX_JOBS - len(rows))
+    rows = _query_jobs(cleaned, career, _split_locations(location), MAX_JOBS)
 
     my_tech_names = _request_ctx.get().get("userTechNames", set())
 

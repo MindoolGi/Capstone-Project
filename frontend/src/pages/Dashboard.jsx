@@ -565,6 +565,8 @@ export default function Dashboard({ onChangePassword, view, onViewChange }) {
       sending={sending}
       awaitingHere={sending && sendingSessionId === activeSessionId}
       onAsk={handleAsk}
+      noMySkills={careerSkills?.length === 0}
+      onGoCareer={() => goTo('career')}
     />
   )
 
@@ -843,7 +845,9 @@ function renderWithLinks(text) {
 
 // 챗봇이 search_jobs로 찾은 공고를 경력 수정(SpecPool) 블록과 같은 느낌의 카드로 보여준다.
 // 숫자 적합도 점수는 안 보여주고(CLAUDE.md 6번), 겹치는 보유 기술명과 회사 태그 같은 사실만 보여준다.
-function ChatJobCards({ jobs }) {
+// noMySkills: 경력 수정에 등록한 기술(usertech)이 0개면 비교할 대상 자체가 없어서 matchedSkills가
+// 항상 비는데, 그걸 "일치하는 기술이 없다"고 보여주면 스펙이 안 맞는 것처럼 오해하게 돼서 따로 안내한다.
+function ChatJobCards({ jobs, noMySkills, onGoCareer }) {
   return (
     <ul className="chat-job-cards">
       {jobs.map((job) => (
@@ -861,9 +865,18 @@ function ChatJobCards({ jobs }) {
           </p>
           <p className="chat-job-card-url">{job.url}</p>
           <p className="chat-job-card-fact">
-            {job.matchedSkills?.length > 0
-              ? `내 스펙과 일치: ${job.matchedSkills.join(', ')}`
-              : '내 등록된 기술과 일치하는 요구 기술은 없어요.'}
+            {job.matchedSkills?.length > 0 ? (
+              `내 스펙과 일치: ${job.matchedSkills.join(', ')}`
+            ) : noMySkills ? (
+              <>
+                등록된 기술이 없어서 비교할 수 없어요.{' '}
+                <button type="button" className="chat-job-card-fact-link" onClick={onGoCareer}>
+                  경력 수정에서 추가하기 →
+                </button>
+              </>
+            ) : (
+              '내 등록된 기술과 일치하는 요구 기술은 없어요.'
+            )}
           </p>
           {job.companyTags?.length > 0 && (
             <div className="chat-job-card-tags">
@@ -880,7 +893,7 @@ function ChatJobCards({ jobs }) {
   )
 }
 
-function Home({ question, setQuestion, messages, sending, awaitingHere, onAsk }) {
+function Home({ question, setQuestion, messages, sending, awaitingHere, onAsk, noMySkills, onGoCareer }) {
   const chatEndRef = useRef(null)
   const inputRef = useRef(null)
 
@@ -925,7 +938,9 @@ function Home({ question, setQuestion, messages, sending, awaitingHere, onAsk })
               <div className={`chat-row ${message.role}${message.error ? ' error' : ''}`} key={i}>
                 <div className="chat-col">
                   <p className="chat-bubble">{renderWithLinks(message.text)}</p>
-                  {message.jobs?.length > 0 && <ChatJobCards jobs={message.jobs} />}
+                  {message.jobs?.length > 0 && (
+                    <ChatJobCards jobs={message.jobs} noMySkills={noMySkills} onGoCareer={onGoCareer} />
+                  )}
                 </div>
               </div>
             ))}
