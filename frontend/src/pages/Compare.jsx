@@ -204,7 +204,10 @@ export default function Compare({ profile, openJobId, onOpenJobIdConsumed, onBac
 
   // resumeIdOverride를 안 주면 지금 드롭다운에 선택된 값(selectedResumeId)을 그대로 쓴다 —
   // 드롭다운 onChange에서는 state 갱신이 비동기라 그 자리에서 바로 못 읽으니 override로 넘긴다.
-  const generate = async (jobId, resumeIdOverride) => {
+  // force=true("다시 분석하기" 버튼)면 항상 Gemini로 새로 분석한다. 그 밖의 경우엔 서버가 지난번과
+  // 입력(공고 요구 기술·내 기술·이력서·자기소개·프로젝트)이 같으면 저장된 결과를 바로 돌려준다
+  // — 목표기업을 열 때마다 매번 2~16초씩 재분석하던 것을 바꾼 것(2026-10-24 속도 개선).
+  const generate = async (jobId, resumeIdOverride, { force = false } = {}) => {
     const resumeId = resumeIdOverride !== undefined ? resumeIdOverride : selectedResumeId
     setGenerating(true)
     setGenerateError('')
@@ -216,7 +219,7 @@ export default function Compare({ profile, openJobId, onOpenJobIdConsumed, onBac
           'Content-Type': 'application/json',
           Authorization: `Bearer ${sessionData.session?.access_token ?? ''}`,
         },
-        body: JSON.stringify({ job_id: jobId, resume_id: resumeId }),
+        body: JSON.stringify({ job_id: jobId, resume_id: resumeId, force }),
       })
       const body = await res.json().catch(() => null)
       if (!res.ok) {
@@ -409,7 +412,7 @@ export default function Compare({ profile, openJobId, onOpenJobIdConsumed, onBac
         )}
 
         <div className="roadmap-detail-actions">
-          <button type="button" onClick={() => generate(activeJobId)} disabled={generating}>
+          <button type="button" onClick={() => generate(activeJobId, undefined, { force: true })} disabled={generating}>
             다시 분석하기
           </button>
           <button

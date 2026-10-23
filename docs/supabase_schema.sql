@@ -546,3 +546,12 @@ alter table calendar_event enable row level security;
 
 create policy "calendar_event_all_own" on calendar_event
   for all using (auth.uid() = user_id) with check (auth.uid() = user_id);
+
+-- =============================================================
+-- 21. 비교분석 결과 재사용용 입력 지문 — 2026-10-24 추가 (속도 개선)
+-- =============================================================
+-- 비교분석 설명을 만들 때 Gemini에 넘긴 입력(공고 요구 기술, 내 기술, 이력서, 자기소개·프로젝트,
+-- 회사 가치 분석, 프롬프트)의 sha256 지문. 목표기업을 다시 열었을 때 지문이 같으면
+-- frontend/api/roadmap.py가 Gemini를 부르지 않고 저장된 설명을 그대로 돌려준다.
+-- 이 컬럼이 없어도 앱은 동작한다(그동안은 열 때마다 새로 분석).
+alter table roadmap_summary add column if not exists input_hash text;

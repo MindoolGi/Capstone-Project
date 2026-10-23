@@ -63,8 +63,10 @@ resume_id가 없으면 기존처럼 전체 마스터 풀을 본다(하위 호환
     두 서버를 동시에 띄워야 한다)
 """
 
+import hashlib
 import json
 import os
+from concurrent.futures import ThreadPoolExecutor
 import sys
 import time
 from functools import lru_cache
@@ -200,9 +202,9 @@ def _gemini(timeout_ms: Optional[int] = None) -> genai.Client:
 # - 한 번 503이 나면 1분 동안은 기본 모델을 건너뛰고 바로 대체 모델을 쓴다(매 호출마다 막힌
 #   모델을 재시도하느라 응답이 57초까지 늘어났던 문제).
 # - 에러 없이 그냥 아주 느리게 응답하는 경우도 있어서(비교분석 1번에 279초 걸린 적 있음) 기본
-#   모델은 MAIN_TIMEOUT_MS 안에 답이 없으면 끊고 대체 모델로 넘어간다(이것도 1분 동안 유지).
+#   모델은 MAIN_TIMEOUT_MS(12초) 안에 답이 없으면 끊고 대체 모델로 넘어간다(이것도 1분 동안 유지).
 # - 대체 모델은 답하기 전 "생각" 단계가 있는 모델이라 느려서 thinking_level을 low로 낮춘다.
-MAIN_TIMEOUT_MS = 25_000
+MAIN_TIMEOUT_MS = 12_000  # 2026-10-24: 25초 → 12초(Gemini 최소 허용 10초). 평소 응답은 2~5초
 FALLBACK_MODEL = os.getenv("GEMINI_FALLBACK_MODEL", "gemini-3-flash-preview")
 _main_model_down_until = 0.0
 
@@ -378,9 +380,11 @@ def _get_or_create_accepted_profile(job_id: int, job: dict) -> str:
         return ""
 
     try:
-        vector = embed(content)
+        # embedding 컬럼은 지금 어디서도 읽지 않아서(2026-10-24 확인) 저장할 때 임베딩을 만들지
+        # 않는다 — 처음 보는 회사의 비교분석이 Gemini 임베딩 호출(약 0.8초)만큼 빨라진다. 나중에
+        # 회사 가치와 이력서를 유사도로 비교할 일이 생기면 그때 embedding이 빈 행만 채우면 된다.
         _db().table("acceptedprofile").insert(
-            {"job_id": job_id, "content": content, "embedding": vector or None}
+            {"job_id": job_id, "content": content, "embedding": None}
         ).execute()
     except Exception as e:
         # 캐싱 저장만 실패한 거라 이번 응답에는 지장 없다 — 다음 요청 때 다시 합성을 시도할 뿐.
@@ -535,10 +539,95 @@ def _explain(analysis: dict, accepted_profile: str = "", narrative: Optional[dic
     return (response.text or "").strip() or "분석 결과를 불러오지 못했어요. 다시 시도해주세요."
 
 
-def generate_roadmap(uid: str, job_id: int, resume_id: Optional[int] = None) -> dict:
+def _input_hash(analysis: dict, accepted_profile: str, narrative: dict) -> str:
+    """비교분석 설명을 만들 때 Gemini에 넘기는 입력 전체의 지문. 이 값이 지난번과 같으면 설명도
+    같은 재료로 만든 것이라 Gemini를 다시 부를 필요가 없다. 프롬프트(SYSTEM_PROMPT)를 고치면
+    지문이 바뀌어서 예전 설명이 자동으로 다시 만들어진다."""
+    payload = {
+        "resume_id": analysis.get("resume_id"),
+        "required": sorted(analysis["required"]),
+        "possessed": sorted(analysis["possessed"]),
+        "gap": sorted(analysis["gap"]),
+        "missing_in_resume": sorted(analysis["missing_in_resume"]),
+        "accepted_profile": accepted_profile or "",
+        "bio": narrative.get("bio") or "",
+        "projects": narrative.get("projects_text") or "",
+        "prompt": SYSTEM_PROMPT,
+    }
+    return hashlib.sha256(json.dumps(payload, ensure_ascii=False, sort_keys=True).encode()).hexdigest()
+
+
+def _load_saved_roadmap(uid: str, job_id: int) -> tuple:
+    """저장된 설명(roadmap_summary)과 체크리스트(roadmap 행)를 읽는다. roadmap_summary.input_hash
+    컬럼이 아직 없는 DB(docs/supabase_schema.sql 21번 미실행)면 (None, [])을 돌려줘서 그냥
+    예전처럼 새로 분석하게 한다."""
+    try:
+        res = (
+            _db()
+            .table("roadmap_summary")
+            .select("explanation, input_hash")
+            .eq("user_id", uid)
+            .eq("job_id", job_id)
+            .maybe_single()
+            .execute()
+        )
+    except Exception as e:
+        print(f"[저장된 비교분석 조회 실패 — 새로 분석] {type(e).__name__}: {e}")
+        return None, []
+    summary = res.data if res else None
+    if not summary:
+        return None, []
+    rows = (
+        _db()
+        .table("roadmap")
+        .select("id, tech_id, step_order, is_completed")
+        .eq("user_id", uid)
+        .eq("job_id", job_id)
+        .execute()
+        .data
+        or []
+    )
+    return summary, rows
+
+
+def _reuse_saved_roadmap(uid: str, job_id: int, analysis: dict, input_hash: str) -> Optional[dict]:
+    """입력 지문이 같고 체크리스트(부족한 기술 목록)도 그대로면 저장된 결과를 그대로 돌려준다.
+    목표기업을 열 때마다 Gemini로 다시 분석하던 것(매번 2~16초)을 입력이 바뀌었을 때만 하도록
+    바꾼 것(2026-10-24, 속도 개선). 완료 체크도 저장된 행 그대로라 유지된다."""
+    summary, rows = _load_saved_roadmap(uid, job_id)
+    if not summary or summary.get("input_hash") != input_hash or not summary.get("explanation"):
+        return None
+    if {row["tech_id"] for row in rows} != set(analysis["gap"]):
+        return None
+    steps = sorted(
+        (
+            {
+                "id": row["id"],
+                "techId": row["tech_id"],
+                "techName": analysis["gap"].get(row["tech_id"], ""),
+                "stepOrder": row["step_order"],
+                "isCompleted": bool(row["is_completed"]),
+            }
+            for row in rows
+        ),
+        key=lambda step: step["stepOrder"],
+    )
+    return {
+        "explanation": summary["explanation"],
+        "steps": steps,
+        "hasRequirements": True,
+        "resumeId": analysis.get("resume_id"),
+        "missingInResume": list(analysis["missing_in_resume"].values()),
+    }
+
+
+def generate_roadmap(uid: str, job_id: int, resume_id: Optional[int] = None, force: bool = False) -> dict:
+    """force=False(목표기업을 열 때)면 입력이 지난번과 같을 때 저장된 결과를 재사용하고,
+    force=True("다시 분석하기" 버튼)면 항상 Gemini로 새로 만든다."""
     resume_id = _resolve_resume_id(uid, resume_id)
     analysis = _gap_analysis(uid, job_id, resume_id)
     has_requirements = bool(analysis["required"])
+    input_hash = None
 
     # 크롤링 과정에서 요구 기술(jobtech)이 아예 안 뽑힌 공고가 꽤 있다(제목에 "Java/Spring"이
     # 있어도 jobtech가 0건인 경우도 흔함) — 이 경우 gap도 항상 비어서, Gemini를 불러
@@ -549,6 +638,11 @@ def generate_roadmap(uid: str, job_id: int, resume_id: Optional[int] = None) -> 
     else:
         accepted_profile = _get_or_create_accepted_profile(job_id, analysis["job"])
         narrative = _user_narrative(uid)
+        input_hash = _input_hash(analysis, accepted_profile, narrative)
+        if not force:
+            saved = _reuse_saved_roadmap(uid, job_id, analysis, input_hash)
+            if saved:
+                return saved
         explanation = _explain(analysis, accepted_profile, narrative)
 
     # 다시 생성하면 이전 로드맵은 교체하되(Spring Boot의 DELETE /roadmap/{jobId}와 같은 정책),
@@ -601,17 +695,23 @@ def generate_roadmap(uid: str, job_id: int, resume_id: Optional[int] = None) -> 
     # 없는 경우)이면 저장할 행 자체가 없다 — explanation은 그래서 steps와 별도로, (user_id,
     # job_id) 기준 1행만 갖는 roadmap_summary에 항상 upsert한다. 이게 없으면 로드맵을 다시 열
     # 때마다 설명이 사라져서 보기만 할 때도 매번 Gemini를 또 불러야 했다(사용자 피드백으로 발견).
+    summary_row = {
+        "user_id": uid,
+        "job_id": job_id,
+        "explanation": explanation,
+        "has_requirements": has_requirements,
+        "resume_id": resume_id,
+        "input_hash": input_hash,
+    }
     try:
-        _db().table("roadmap_summary").upsert(
-            {
-                "user_id": uid,
-                "job_id": job_id,
-                "explanation": explanation,
-                "has_requirements": has_requirements,
-                "resume_id": resume_id,
-            },
-            on_conflict="user_id,job_id",
-        ).execute()
+        try:
+            _db().table("roadmap_summary").upsert(summary_row, on_conflict="user_id,job_id").execute()
+        except Exception as e:
+            if "input_hash" not in str(e):
+                raise
+            # input_hash 컬럼이 아직 없는 DB — 지문 없이 저장(다음에도 재사용 없이 새로 분석될 뿐).
+            summary_row.pop("input_hash")
+            _db().table("roadmap_summary").upsert(summary_row, on_conflict="user_id,job_id").execute()
     except Exception as e:
         # 저장 실패해도 방금 만든 결과는 이번 응답엔 그대로 나간다 — 다음에 다시 열 때만 캐시가 없어서
         # (또는 이번 생성에서는 재생성처럼) 다시 생성해야 하는 정도라 치명적이지 않다.
@@ -719,13 +819,27 @@ def generate_learning_plan(uid: str, job_id: int) -> dict:
     rows_to_insert = []
     step_order = 1
 
-    if tech_by_name:
-        response = _generate_content(
-            model=MODEL,
-            contents=f"부족한 기술 목록: {', '.join(tech_by_name.keys())}",
-            config=types.GenerateContentConfig(system_instruction=LEARNING_PLAN_SYSTEM_PROMPT),
+    # 기술별 학습 계획과 자격증/프로젝트 제안은 서로의 결과가 필요 없어서 Gemini를 동시에 부른다
+    # (2026-10-24 속도 개선 — 예전엔 차례로 불러서 두 응답 시간이 더해졌다: 약 3.1초 + 1.2초).
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        plan_future = (
+            pool.submit(
+                _generate_content,
+                model=MODEL,
+                contents=f"부족한 기술 목록: {', '.join(tech_by_name.keys())}",
+                config=types.GenerateContentConfig(system_instruction=LEARNING_PLAN_SYSTEM_PROMPT),
+            )
+            if tech_by_name
+            else None
         )
-        parsed = _parse_learning_json(response.text or "")
+        suggestions_future = (
+            pool.submit(_generate_cert_project_suggestions, job, accepted_profile) if accepted_profile else None
+        )
+        plan_response = plan_future.result() if plan_future else None
+        suggestions = suggestions_future.result() if suggestions_future else None
+
+    if plan_response is not None:
+        parsed = _parse_learning_json(plan_response.text or "")
         for item in parsed:
             tech_id = tech_by_name.get((item or {}).get("techName"))
             if not tech_id:
@@ -747,8 +861,7 @@ def generate_learning_plan(uid: str, job_id: int) -> dict:
                     )
                     step_order += 1
 
-    if accepted_profile:
-        suggestions = _generate_cert_project_suggestions(job, accepted_profile)
+    if suggestions:
         for category, texts in (
             ("certificate", suggestions["certificates"]),
             ("project", suggestions["projects"]),
@@ -811,6 +924,8 @@ class RoadmapRequest(BaseModel):
     # (docs/supabase_schema.sql 17번 항목). 프론트는 보통 본인 이력서 목록에서만 고르지만,
     # 서버에서도 소유 확인한다(_resolve_resume_id).
     resume_id: Optional[int] = None
+    # True면 입력이 같아도 저장된 결과를 재사용하지 않고 새로 분석("다시 분석하기" 버튼).
+    force: bool = False
 
 
 class RoadmapStep(BaseModel):
@@ -836,7 +951,7 @@ def roadmap_endpoint(req: RoadmapRequest, authorization: Optional[str] = Header(
     # 전혀 못 보여준다(parse-pdf.py에서 같은 패턴의 버그를 먼저 발견해서 고쳤음).
     try:
         uid = _verify_user(authorization)
-        result = generate_roadmap(uid, req.job_id, req.resume_id)
+        result = generate_roadmap(uid, req.job_id, req.resume_id, req.force)
     except HTTPException:
         raise
     except Exception as e:

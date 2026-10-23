@@ -102,9 +102,9 @@ def _gemini(timeout_ms: Optional[int] = None) -> genai.Client:
 # - 한 번 503이 나면 1분 동안은 기본 모델을 건너뛰고 바로 대체 모델을 쓴다(매 호출마다 막힌
 #   모델을 재시도하느라 응답이 57초까지 늘어났던 문제).
 # - 에러 없이 그냥 아주 느리게 응답하는 경우도 있어서(비교분석 1번에 279초 걸린 적 있음) 기본
-#   모델은 MAIN_TIMEOUT_MS 안에 답이 없으면 끊고 대체 모델로 넘어간다(이것도 1분 동안 유지).
+#   모델은 MAIN_TIMEOUT_MS(12초) 안에 답이 없으면 끊고 대체 모델로 넘어간다(이것도 1분 동안 유지).
 # - 대체 모델은 답하기 전 "생각" 단계가 있는 모델이라 느려서 thinking_level을 low로 낮춘다.
-MAIN_TIMEOUT_MS = 25_000
+MAIN_TIMEOUT_MS = 12_000  # 2026-10-24: 25초 → 12초(Gemini 최소 허용 10초). 평소 응답은 2~5초
 FALLBACK_MODEL = os.getenv("GEMINI_FALLBACK_MODEL", "gemini-3-flash-preview")
 _main_model_down_until = 0.0
 
