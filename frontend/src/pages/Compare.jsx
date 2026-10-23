@@ -1,6 +1,7 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { supabase } from '../supabaseClient'
 import { springFetch } from '../springApi.js'
+import { postNdjson } from '../ndjsonStream.js'
 import './Roadmap.css'
 
 // Gemini 응답을 기다리는 동안 보여줄 점 3개짜리 타이핑 인디케이터 — Roadmap.css의
@@ -53,6 +54,7 @@ export default function Compare({ profile, openJobId, onOpenJobIdConsumed, onBac
   const [searchResults, setSearchResults] = useState([])
   const [generating, setGenerating] = useState(false)
   const [generateError, setGenerateError] = useState('')
+  const requestIdRef = useRef(0)
 
   // "내 스펙에 맞는 추천 공고" — match.py(적합도 계산)의 결과를 정렬 순서로만 쓴다.
   // 점수는 API 응답엔 있지만 화면엔 절대 숫자로 안 보여준다(CLAUDE.md 6번 "적합도 점수
@@ -209,44 +211,43 @@ export default function Compare({ profile, openJobId, onOpenJobIdConsumed, onBac
   // — 목표기업을 열 때마다 매번 2~16초씩 재분석하던 것을 바꾼 것(2026-10-24 속도 개선).
   const generate = async (jobId, resumeIdOverride, { force = false } = {}) => {
     const resumeId = resumeIdOverride !== undefined ? resumeIdOverride : selectedResumeId
+    // 스트리밍(2026-10-24): 부족한 기술 체크리스트가 먼저 거의 바로 오고, 설명(COMMENT)은 Gemini가
+    // 쓰는 대로 조각조각 붙는다. 기다리는 동안 다른 목표기업으로 나가면(closeDetail) 늦게 온
+    // 이벤트가 화면을 덮어쓰지 않게 요청 번호로 막는다.
+    const requestId = ++requestIdRef.current
+    const isCurrent = () => requestIdRef.current === requestId
     setGenerating(true)
     setGenerateError('')
     try {
-      const { data: sessionData } = await supabase.auth.getSession()
-      const res = await fetch('/api/roadmap', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${sessionData.session?.access_token ?? ''}`,
-        },
-        body: JSON.stringify({ job_id: jobId, resume_id: resumeId, force }),
+      await postNdjson('/api/roadmap/stream', { job_id: jobId, resume_id: resumeId, force }, (event) => {
+        if (!isCurrent()) return
+        if (event.type === 'steps') {
+          setActiveJobId(jobId)
+          setHasRequirements(event.hasRequirements)
+          setMissingInResume(event.missingInResume ?? [])
+          setSelectedResumeId(event.resumeId ?? null)
+          setSteps(
+            (event.steps ?? []).map((s) => ({
+              id: s.id,
+              step_order: s.stepOrder,
+              is_completed: s.isCompleted,
+              techstack: { name: s.techName },
+            }))
+          )
+          setExplanation('')
+        } else if (event.type === 'text') {
+          setExplanation((prev) => prev + event.delta)
+        } else if (event.type === 'done') {
+          setExplanation(event.explanation)
+        }
       })
-      const body = await res.json().catch(() => null)
-      if (!res.ok) {
-        throw new Error(
-          typeof body?.detail === 'string' ? body.detail : `로드맵 생성에 실패했어요. (HTTP ${res.status})`
-        )
-      }
-
-      setActiveJobId(jobId)
-      setExplanation(body.explanation)
-      setHasRequirements(body.hasRequirements)
-      setMissingInResume(body.missingInResume ?? [])
-      setSelectedResumeId(body.resumeId ?? null)
-      setSteps(
-        (body.steps ?? []).map((s) => ({
-          id: s.id,
-          step_order: s.stepOrder,
-          is_completed: s.isCompleted,
-          techstack: { name: s.techName },
-        }))
-      )
+      if (!isCurrent()) return
       setKeyword('')
       await loadTargets()
     } catch (e) {
-      setGenerateError(e.message)
+      if (isCurrent()) setGenerateError(e.message)
     } finally {
-      setGenerating(false)
+      if (isCurrent()) setGenerating(false)
     }
   }
 
@@ -278,6 +279,8 @@ export default function Compare({ profile, openJobId, onOpenJobIdConsumed, onBac
   }
 
   const closeDetail = () => {
+    requestIdRef.current += 1 // 진행 중인 분석 스트림의 남은 이벤트는 무시
+    setGenerating(false)
     setActiveJobId(null)
     setSteps(null)
     setExplanation('')
@@ -395,6 +398,10 @@ export default function Compare({ profile, openJobId, onOpenJobIdConsumed, onBac
               <div className="roadmap-comment-label">COMMENT</div>
               {explanation ? (
                 <p className="roadmap-comment-text">{explanation}</p>
+              ) : generating ? (
+                <p className="roadmap-comment-placeholder roadmap-loading">
+                  분석 코멘트를 쓰고 있어요<LoadingDots />
+                </p>
               ) : (
                 <p className="roadmap-comment-placeholder">아직 분석 결과가 없어요. "다시 분석하기"를 눌러주세요.</p>
               )}

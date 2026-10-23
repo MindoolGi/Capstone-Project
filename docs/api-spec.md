@@ -172,6 +172,8 @@ access_token>` 헤더가 필요하다(명시된 예외 없음).
 | POST | `/api/chat` | `chat.py` | 8000 |
 | POST | `/api/roadmap` | `roadmap.py` | 8001 |
 | POST | `/api/roadmap/learning` | `roadmap.py` | 8001 |
+| POST | `/api/roadmap/stream` | `roadmap.py` | 8001 |
+| POST | `/api/roadmap/learning/stream` | `roadmap.py` | 8001 |
 | POST | `/api/parse-pdf` | `parse-pdf.py` | 8002 |
 | POST | `/api/match` | `match.py` | 8003 |
 | GET | `/api/match/top` | `match.py` | 8003 |
@@ -248,6 +250,17 @@ AI 챗봇 — 취업 컨설턴트 역할. 채용공고 질문이면 Gemini가 `s
 `stage`는 `category: "tech"`일 때만 채워지고(`certificate`/`project`는 항상 `null`), 예전에
 생성된 행은 이 필드 추가 전이라 `null`일 수 있다 — 프론트는 그 경우 평평한 체크리스트로
 보여준다(하위 호환).
+
+### 스트리밍 버전 `POST /api/roadmap/stream`, `POST /api/roadmap/learning/stream` (2026-10-24)
+
+요청은 각각 `/api/roadmap`, `/api/roadmap/learning`과 같고, 응답 본문이 **NDJSON**(`application/x-ndjson`, 한 줄에
+JSON 이벤트 하나)으로 만들어지는 대로 흘러온다. 화면(`Compare.jsx`, `RecommendedLearning.jsx`)은 이쪽을 쓰고, 기존
+한 번에 받는 API는 테스트·측정 스크립트용으로 그대로 둔다. 화면 쪽 읽기는 `frontend/src/ndjsonStream.js`.
+- 비교분석: `{"type":"steps", "steps", "hasRequirements", "resumeId", "missingInResume"}`(체크리스트, Gemini 없이 바로)
+  → `{"type":"text","delta"}`(설명 조각, 여러 번) → `{"type":"done","explanation"}`. 입력이 지난번과 같으면 steps 다음 바로 done.
+- 추천학습: `{"type":"tech","techName","stages"}`(기술 하나 완성될 때마다) / `{"type":"suggestions","certificates","projects"}`
+  → `{"type":"done","todos"}`(DB 저장 후 최종 목록, 완료 체크용 id 포함). 스트리밍 중 항목은 저장 전이라 체크 불가.
+- 스트림 시작 전 실패(로그인 등)는 HTTP 상태 코드로, 시작 후 실패는 `{"type":"error","detail"}` 줄로 알린다.
 
 ### `POST /api/parse-pdf` (이력서 PDF 분석)
 

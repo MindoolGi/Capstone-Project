@@ -1,6 +1,7 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { supabase } from '../supabaseClient'
 import { springFetch } from '../springApi.js'
+import { postNdjson } from '../ndjsonStream.js'
 import './Roadmap.css'
 import './RecommendedLearning.css'
 
@@ -47,6 +48,7 @@ export default function RecommendedLearning({ profile, onBack }) {
   const [actionError, setActionError] = useState('')
   const [generating, setGenerating] = useState(false)
   const [generateError, setGenerateError] = useState('')
+  const requestIdRef = useRef(0)
 
   // 목표기업 목록은 비교분석과 같은 Spring Boot GET /roadmap/jobs(최근 만든 순)를 쓴다.
   const loadTargets = async () => {
@@ -97,46 +99,66 @@ export default function RecommendedLearning({ profile, onBack }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [profile?.id])
 
+  // 스트리밍(2026-10-24): 기술 하나의 학습 계획이 완성될 때마다 블록이 하나씩 나타난다 — 예전엔
+  // 전부(10초 넘게) 끝나야 한꺼번에 보였다. 스트리밍 중 항목은 아직 DB에 저장 전이라 임시 id
+  // ("tmp-")를 붙이고 체크를 막아두고, 마지막 "done"에서 저장된 목록(진짜 id)으로 바꾼다.
   const generate = async (jobId) => {
+    const requestId = ++requestIdRef.current
+    const isCurrent = () => requestIdRef.current === requestId
+    let tempSeq = 0
+    const toTemp = (category, techName, stage, content) => ({
+      id: `tmp-${tempSeq++}`,
+      tech_id: null,
+      category,
+      stage,
+      content,
+      step_order: tempSeq,
+      is_completed: false,
+      techstack: { name: techName },
+    })
+
     setGenerating(true)
     setGenerateError('')
+    setTodos([])
+    setActiveGroupKey(null) // 다시 만들면 내용이 바뀌니 블록 목록으로 돌아간다
     try {
-      const { data: sessionData } = await supabase.auth.getSession()
-      const res = await fetch('/api/roadmap/learning', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${sessionData.session?.access_token ?? ''}`,
-        },
-        body: JSON.stringify({ job_id: jobId }),
+      await postNdjson('/api/roadmap/learning/stream', { job_id: jobId }, (event) => {
+        if (!isCurrent()) return
+        if (event.type === 'tech') {
+          const items = (event.stages ?? []).flatMap((stage) =>
+            (stage.todos ?? []).map((content) => toTemp('tech', event.techName, stage.stage ?? null, content))
+          )
+          setTodos((prev) => [...(prev ?? []), ...items])
+        } else if (event.type === 'suggestions') {
+          const items = [
+            ...(event.certificates ?? []).map((c) => toTemp('certificate', '', null, c)),
+            ...(event.projects ?? []).map((p) => toTemp('project', '', null, p)),
+          ]
+          setTodos((prev) => [...(prev ?? []), ...items])
+        } else if (event.type === 'done') {
+          setTodos(
+            (event.todos ?? []).map((t) => ({
+              id: t.id,
+              tech_id: t.techId,
+              category: t.category,
+              stage: t.stage,
+              content: t.content,
+              step_order: t.stepOrder,
+              is_completed: t.isCompleted,
+              techstack: { name: t.techName },
+            }))
+          )
+        }
       })
-      const body = await res.json().catch(() => null)
-      if (!res.ok) {
-        throw new Error(
-          typeof body?.detail === 'string' ? body.detail : `학습 계획 생성에 실패했어요. (HTTP ${res.status})`
-        )
-      }
-      setTodos(
-        (body.todos ?? []).map((t) => ({
-          id: t.id,
-          tech_id: t.techId,
-          category: t.category,
-          stage: t.stage,
-          content: t.content,
-          step_order: t.stepOrder,
-          is_completed: t.isCompleted,
-          techstack: { name: t.techName },
-        }))
-      )
-      setActiveGroupKey(null) // 재생성하면 내용이 바뀌니 블록 목록으로 돌아간다
     } catch (e) {
-      setGenerateError(e.message)
+      if (isCurrent()) setGenerateError(e.message)
     } finally {
-      setGenerating(false)
+      if (isCurrent()) setGenerating(false)
     }
   }
 
   const toggleTodo = async (todo) => {
+    if (String(todo.id).startsWith('tmp-')) return // 아직 저장 전(스트리밍 중)인 항목
     const next = !todo.is_completed
     setTodos((prev) => prev.map((t) => (t.id === todo.id ? { ...t, is_completed: next } : t)))
     const { error } = await supabase.from('learning_todo').update({ is_completed: next }).eq('id', todo.id)
@@ -147,6 +169,8 @@ export default function RecommendedLearning({ profile, onBack }) {
   }
 
   const closeJobDetail = () => {
+    requestIdRef.current += 1 // 진행 중인 생성 스트림의 남은 이벤트는 무시
+    setGenerating(false)
     setActiveJobId(null)
     setTodos(null)
     setActiveGroupKey(null)
@@ -223,7 +247,7 @@ export default function RecommendedLearning({ profile, onBack }) {
           <p className="roadmap-empty">
             이 공고는 비교분석에서 뽑아둔 부족한 기술이 없어요. 먼저 "비교분석"에서 분석을 진행해보세요.
           </p>
-        ) : generating ? (
+        ) : generating && todos.length === 0 ? (
           <p className="roadmap-empty roadmap-loading">
             학습 계획을 만들고 있어요<LoadingDots />
           </p>
@@ -250,7 +274,12 @@ export default function RecommendedLearning({ profile, onBack }) {
                     {items.map((todo) => (
                       <li key={todo.id} className={todo.is_completed ? 'roadmap-step done' : 'roadmap-step'}>
                         <label>
-                          <input type="checkbox" checked={todo.is_completed} onChange={() => toggleTodo(todo)} />
+                          <input
+                            type="checkbox"
+                            checked={todo.is_completed}
+                            disabled={String(todo.id).startsWith('tmp-')}
+                            onChange={() => toggleTodo(todo)}
+                          />
                           <span>{todo.content}</span>
                         </label>
                       </li>
@@ -263,7 +292,12 @@ export default function RecommendedLearning({ profile, onBack }) {
                 {activeBlock.items.map((todo) => (
                   <li key={todo.id} className={todo.is_completed ? 'roadmap-step done' : 'roadmap-step'}>
                     <label>
-                      <input type="checkbox" checked={todo.is_completed} onChange={() => toggleTodo(todo)} />
+                      <input
+                            type="checkbox"
+                            checked={todo.is_completed}
+                            disabled={String(todo.id).startsWith('tmp-')}
+                            onChange={() => toggleTodo(todo)}
+                          />
                       <span>{todo.content}</span>
                     </label>
                   </li>
@@ -288,6 +322,12 @@ export default function RecommendedLearning({ profile, onBack }) {
                 )
               })}
             </ul>
+
+            {generating && (
+              <p className="roadmap-empty roadmap-loading">
+                나머지 학습 계획을 만들고 있어요 ({grouped.length}개 기술 완료)<LoadingDots />
+              </p>
+            )}
 
             <div className="roadmap-detail-actions">
               <button type="button" onClick={() => generate(activeJobId)} disabled={generating}>

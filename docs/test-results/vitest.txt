@@ -1,4 +1,4 @@
-# 실행 시각: 2026-10-24 03:30:37 (로컬)
+# 실행 시각: 2026-10-24 06:17:37 (로컬)
 # 명령: cd frontend; npx vitest run --reporter=verbose
 
 
@@ -10,9 +10,14 @@
  ✓ src/techAliases.test.js > normalizeTechName > 별칭표에 없는 이름은 그대로 둔다
  ✓ src/techAliases.test.js > normalizeTechName > 이미 정규화된 이름을 다시 넣어도 결과가 같다
  ✓ src/techAliases.test.js > TECH_ALIASES > 별칭의 결과는 모두 비어 있지 않은 영문/기호 이름이다
+ ✓ src/ndjsonStream.test.js > postNdjson > 줄 중간에서 끊긴 조각도 줄 단위 이벤트로 읽는다
+ ✓ src/ndjsonStream.test.js > postNdjson > 로그인 토큰과 요청 본문을 보낸다
+ ✓ src/ndjsonStream.test.js > postNdjson > error 이벤트를 받으면 그 메시지로 실패한다
+ ✓ src/ndjsonStream.test.js > postNdjson > done 없이 끊기면 실패한다
+ ✓ src/ndjsonStream.test.js > postNdjson > 스트림 시작 전 HTTP 에러는 서버가 준 detail로 실패한다
 
- Test Files  1 passed (1)
-      Tests  6 passed (6)
-   Start at  03:30:41
-   Duration  317ms (transform 15ms, setup 0ms, collect 17ms, tests 3ms, environment 0ms, prepare 92ms)
+ Test Files  2 passed (2)
+      Tests  11 passed (11)
+   Start at  06:17:42
+   Duration  333ms (transform 32ms, setup 0ms, collect 65ms, tests 6ms, environment 0ms, prepare 176ms)
 

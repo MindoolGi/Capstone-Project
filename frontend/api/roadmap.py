@@ -66,16 +66,18 @@ resume_id가 없으면 기존처럼 전체 마스터 풀을 본다(하위 호환
 import hashlib
 import json
 import os
+import queue
+import threading
 from concurrent.futures import ThreadPoolExecutor
 import sys
 import time
 from functools import lru_cache
 from pathlib import Path
-from typing import Optional
+from typing import Iterator, Optional
 
 from dotenv import load_dotenv
 from fastapi import FastAPI, Header, HTTPException, Request
-from fastapi.responses import JSONResponse
+from fastapi.responses import JSONResponse, StreamingResponse
 from google import genai
 from google.genai import types
 from pydantic import BaseModel
@@ -124,7 +126,11 @@ LEARNING_PLAN_SYSTEM_PROMPT = """당신은 Future Drive의 취업 컨설턴트 �
 - "팔로우하기", "찾아보기", "살펴보기"처럼 결과물이 안 남는 수동적인 할 일 대신, 끝나면
   실제로 뭔가 하나 만들어지거나 명확히 이해됐다고 확인할 수 있는 작업으로 쓰세요.
 - 각 할 일은 20~45자 정도의 짧은 한 문장으로 쓰세요.
-- 반드시 아래 JSON 형식으로만 답하세요 — 다른 설명이나 마크다운 코드 블록 표시 없이 JSON만
+"""
+LEARNING_PLAN_RULES = LEARNING_PLAN_SYSTEM_PROMPT
+
+# 한 번에 받는 버전(POST /api/roadmap/learning): 전체를 JSON 배열 하나로.
+LEARNING_PLAN_SYSTEM_PROMPT = LEARNING_PLAN_RULES + """- 반드시 아래 JSON 형식으로만 답하세요 — 다른 설명이나 마크다운 코드 블록 표시 없이 JSON만
   출력하세요.
 
 [{"techName": "기술명", "stages": [
@@ -132,6 +138,14 @@ LEARNING_PLAN_SYSTEM_PROMPT = """당신은 Future Drive의 취업 컨설턴트 �
   {"stage": "실습", "todos": ["할 일1"]},
   {"stage": "미니 프로젝트", "todos": ["할 일1"]}
 ]}, ...]"""
+
+# 스트리밍 버전(POST /api/roadmap/learning/stream): 기술 하나가 끝날 때마다 화면에 바로 보여줄 수
+# 있게, 배열로 감싸지 않고 기술 하나당 JSON 객체 한 줄(NDJSON)로 쓰게 한다.
+LEARNING_PLAN_STREAM_PROMPT = LEARNING_PLAN_RULES + """- 기술 하나당 JSON 객체 하나를 한 줄에 쓰고 줄바꿈으로 구분하세요. 배열([ ])로 감싸지 말고,
+  객체 안에서 줄을 바꾸지 말고, 다른 설명이나 마크다운 코드 블록 표시 없이 그 줄들만 출력하세요.
+
+{"techName": "기술명", "stages": [{"stage": "학습", "todos": ["할 일1", "할 일2"]}, {"stage": "실습", "todos": ["할 일1"]}]}
+{"techName": "다른 기술명", "stages": [...]}"""
 
 # 추천학습 — 자격증/프로젝트 아이디어 추천용(2026-10 추가). jobtech처럼 공고↔자격증을 구조적
 # 으로 비교할 데이터가 없어서 "개수"는 절대 말하지 않고, accepted_profile(회사가 중시하는
@@ -207,27 +221,144 @@ def _gemini(timeout_ms: Optional[int] = None) -> genai.Client:
 MAIN_TIMEOUT_MS = 12_000  # 2026-10-24: 25초 → 12초(Gemini 최소 허용 10초). 평소 응답은 2~5초
 FALLBACK_MODEL = os.getenv("GEMINI_FALLBACK_MODEL", "gemini-3-flash-preview")
 _main_model_down_until = 0.0
+# 대체 모델도 막힐 수 있다 — 무료 티어에선 gemini-3-flash가 하루 20회 한도라 금방 소진된다(2026-10-24
+# 테스트 중 실제로 소진). 대체 모델이 한도 초과/과부하로 실패하면 그 시각까지는 대체 모델을 쓰지 않고
+# 기본 모델을 시간 제한 없이 끝까지 기다린다(느려도 실패보다는 낫다).
+FALLBACK_COOLDOWN_SECONDS = 600
+_fallback_down_until = 0.0
+
+
+def _fallback_usable() -> bool:
+    return time.time() >= _fallback_down_until
+
+
+def _is_unavailable(e: Exception) -> bool:
+    """잠깐 기다리면 풀리는 실패 — 과부하(503), 시간 초과(504), 사용량 한도(429)."""
+    text = str(e)
+    return any(code in text for code in ("503", "UNAVAILABLE", "DEADLINE_EXCEEDED", "429", "RESOURCE_EXHAUSTED"))
+
+
+def _fallback_failed(e: Exception) -> None:
+    global _fallback_down_until, _main_model_down_until
+    _fallback_down_until = time.time() + FALLBACK_COOLDOWN_SECONDS
+    _main_model_down_until = 0.0
+    print(f"[대체 모델 {FALLBACK_MODEL} 사용 불가({type(e).__name__}) — 10분 동안 기본 모델만 사용, 시간 제한 없이 기다림]")
+
+
+def _fallback_config(kwargs: dict):
+    config = kwargs.get("config") or types.GenerateContentConfig()
+    if config.thinking_config is None:
+        config = config.model_copy(update={"thinking_config": types.ThinkingConfig(thinking_level="low")})
+    return config
 
 
 def _generate_content(**kwargs):
     global _main_model_down_until
-    if time.time() >= _main_model_down_until:
+    if time.time() >= _main_model_down_until or not _fallback_usable():
+        # 대체 모델을 못 쓰는 동안엔 시간 제한을 걸어봐야 갈아탈 곳이 없어서, 제한 없이 기다린다.
+        client = _gemini(MAIN_TIMEOUT_MS) if _fallback_usable() else _gemini()
         try:
-            return _gemini(MAIN_TIMEOUT_MS).models.generate_content(**kwargs)
+            return client.models.generate_content(**kwargs)
         except Exception as e:
             # 시간 제한을 넘기면 Gemini가 504 DEADLINE_EXCEEDED로 끊는다(직접 확인함).
             timed_out = "DEADLINE_EXCEEDED" in str(e) or "timeout" in type(e).__name__.lower()
             overloaded = "503" in str(e) or "UNAVAILABLE" in str(e)
-            if kwargs.get("model") == FALLBACK_MODEL or not (timed_out or overloaded):
+            if kwargs.get("model") == FALLBACK_MODEL or not (timed_out or overloaded) or not _fallback_usable():
                 raise
             _main_model_down_until = time.time() + 60
             reason = "응답 지연" if timed_out else "과부하(503)"
             print(f"[{kwargs.get('model')} {reason} — 1분 동안 대체 모델 {FALLBACK_MODEL} 사용]")
 
-    config = kwargs.get("config") or types.GenerateContentConfig()
-    if config.thinking_config is None:
-        config = config.model_copy(update={"thinking_config": types.ThinkingConfig(thinking_level="low")})
-    return _gemini().models.generate_content(**{**kwargs, "model": FALLBACK_MODEL, "config": config})
+    try:
+        return _gemini().models.generate_content(
+            **{**kwargs, "model": FALLBACK_MODEL, "config": _fallback_config(kwargs)}
+        )
+    except Exception as e:
+        if not _is_unavailable(e):
+            raise
+        _fallback_failed(e)
+        return _gemini().models.generate_content(**kwargs)
+
+
+def _drain(chunks: "queue.Queue") -> Iterator[str]:
+    """백그라운드 스레드가 큐에 넣는 스트리밍 조각을 끝날 때까지 꺼낸다."""
+    while True:
+        kind, item = chunks.get()
+        if kind == "end":
+            return
+        if kind == "error":
+            raise item
+        if item.text:
+            yield item.text
+
+
+def _stream_content(**kwargs) -> Iterator[str]:
+    """generate_content의 스트리밍 버전 — 글이 생기는 대로 조각(text)을 내보낸다(2026-10-24).
+
+    평소엔 첫 조각이 0.6초 안팎에 오지만, 가끔 Gemini가 요청을 20~30초씩 붙잡고 있다가 보낸다
+    (직접 측정). 그래서 첫 조각이 MAIN_TIMEOUT_MS 안에 안 오면 대체 모델로 갈아탄다 — 단,
+    대체 모델 전환은 **첫 조각이 오기 전까지만** 한다(글이 나가기 시작한 뒤에 바꾸면 두 모델의
+    글이 섞임). 스트리밍은 전체 생성이 길어서 서버 쪽 시간 제한(_gemini(MAIN_TIMEOUT_MS))을
+    걸면 긴 답이 잘리므로, 제한 없이 부르고 "첫 조각 대기"만 별도 스레드 + 큐로 지켜본다.
+    대체 모델마저 한도/과부하로 막히면 버리지 않고 남겨둔 기본 모델 요청을 끝까지 기다린다."""
+    global _main_model_down_until
+    main_chunks = None
+    if time.time() >= _main_model_down_until or not _fallback_usable():
+        main_chunks = queue.Queue()
+
+        def produce():
+            try:
+                for chunk in _gemini().models.generate_content_stream(**kwargs):
+                    main_chunks.put(("chunk", chunk))
+                main_chunks.put(("end", None))
+            except Exception as e:  # noqa: BLE001 — 받는 쪽에서 종류를 보고 처리
+                main_chunks.put(("error", e))
+
+        threading.Thread(target=produce, daemon=True).start()
+        try:
+            first = main_chunks.get(timeout=MAIN_TIMEOUT_MS / 1000 if _fallback_usable() else None)
+        except queue.Empty:
+            first = ("timeout", None)
+
+        kind, item = first
+        if kind == "end":
+            return
+        if kind == "chunk":
+            if item.text:
+                yield item.text
+            yield from _drain(main_chunks)
+            return
+        if kind == "error":
+            if kwargs.get("model") == FALLBACK_MODEL or not _is_unavailable(item) or not _fallback_usable():
+                raise item
+            main_chunks = None  # 실패한 요청이라 기다릴 게 없음
+        _main_model_down_until = time.time() + 60
+        reason = "응답 지연" if kind == "timeout" else "과부하(503)"
+        print(f"[{kwargs.get('model')} {reason} — 1분 동안 대체 모델 {FALLBACK_MODEL} 사용(스트리밍)]")
+
+    try:
+        fallback = iter(
+            _gemini().models.generate_content_stream(
+                **{**kwargs, "model": FALLBACK_MODEL, "config": _fallback_config(kwargs)}
+            )
+        )
+        first_chunk = next(fallback, None)
+    except Exception as e:
+        if not _is_unavailable(e):
+            raise
+        _fallback_failed(e)
+        if main_chunks is not None:
+            yield from _drain(main_chunks)  # 아직 진행 중인 기본 모델 요청을 끝까지 기다림
+        else:
+            for chunk in _gemini().models.generate_content_stream(**kwargs):
+                if chunk.text:
+                    yield chunk.text
+        return
+    if first_chunk is not None and first_chunk.text:
+        yield first_chunk.text
+    for chunk in fallback:
+        if chunk.text:
+            yield chunk.text
 
 
 @lru_cache
@@ -513,14 +644,18 @@ def _user_narrative(uid: str) -> dict:
     return {"bio": bio.strip(), "projects_text": projects_text.strip()}
 
 
-def _explain(analysis: dict, accepted_profile: str = "", narrative: Optional[dict] = None) -> str:
+EXPLAIN_FAILED_MESSAGE = "분석 결과를 불러오지 못했어요. 다시 시도해주세요."
+NO_REQUIREMENTS_MESSAGE = "이 공고는 요구 기술 정보가 등록돼 있지 않아서 비교 분석을 할 수 없어요. 다른 공고를 선택해보세요."
+
+
+def _explain_prompt(analysis: dict, accepted_profile: str = "", narrative: Optional[dict] = None) -> str:
     required_names = list(analysis["required"].values())
     possessed_names = list(analysis["possessed"].values())
     gap_names = list(analysis["gap"].values())
     missing_in_resume_names = list(analysis["missing_in_resume"].values())
     narrative = narrative or {}
 
-    prompt = f"""목표 공고: {analysis['company_name']} - {analysis['job_title']}
+    return f"""목표 공고: {analysis['company_name']} - {analysis['job_title']}
 공고가 요구하는 기술: {', '.join(required_names) or '명시된 기술 없음'}
 지원자가 이미 갖춘 기술: {', '.join(possessed_names) or '없음'}
 부족한 기술: {', '.join(gap_names) or '없음 (요구 기술을 이미 모두 갖췄어요)'}
@@ -531,12 +666,22 @@ def _explain(analysis: dict, accepted_profile: str = "", narrative: Optional[dic
 지원자의 프로젝트:
 {narrative.get('projects_text') or '없음'}"""
 
+
+def _explain(analysis: dict, accepted_profile: str = "", narrative: Optional[dict] = None) -> str:
     response = _generate_content(
         model=MODEL,
-        contents=prompt,
+        contents=_explain_prompt(analysis, accepted_profile, narrative),
         config=types.GenerateContentConfig(system_instruction=SYSTEM_PROMPT),
     )
-    return (response.text or "").strip() or "분석 결과를 불러오지 못했어요. 다시 시도해주세요."
+    return (response.text or "").strip() or EXPLAIN_FAILED_MESSAGE
+
+
+def _explain_stream(analysis: dict, accepted_profile: str = "", narrative: Optional[dict] = None) -> Iterator[str]:
+    yield from _stream_content(
+        model=MODEL,
+        contents=_explain_prompt(analysis, accepted_profile, narrative),
+        config=types.GenerateContentConfig(system_instruction=SYSTEM_PROMPT),
+    )
 
 
 def _input_hash(analysis: dict, accepted_profile: str, narrative: dict) -> str:
@@ -621,33 +766,12 @@ def _reuse_saved_roadmap(uid: str, job_id: int, analysis: dict, input_hash: str)
     }
 
 
-def generate_roadmap(uid: str, job_id: int, resume_id: Optional[int] = None, force: bool = False) -> dict:
-    """force=False(목표기업을 열 때)면 입력이 지난번과 같을 때 저장된 결과를 재사용하고,
-    force=True("다시 분석하기" 버튼)면 항상 Gemini로 새로 만든다."""
-    resume_id = _resolve_resume_id(uid, resume_id)
-    analysis = _gap_analysis(uid, job_id, resume_id)
-    has_requirements = bool(analysis["required"])
-    input_hash = None
+def _save_roadmap_steps(uid: str, job_id: int, analysis: dict) -> list[dict]:
+    """부족한 기술(gap)을 체크리스트(roadmap 행)로 교체 저장하고 화면용 steps를 돌려준다.
 
-    # 크롤링 과정에서 요구 기술(jobtech)이 아예 안 뽑힌 공고가 꽤 있다(제목에 "Java/Spring"이
-    # 있어도 jobtech가 0건인 경우도 흔함) — 이 경우 gap도 항상 비어서, Gemini를 불러
-    # "다 갖추셨어요!"라고 잘못 설명하게 두면 안 된다(실제로는 "비교할 데이터가 없다"가 맞는
-    # 상황). Gemini 호출 자체를 건너뛰고 솔직한 안내만 돌려준다 — 토큰도 아낌.
-    if not has_requirements:
-        explanation = "이 공고는 요구 기술 정보가 등록돼 있지 않아서 비교 분석을 할 수 없어요. 다른 공고를 선택해보세요."
-    else:
-        accepted_profile = _get_or_create_accepted_profile(job_id, analysis["job"])
-        narrative = _user_narrative(uid)
-        input_hash = _input_hash(analysis, accepted_profile, narrative)
-        if not force:
-            saved = _reuse_saved_roadmap(uid, job_id, analysis, input_hash)
-            if saved:
-                return saved
-        explanation = _explain(analysis, accepted_profile, narrative)
-
-    # 다시 생성하면 이전 로드맵은 교체하되(Spring Boot의 DELETE /roadmap/{jobId}와 같은 정책),
-    # 완료 체크(is_completed)는 같은 기술이면 그대로 이어간다 — 안 그러면 "목표기업을 열
-    # 때마다 자동으로 다시 분석"(사용자 요청)할 때마다 체크 표시가 매번 초기화돼버린다.
+    다시 생성하면 이전 로드맵은 교체하되(DELETE /roadmap/{jobId}와 같은 정책), 완료 체크
+    (is_completed)는 같은 기술이면 그대로 이어간다 — 안 그러면 다시 분석할 때마다 체크 표시가
+    초기화된다."""
     old_completed_tech_ids = {
         row["tech_id"]
         for row in (
@@ -665,36 +789,40 @@ def generate_roadmap(uid: str, job_id: int, resume_id: Optional[int] = None, for
     _db().table("roadmap").delete().eq("user_id", uid).eq("job_id", job_id).execute()
 
     gap_items = list(analysis["gap"].items())  # [(tech_id, name), ...]
-    steps = []
-    if gap_items:
-        rows = [
-            {
-                "user_id": uid,
-                "job_id": job_id,
-                "tech_id": tech_id,
-                "step_order": i + 1,
-                "is_completed": tech_id in old_completed_tech_ids,
-            }
-            for i, (tech_id, _name) in enumerate(gap_items)
-        ]
-        inserted = _db().table("roadmap").insert(rows).execute().data or []
-        name_by_tech_id = dict(gap_items)
-        steps = [
-            {
-                "id": row["id"],
-                "techId": row["tech_id"],
-                "techName": name_by_tech_id.get(row["tech_id"], ""),
-                "stepOrder": row["step_order"],
-                "isCompleted": row["is_completed"],
-            }
-            for row in inserted
-        ]
-        steps.sort(key=lambda s: s["stepOrder"])
+    if not gap_items:
+        return []
+    rows = [
+        {
+            "user_id": uid,
+            "job_id": job_id,
+            "tech_id": tech_id,
+            "step_order": i + 1,
+            "is_completed": tech_id in old_completed_tech_ids,
+        }
+        for i, (tech_id, _name) in enumerate(gap_items)
+    ]
+    inserted = _db().table("roadmap").insert(rows).execute().data or []
+    name_by_tech_id = dict(gap_items)
+    steps = [
+        {
+            "id": row["id"],
+            "techId": row["tech_id"],
+            "techName": name_by_tech_id.get(row["tech_id"], ""),
+            "stepOrder": row["step_order"],
+            "isCompleted": row["is_completed"],
+        }
+        for row in inserted
+    ]
+    steps.sort(key=lambda s: s["stepOrder"])
+    return steps
 
-    # roadmap(체크리스트)은 기술 1건당 1행이라 steps가 0건(이미 다 갖췄거나 요구 기술 정보가
-    # 없는 경우)이면 저장할 행 자체가 없다 — explanation은 그래서 steps와 별도로, (user_id,
-    # job_id) 기준 1행만 갖는 roadmap_summary에 항상 upsert한다. 이게 없으면 로드맵을 다시 열
-    # 때마다 설명이 사라져서 보기만 할 때도 매번 Gemini를 또 불러야 했다(사용자 피드백으로 발견).
+
+def _save_roadmap_summary(
+    uid: str, job_id: int, explanation: str, has_requirements: bool, resume_id: Optional[int], input_hash: Optional[str]
+) -> None:
+    """설명은 체크리스트와 별도로 (user_id, job_id) 1행인 roadmap_summary에 항상 upsert한다 —
+    steps가 0건이어도(이미 다 갖췄거나 요구 기술 정보가 없음) 설명은 남아야 해서. 이게 없던
+    때는 다시 열 때마다 설명이 사라져 매번 Gemini를 불러야 했다(사용자 피드백으로 발견)."""
     summary_row = {
         "user_id": uid,
         "job_id": job_id,
@@ -713,17 +841,73 @@ def generate_roadmap(uid: str, job_id: int, resume_id: Optional[int] = None, for
             summary_row.pop("input_hash")
             _db().table("roadmap_summary").upsert(summary_row, on_conflict="user_id,job_id").execute()
     except Exception as e:
-        # 저장 실패해도 방금 만든 결과는 이번 응답엔 그대로 나간다 — 다음에 다시 열 때만 캐시가 없어서
-        # (또는 이번 생성에서는 재생성처럼) 다시 생성해야 하는 정도라 치명적이지 않다.
+        # 저장 실패해도 방금 만든 결과는 이번 응답엔 그대로 나간다 — 다음에 다시 열 때 새로 분석될 뿐.
         print(f"[roadmap_summary 저장 실패] {type(e).__name__}: {e}")
 
-    return {
-        "explanation": explanation,
-        "steps": steps,
+
+def _roadmap_events(
+    uid: str, job_id: int, resume_id: Optional[int] = None, force: bool = False, stream: bool = False
+) -> Iterator[dict]:
+    """비교분석을 단계별 이벤트로 만든다 — 스트리밍 API는 이걸 한 줄씩 그대로 보내고, 한 번에
+    받는 API(generate_roadmap)는 모아서 하나로 돌려준다.
+
+        {"type": "steps", "steps": [...], "hasRequirements", "resumeId", "missingInResume"}
+            → 부족한 기술 체크리스트. Gemini 없이 DB만으로 나와서 거의 바로(0.3초 안팎) 보낸다.
+        {"type": "text", "delta": "..."}   → (stream=True일 때만) 설명 글이 생기는 대로 조각
+        {"type": "done", "explanation": "..."}  → 완성된 설명(저장까지 끝난 뒤)
+
+    force=False(목표기업을 열 때)면 입력 지문이 지난번과 같을 때 저장된 결과를 그대로 쓰고,
+    force=True("다시 분석하기")면 항상 새로 만든다."""
+    resume_id = _resolve_resume_id(uid, resume_id)
+    analysis = _gap_analysis(uid, job_id, resume_id)
+    has_requirements = bool(analysis["required"])
+    meta = {
         "hasRequirements": has_requirements,
         "resumeId": resume_id,
         "missingInResume": list(analysis["missing_in_resume"].values()),
     }
+
+    # 크롤링 과정에서 요구 기술(jobtech)이 아예 안 뽑힌 공고가 꽤 있다 — 이 경우 gap도 항상 비어서
+    # Gemini가 "다 갖추셨어요!"라고 잘못 설명하게 두면 안 된다(실제로는 "비교할 데이터가 없다").
+    # Gemini 호출 자체를 건너뛰고 솔직한 안내만 돌려준다 — 토큰도 아낌.
+    if not has_requirements:
+        yield {"type": "steps", "steps": _save_roadmap_steps(uid, job_id, analysis), **meta}
+        _save_roadmap_summary(uid, job_id, NO_REQUIREMENTS_MESSAGE, False, resume_id, None)
+        yield {"type": "done", "explanation": NO_REQUIREMENTS_MESSAGE}
+        return
+
+    accepted_profile = _get_or_create_accepted_profile(job_id, analysis["job"])
+    narrative = _user_narrative(uid)
+    input_hash = _input_hash(analysis, accepted_profile, narrative)
+    if not force:
+        saved = _reuse_saved_roadmap(uid, job_id, analysis, input_hash)
+        if saved:
+            yield {"type": "steps", "steps": saved["steps"], **meta}
+            yield {"type": "done", "explanation": saved["explanation"]}
+            return
+
+    yield {"type": "steps", "steps": _save_roadmap_steps(uid, job_id, analysis), **meta}
+    if stream:
+        parts = []
+        for delta in _explain_stream(analysis, accepted_profile, narrative):
+            parts.append(delta)
+            yield {"type": "text", "delta": delta}
+        explanation = "".join(parts).strip() or EXPLAIN_FAILED_MESSAGE
+    else:
+        explanation = _explain(analysis, accepted_profile, narrative)
+    _save_roadmap_summary(uid, job_id, explanation, True, resume_id, input_hash)
+    yield {"type": "done", "explanation": explanation}
+
+
+def generate_roadmap(uid: str, job_id: int, resume_id: Optional[int] = None, force: bool = False) -> dict:
+    """한 번에 받는 버전(POST /api/roadmap) — _roadmap_events를 모아서 하나로 돌려준다."""
+    result: dict = {}
+    for event in _roadmap_events(uid, job_id, resume_id, force):
+        if event["type"] == "steps":
+            result.update({k: v for k, v in event.items() if k != "type"})
+        elif event["type"] == "done":
+            result["explanation"] = event["explanation"]
+    return result
 
 
 def _parse_learning_json(text: str) -> list[dict]:
@@ -766,33 +950,21 @@ def _generate_cert_project_suggestions(job: dict, accepted_profile: str) -> dict
     }
 
 
-def generate_learning_plan(uid: str, job_id: int) -> dict:
-    """비교분석(roadmap 테이블)에 이미 저장된 부족한 기술 목록을 바탕으로, 기술마다 구체적인
-    학습 할 일을(category='tech') Gemini로 만든다. 여기에 더해, 이 회사/직무가 중시하는 가치
-    (acceptedprofile, 비교분석이 이미 합성해둔 걸 재사용)에 근거해 자격증/프로젝트 아이디어도
-    (category='certificate'/'project') 질적으로 제안한다(2026-10 추가 — 사용자 요청: "결국
-    이력서를 회사가 합격할만하게 만들어줘야 하는데 자격증이나 프로젝트 경험을 생성하자").
-    roadmap 자체를 다시 분석하지 않는다 — "무엇이 부족한지"는 비교분석의 역할이고, 여기는
-    "어떻게 준비하면 좋을지"만 맡는다. 그래서 비교분석을 먼저 돌려야 의미가 있다.
-    """
-    gap_res = (
-        _db()
-        .table("roadmap")
-        .select("tech_id, techstack(name)")
-        .eq("user_id", uid)
-        .eq("job_id", job_id)
-        .execute()
+def _learning_inputs(uid: str, job_id: int) -> tuple:
+    """추천학습 재료: (부족한 기술 {이름: tech_id}, 공고, 회사가 중시하는 가치). 부족한 기술은
+    비교분석이 저장해둔 roadmap 행에서 읽는다 — 여기서 갭 분석을 다시 하지 않는다."""
+    gap_rows = (
+        _db().table("roadmap").select("tech_id, techstack(name)").eq("user_id", uid).eq("job_id", job_id).execute().data
+        or []
     )
-    gap_rows = gap_res.data or []
-
     tech_by_name: dict[str, int] = {}
     for row in gap_rows:
         name = (row.get("techstack") or {}).get("name")
         if name:
             tech_by_name[name] = row["tech_id"]
 
-    # 자격증/프로젝트 제안용으로 공고 정보 + accepted_profile을 가져온다 — 캐시만 조회하는
-    # _get_or_create_accepted_profile이라 비교분석에서 이미 합성해뒀으면 Gemini 재호출 없음.
+    # 자격증/프로젝트 제안용으로 공고 정보 + accepted_profile을 가져온다 — 비교분석에서 이미
+    # 합성해뒀으면 캐시만 읽어서 Gemini 재호출 없음.
     job = None
     accepted_profile = ""
     try:
@@ -809,15 +981,93 @@ def generate_learning_plan(uid: str, job_id: int) -> dict:
             accepted_profile = _get_or_create_accepted_profile(job_id, job)
     except Exception as e:
         print(f"[추천학습 공고 조회 실패] {type(e).__name__}: {e}")
+    return tech_by_name, job, accepted_profile
 
-    # 둘 다 만들 재료가 없으면(부족한 기술도 없고 회사 분석도 없음) Gemini를 부르지 않고
-    # 바로 빈 목록을 돌려준다(토큰도 아낌).
+
+def _plan_rows(uid: str, job_id: int, tech_by_name: dict, plan_items: list, start_order: int = 1) -> list[dict]:
+    rows = []
+    step_order = start_order
+    for item in plan_items:
+        tech_id = tech_by_name.get((item or {}).get("techName"))
+        if not tech_id:
+            continue  # Gemini가 목록에 없는 이름을 냈거나 살짝 다르게 썼으면 조용히 건너뜀
+        for stage_item in item.get("stages") or []:
+            stage = ((stage_item or {}).get("stage") or "").strip() or None
+            for todo_text in (stage_item or {}).get("todos") or []:
+                rows.append(
+                    {
+                        "user_id": uid,
+                        "job_id": job_id,
+                        "tech_id": tech_id,
+                        "category": "tech",
+                        "stage": stage,
+                        "content": todo_text,
+                        "step_order": step_order,
+                        "is_completed": False,
+                    }
+                )
+                step_order += 1
+    return rows
+
+
+def _suggestion_rows(uid: str, job_id: int, suggestions: Optional[dict], start_order: int) -> list[dict]:
+    rows = []
+    step_order = start_order
+    for category, texts in (
+        ("certificate", (suggestions or {}).get("certificates") or []),
+        ("project", (suggestions or {}).get("projects") or []),
+    ):
+        for text in texts:
+            rows.append(
+                {
+                    "user_id": uid,
+                    "job_id": job_id,
+                    "tech_id": None,
+                    "category": category,
+                    "stage": None,
+                    "content": text,
+                    "step_order": step_order,
+                    "is_completed": False,
+                }
+            )
+            step_order += 1
+    return rows
+
+
+def _save_learning(uid: str, job_id: int, rows: list[dict], tech_by_name: dict) -> list[dict]:
+    """이전 학습 계획을 교체 저장하고(roadmap/roadmap_summary와 같은 정책) 화면용 todos를 돌려준다."""
+    _db().table("learning_todo").delete().eq("user_id", uid).eq("job_id", job_id).execute()
+    if not rows:
+        return []
+    inserted = _db().table("learning_todo").insert(rows).execute().data or []
+    name_by_tech_id = {tid: name for name, tid in tech_by_name.items()}
+    todos = [
+        {
+            "id": row["id"],
+            "techId": row["tech_id"],
+            "techName": name_by_tech_id.get(row["tech_id"], "") if row["tech_id"] else "",
+            "category": row["category"],
+            "stage": row.get("stage"),
+            "content": row["content"],
+            "stepOrder": row["step_order"],
+            "isCompleted": row["is_completed"],
+        }
+        for row in inserted
+    ]
+    todos.sort(key=lambda t: t["stepOrder"])
+    return todos
+
+
+def generate_learning_plan(uid: str, job_id: int) -> dict:
+    """한 번에 받는 버전(POST /api/roadmap/learning). 부족한 기술마다 학습 할 일(category='tech')을,
+    그리고 회사가 중시하는 가치(acceptedprofile)에 근거해 자격증/프로젝트 아이디어(category=
+    'certificate'/'project')를 만든다. "무엇이 부족한지"는 비교분석의 역할이고 여기는 "어떻게
+    준비할지"만 맡아서, 비교분석을 먼저 돌려야 의미가 있다."""
+    tech_by_name, job, accepted_profile = _learning_inputs(uid, job_id)
+
+    # 둘 다 만들 재료가 없으면 Gemini를 부르지 않고 바로 빈 목록(토큰도 아낌).
     if not tech_by_name and not accepted_profile:
-        _db().table("learning_todo").delete().eq("user_id", uid).eq("job_id", job_id).execute()
-        return {"todos": []}
-
-    rows_to_insert = []
-    step_order = 1
+        return {"todos": _save_learning(uid, job_id, [], tech_by_name)}
 
     # 기술별 학습 계획과 자격증/프로젝트 제안은 서로의 결과가 필요 없어서 Gemini를 동시에 부른다
     # (2026-10-24 속도 개선 — 예전엔 차례로 불러서 두 응답 시간이 더해졌다: 약 3.1초 + 1.2초).
@@ -838,72 +1088,131 @@ def generate_learning_plan(uid: str, job_id: int) -> dict:
         plan_response = plan_future.result() if plan_future else None
         suggestions = suggestions_future.result() if suggestions_future else None
 
-    if plan_response is not None:
-        parsed = _parse_learning_json(plan_response.text or "")
-        for item in parsed:
-            tech_id = tech_by_name.get((item or {}).get("techName"))
-            if not tech_id:
-                continue  # Gemini가 목록에 없는 이름을 냈거나 살짝 다르게 썼으면 조용히 건너뜀
-            for stage_item in item.get("stages") or []:
-                stage = ((stage_item or {}).get("stage") or "").strip() or None
-                for todo_text in (stage_item or {}).get("todos") or []:
-                    rows_to_insert.append(
-                        {
-                            "user_id": uid,
-                            "job_id": job_id,
-                            "tech_id": tech_id,
-                            "category": "tech",
-                            "stage": stage,
-                            "content": todo_text,
-                            "step_order": step_order,
-                            "is_completed": False,
-                        }
-                    )
-                    step_order += 1
+    plan_items = _parse_learning_json(plan_response.text or "") if plan_response is not None else []
+    rows = _plan_rows(uid, job_id, tech_by_name, plan_items)
+    rows += _suggestion_rows(uid, job_id, suggestions, len(rows) + 1)
+    return {"todos": _save_learning(uid, job_id, rows, tech_by_name)}
 
-    if suggestions:
-        for category, texts in (
-            ("certificate", suggestions["certificates"]),
-            ("project", suggestions["projects"]),
-        ):
-            for text in texts:
-                rows_to_insert.append(
-                    {
-                        "user_id": uid,
-                        "job_id": job_id,
-                        "tech_id": None,
-                        "category": category,
-                        "stage": None,
-                        "content": text,
-                        "step_order": step_order,
-                        "is_completed": False,
-                    }
-                )
-                step_order += 1
 
-    # 다시 생성하면 이전 학습 계획은 교체한다(roadmap/roadmap_summary와 같은 정책).
-    _db().table("learning_todo").delete().eq("user_id", uid).eq("job_id", job_id).execute()
+def _parse_json_line(text: str) -> list[dict]:
+    """JSON 한 줄(또는 여러 줄을 이어 붙인 덩어리)에서 객체를 꺼낸다. 모델이 지시를 어기고 배열로
+    감싸거나 줄 끝에 쉼표를 붙여도 읽히게, 바깥 [ ] 와 끝 쉼표를 떼고 한 번 더 시도한다."""
+    text = text.strip()
+    for candidate in (text, text.rstrip(",").lstrip("[").rstrip("]").strip().rstrip(",")):
+        try:
+            value = json.loads(candidate)
+        except ValueError:
+            continue
+        items = value if isinstance(value, list) else [value]
+        return [v for v in items if isinstance(v, dict)]
+    return []
 
-    todos = []
-    if rows_to_insert:
-        inserted = _db().table("learning_todo").insert(rows_to_insert).execute().data or []
-        name_by_tech_id = {tid: name for name, tid in tech_by_name.items()}
-        todos = [
-            {
-                "id": row["id"],
-                "techId": row["tech_id"],
-                "techName": name_by_tech_id.get(row["tech_id"], "") if row["tech_id"] else "",
-                "category": row["category"],
-                "stage": row.get("stage"),
-                "content": row["content"],
-                "stepOrder": row["step_order"],
-                "isCompleted": row["is_completed"],
-            }
-            for row in inserted
-        ]
-        todos.sort(key=lambda t: t["stepOrder"])
 
-    return {"todos": todos}
+class _JsonLineReader:
+    """스트리밍으로 조각조각 들어오는 글을 줄 단위로 모아서, 완성된 JSON 객체만 꺼낸다.
+    모델이 객체 하나를 여러 줄에 걸쳐 쓰면 이어 붙여서 다시 시도한다."""
+
+    def __init__(self):
+        self.buffer = ""
+        self.pending = ""
+
+    def feed(self, text: str) -> list[dict]:
+        self.buffer += text
+        items = []
+        while "\n" in self.buffer:
+            line, self.buffer = self.buffer.split("\n", 1)
+            items += self._line(line)
+        return items
+
+    def finish(self) -> list[dict]:
+        items = self._line(self.buffer)
+        self.buffer = ""
+        return items
+
+    def _line(self, line: str) -> list[dict]:
+        line = line.strip()
+        if not line or line.startswith("```") or line in ("[", "]"):
+            return []
+        if self.pending:
+            items = _parse_json_line(line)
+            if items:  # 앞에 덜 끝난 덩어리가 있어도 이 줄이 혼자 완성된 객체면 그걸 쓴다
+                self.pending = ""
+                return items
+        self.pending = f"{self.pending}\n{line}" if self.pending else line
+        items = _parse_json_line(self.pending)
+        if items:
+            self.pending = ""
+        return items
+
+
+def _learning_events(uid: str, job_id: int) -> Iterator[dict]:
+    """추천학습 스트리밍(POST /api/roadmap/learning/stream)용 이벤트 생성기.
+
+        {"type": "tech", "techName": "...", "stages": [...]}   → 기술 하나의 학습 계획이 완성될 때마다
+        {"type": "suggestions", "certificates": [...], "projects": [...]}  → 자격증/프로젝트 제안(동시 생성)
+        {"type": "done", "todos": [...]}  → DB 저장까지 끝난 최종 목록(완료 체크용 id 포함)
+
+    10초 넘게 걸리던 화면이 첫 기술부터 몇 초 만에 채워지기 시작한다(2026-10-24)."""
+    tech_by_name, job, accepted_profile = _learning_inputs(uid, job_id)
+    if not tech_by_name and not accepted_profile:
+        yield {"type": "done", "todos": _save_learning(uid, job_id, [], tech_by_name)}
+        return
+
+    plan_items: list[dict] = []
+    suggestions = None
+    pool = ThreadPoolExecutor(max_workers=1)
+    suggestions_future = (
+        pool.submit(_generate_cert_project_suggestions, job, accepted_profile) if accepted_profile else None
+    )
+
+    def suggestions_event(result):
+        return {"type": "suggestions", "certificates": result["certificates"], "projects": result["projects"]}
+
+    def accept(item):
+        if tech_by_name.get(item.get("techName")) and item["techName"] not in {p["techName"] for p in plan_items}:
+            plan_items.append(item)
+            return {"type": "tech", "techName": item["techName"], "stages": item.get("stages") or []}
+        return None
+
+    try:
+        if tech_by_name:
+            reader = _JsonLineReader()
+            full_text = []
+            for delta in _stream_content(
+                model=MODEL,
+                contents=f"부족한 기술 목록: {', '.join(tech_by_name.keys())}",
+                config=types.GenerateContentConfig(system_instruction=LEARNING_PLAN_STREAM_PROMPT),
+            ):
+                full_text.append(delta)
+                for item in reader.feed(delta):
+                    event = accept(item)
+                    if event:
+                        yield event
+                if suggestions_future and suggestions is None and suggestions_future.done():
+                    suggestions = suggestions_future.result()
+                    yield suggestions_event(suggestions)
+            for item in reader.finish():
+                event = accept(item)
+                if event:
+                    yield event
+            if not plan_items and full_text:
+                # 모델이 형식을 무시하고 여러 줄짜리 배열로 썼으면 끝에서 통째로 한 번 더 읽어본다.
+                try:
+                    for item in _parse_learning_json("".join(full_text)):
+                        event = accept(item or {})
+                        if event:
+                            yield event
+                except ValueError:
+                    pass
+        if suggestions_future and suggestions is None:
+            suggestions = suggestions_future.result()
+            yield suggestions_event(suggestions)
+    finally:
+        pool.shutdown(wait=False)
+
+    rows = _plan_rows(uid, job_id, tech_by_name, plan_items)
+    rows += _suggestion_rows(uid, job_id, suggestions, len(rows) + 1)
+    yield {"type": "done", "todos": _save_learning(uid, job_id, rows, tech_by_name)}
 
 
 # ---------------------------------------------------------------------------
@@ -986,6 +1295,49 @@ def learning_endpoint(req: RoadmapRequest, authorization: Optional[str] = Header
         print(f"[추천학습 생성 실패] {type(e).__name__}: {e}")
         raise HTTPException(status_code=502, detail="학습 계획 생성에 실패했어요. 잠시 후 다시 시도해주세요.")
     return LearningPlanResponse(**result)
+
+
+# ---------------------------------------------------------------------------
+# 스트리밍 버전 (2026-10-24) — 응답 본문을 NDJSON(한 줄에 JSON 이벤트 하나)으로 흘려보낸다.
+# 기존 POST /api/roadmap, /api/roadmap/learning은 그대로 두고(테스트·측정 스크립트가 씀) 화면만 이쪽을 쓴다.
+# 스트림이 이미 시작된 뒤엔 HTTP 상태 코드를 바꿀 수 없어서, 그 뒤의 실패는 {"type": "error"} 줄로 알린다.
+# ---------------------------------------------------------------------------
+def _ndjson_response(make_events, failure_detail: str, label: str) -> StreamingResponse:
+    def body():
+        try:
+            for event in make_events():
+                yield json.dumps(event, ensure_ascii=False) + "\n"
+        except HTTPException as e:
+            yield json.dumps({"type": "error", "detail": e.detail}, ensure_ascii=False) + "\n"
+        except Exception as e:
+            print(f"[{label} 실패] {type(e).__name__}: {e}")
+            yield json.dumps({"type": "error", "detail": failure_detail}, ensure_ascii=False) + "\n"
+
+    return StreamingResponse(
+        body(),
+        media_type="application/x-ndjson",
+        headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
+    )
+
+
+@app.post("/api/roadmap/stream")
+def roadmap_stream_endpoint(req: RoadmapRequest, authorization: Optional[str] = Header(None)) -> StreamingResponse:
+    uid = _verify_user(authorization)  # 로그인 실패는 스트림 시작 전에 401로
+    return _ndjson_response(
+        lambda: _roadmap_events(uid, req.job_id, req.resume_id, req.force, stream=True),
+        "로드맵 생성에 실패했어요. 잠시 후 다시 시도해주세요.",
+        "roadmap 스트리밍",
+    )
+
+
+@app.post("/api/roadmap/learning/stream")
+def learning_stream_endpoint(req: RoadmapRequest, authorization: Optional[str] = Header(None)) -> StreamingResponse:
+    uid = _verify_user(authorization)
+    return _ndjson_response(
+        lambda: _learning_events(uid, req.job_id),
+        "학습 계획 생성에 실패했어요. 잠시 후 다시 시도해주세요.",
+        "추천학습 스트리밍",
+    )
 
 
 if __name__ == "__main__":

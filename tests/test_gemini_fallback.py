@@ -32,7 +32,10 @@ class FakeGemini:
 def module(request, parse_pdf):
     mod = {"chat": chat, "roadmap": roadmap, "parse_pdf": parse_pdf}[request.param]
     mod._main_model_down_until = 0.0
-    return mod
+    mod._fallback_down_until = 0.0
+    yield mod
+    mod._main_model_down_until = 0.0
+    mod._fallback_down_until = 0.0
 
 
 def _install(monkeypatch, module, fake):
@@ -99,3 +102,66 @@ def test_대체_모델은_생각단계를_low로(monkeypatch, module):
     module._generate_content(model=module.MODEL, contents="질문")
     fallback_config = fake.calls[1]["config"]
     assert fallback_config.thinking_config.thinking_level.name.lower() == "low"
+
+
+# ---------------------------------------------------------------------------
+# 대체 모델도 막혔을 때 (무료 티어 하루 20회 한도 — 2026-10-24 실제로 소진됨)
+# ---------------------------------------------------------------------------
+def _install_recording(monkeypatch, module, fake):
+    """_gemini(timeout_ms)가 어떤 시간 제한으로 불렸는지도 기록한다."""
+    timeouts = []
+
+    def factory(timeout_ms=None):
+        timeouts.append(timeout_ms)
+        return fake
+
+    monkeypatch.setattr(module, "_gemini", factory)
+    return timeouts
+
+
+def test_대체_모델이_한도초과면_기본_모델을_제한없이_다시(monkeypatch, module):
+    fake = FakeGemini({
+        module.MODEL: RuntimeError("504 DEADLINE_EXCEEDED"),
+        module.FALLBACK_MODEL: RuntimeError("429 RESOURCE_EXHAUSTED. Generate content requests per day limit"),
+    })
+    timeouts = _install_recording(monkeypatch, module, fake)
+    first_try = {"done": False}
+    original = fake.generate_content
+
+    def flaky(**kwargs):  # 기본 모델은 첫 시도만 시간 초과, 제한 없이 다시 부르면 성공
+        if kwargs["model"] == module.MODEL and not first_try["done"]:
+            first_try["done"] = True
+            fake.calls.append(kwargs)
+            raise RuntimeError("504 DEADLINE_EXCEEDED")
+        if kwargs["model"] == module.MODEL:
+            fake.calls.append(kwargs)
+            return f"answer from {module.MODEL}"
+        return original(**kwargs)
+
+    fake.generate_content = flaky
+    result = module._generate_content(model=module.MODEL, contents="질문")
+
+    assert result == f"answer from {module.MODEL}"
+    assert [c["model"] for c in fake.calls] == [module.MODEL, module.FALLBACK_MODEL, module.MODEL]
+    assert timeouts == [module.MAIN_TIMEOUT_MS, None, None]  # 마지막 재시도는 시간 제한 없음
+    assert module._fallback_down_until > 0
+
+
+def test_대체_모델이_막혀있는_동안엔_기본_모델만_제한없이(monkeypatch, module):
+    module._fallback_down_until = 1e18  # 아직 막혀 있음
+    module._main_model_down_until = 1e18  # 기본 모델도 "막힘" 표시가 남아 있어도
+    fake = FakeGemini({})
+    timeouts = _install_recording(monkeypatch, module, fake)
+
+    module._generate_content(model=module.MODEL, contents="질문")
+    assert [c["model"] for c in fake.calls] == [module.MODEL]
+    assert timeouts == [None]
+
+
+def test_대체_모델이_막혀있으면_기본_모델_에러는_그대로(monkeypatch, module):
+    module._fallback_down_until = 1e18
+    fake = FakeGemini({module.MODEL: RuntimeError("503 UNAVAILABLE")})
+    _install_recording(monkeypatch, module, fake)
+    with pytest.raises(RuntimeError, match="503"):
+        module._generate_content(model=module.MODEL, contents="질문")
+

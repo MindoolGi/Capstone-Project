@@ -107,27 +107,63 @@ def _gemini(timeout_ms: Optional[int] = None) -> genai.Client:
 MAIN_TIMEOUT_MS = 12_000  # 2026-10-24: 25초 → 12초(Gemini 최소 허용 10초). 평소 응답은 2~5초
 FALLBACK_MODEL = os.getenv("GEMINI_FALLBACK_MODEL", "gemini-3-flash-preview")
 _main_model_down_until = 0.0
+# 대체 모델도 막힐 수 있다 — 무료 티어에선 gemini-3-flash가 하루 20회 한도라 금방 소진된다(2026-10-24
+# 테스트 중 실제로 소진). 대체 모델이 한도 초과/과부하로 실패하면 그 시각까지는 대체 모델을 쓰지 않고
+# 기본 모델을 시간 제한 없이 끝까지 기다린다(느려도 실패보다는 낫다).
+FALLBACK_COOLDOWN_SECONDS = 600
+_fallback_down_until = 0.0
+
+
+def _fallback_usable() -> bool:
+    return time.time() >= _fallback_down_until
+
+
+def _is_unavailable(e: Exception) -> bool:
+    """잠깐 기다리면 풀리는 실패 — 과부하(503), 시간 초과(504), 사용량 한도(429)."""
+    text = str(e)
+    return any(code in text for code in ("503", "UNAVAILABLE", "DEADLINE_EXCEEDED", "429", "RESOURCE_EXHAUSTED"))
+
+
+def _fallback_failed(e: Exception) -> None:
+    global _fallback_down_until, _main_model_down_until
+    _fallback_down_until = time.time() + FALLBACK_COOLDOWN_SECONDS
+    _main_model_down_until = 0.0
+    print(f"[대체 모델 {FALLBACK_MODEL} 사용 불가({type(e).__name__}) — 10분 동안 기본 모델만 사용, 시간 제한 없이 기다림]")
+
+
+def _fallback_config(kwargs: dict):
+    config = kwargs.get("config") or types.GenerateContentConfig()
+    if config.thinking_config is None:
+        config = config.model_copy(update={"thinking_config": types.ThinkingConfig(thinking_level="low")})
+    return config
 
 
 def _generate_content(**kwargs):
     global _main_model_down_until
-    if time.time() >= _main_model_down_until:
+    if time.time() >= _main_model_down_until or not _fallback_usable():
+        # 대체 모델을 못 쓰는 동안엔 시간 제한을 걸어봐야 갈아탈 곳이 없어서, 제한 없이 기다린다.
+        client = _gemini(MAIN_TIMEOUT_MS) if _fallback_usable() else _gemini()
         try:
-            return _gemini(MAIN_TIMEOUT_MS).models.generate_content(**kwargs)
+            return client.models.generate_content(**kwargs)
         except Exception as e:
             # 시간 제한을 넘기면 Gemini가 504 DEADLINE_EXCEEDED로 끊는다(직접 확인함).
             timed_out = "DEADLINE_EXCEEDED" in str(e) or "timeout" in type(e).__name__.lower()
             overloaded = "503" in str(e) or "UNAVAILABLE" in str(e)
-            if kwargs.get("model") == FALLBACK_MODEL or not (timed_out or overloaded):
+            if kwargs.get("model") == FALLBACK_MODEL or not (timed_out or overloaded) or not _fallback_usable():
                 raise
             _main_model_down_until = time.time() + 60
             reason = "응답 지연" if timed_out else "과부하(503)"
             print(f"[{kwargs.get('model')} {reason} — 1분 동안 대체 모델 {FALLBACK_MODEL} 사용]")
 
-    config = kwargs.get("config") or types.GenerateContentConfig()
-    if config.thinking_config is None:
-        config = config.model_copy(update={"thinking_config": types.ThinkingConfig(thinking_level="low")})
-    return _gemini().models.generate_content(**{**kwargs, "model": FALLBACK_MODEL, "config": config})
+    try:
+        return _gemini().models.generate_content(
+            **{**kwargs, "model": FALLBACK_MODEL, "config": _fallback_config(kwargs)}
+        )
+    except Exception as e:
+        if not _is_unavailable(e):
+            raise
+        _fallback_failed(e)
+        return _gemini().models.generate_content(**kwargs)
 
 
 @lru_cache
