@@ -947,5 +947,6 @@ Claude Code로 작업한 요청(질문)·답변·수정 내용·시간을 시간
 - `docs/test-results/` — README, pytest.txt, vitest.txt, bug-injection.md 신규
 - `.gitignore` — `.coverage`, `htmlcov/` 추가
 - `CLAUDE.md` — 단위테스트 항목에 증거 관련 내용 추가
+- (저장소 밖) 단위테스트 슬라이드에 "실제 실행 기록", "버그를 일부러 다시 넣어봤습니다" 2장 추가(12장), CI 적용 완료 반영
 
 ---
