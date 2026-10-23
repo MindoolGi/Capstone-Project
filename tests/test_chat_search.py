@@ -1,0 +1,123 @@
+"""chat.py(AI 챗봇) 단위테스트 — Gemini가 넘긴 검색 조건을 DB 검색어로 바꾸는 규칙.
+
+Gemini 자체는 부르지 않는다. search_jobs는 DB 조회(_query_jobs)만 가짜로 바꿔서
+"개수 제한 / 내 스펙 일치 표시" 처리만 검사한다.
+"""
+
+import pytest
+
+import chat
+
+
+# ---------------------------------------------------------------------------
+# _clean_keyword — 공고 제목 검색어 정리
+# ---------------------------------------------------------------------------
+def test_clean_keyword_띄어쓰기는_와일드카드():
+    assert chat._clean_keyword("네트워크 엔지니어") == "네트워크%엔지니어"
+
+
+def test_clean_keyword_붙여쓴_직무명도_띄어쓴_제목에_걸리게():
+    # "네트워크엔지니어"로 검색해도 "네트워크 엔지니어" 제목이 나와야 함 (2026-10-14 수정분)
+    assert chat._clean_keyword("네트워크엔지니어") == "네트워크%엔지니어"
+    assert chat._clean_keyword("백엔드개발자") == "백엔드%개발자"
+
+
+def test_clean_keyword_검색문법을_깨는_특수문자_제거():
+    # PostgREST or() 문법을 깨뜨리는 문자 — 그대로 두면 "failed to parse logic tree" 에러
+    assert chat._clean_keyword('Spring, "백엔드"*') == "Spring%백엔드"
+    assert chat._clean_keyword("C(언어)") == "C언어"
+
+
+def test_clean_keyword_빈_문자열():
+    assert chat._clean_keyword("  ") == ""
+
+
+# ---------------------------------------------------------------------------
+# _split_locations — "서울, 경기" 같은 지역 문자열을 주소 검색어 목록으로 (회귀 테스트)
+# 예전엔 "서울, 경기"를 통째로 찾아서 항상 0건이었다.
+# ---------------------------------------------------------------------------
+def test_split_locations_쉼표로_나눔():
+    terms = chat._split_locations("서울, 부산")
+    assert terms == ["서울", "부산"]
+
+
+def test_split_locations_접미사_제거():
+    assert chat._split_locations("서울특별시") == ["서울"]
+    assert chat._split_locations("부산광역시") == ["부산"]
+    assert chat._split_locations("대전 지역") == ["대전"]
+
+
+def test_split_locations_경기는_주요_도시까지_펼침():
+    # 주소가 "성남시 분당구 …"처럼 도 이름 없이 적힌 공고도 잡아야 함
+    terms = chat._split_locations("경기권")
+    assert "경기" in terms and "성남" in terms and "판교" in terms
+
+
+def test_split_locations_수도권():
+    # "수도권"에서 "권"을 먼저 떼면 "수도"가 돼버리는 함정
+    terms = chat._split_locations("수도권")
+    assert "서울" in terms and "인천" in terms and "성남" in terms
+    assert "수도" not in terms
+
+
+def test_split_locations_중복_제거_순서_유지():
+    assert chat._split_locations("서울, 서울특별시, 부산") == ["서울", "부산"]
+
+
+def test_split_locations_빈_입력():
+    assert chat._split_locations("") == []
+
+
+# ---------------------------------------------------------------------------
+# search_jobs — 카드 개수(count)와 "내 스펙과 일치" 표시 (회귀 테스트)
+# "5개만 해달라는데 10개 해줌" 버그(2026-10-15) 재발 방지
+# ---------------------------------------------------------------------------
+def _fake_row(job_id, skills):
+    return {
+        "id": job_id,
+        "title": f"공고{job_id}",
+        "career": "0~3년",
+        "address": "서울",
+        "due_date": None,
+        "url": f"https://example.com/{job_id}",
+        "company": {"name": f"회사{job_id}"},
+        "company_tags": [],
+        "jobtech": [{"techstack": {"name": s}} for s in skills],
+    }
+
+
+@pytest.fixture
+def fake_db(monkeypatch):
+    """DB 조회 대신 공고 10개를 돌려준다. 겹치는 기술 수가 공고마다 다르게."""
+    rows = [_fake_row(i, ["Go"]) for i in range(1, 8)] + [
+        _fake_row(8, ["Java"]),
+        _fake_row(9, ["Java", "Python"]),
+        _fake_row(10, ["Python"]),
+    ]
+    monkeypatch.setattr(chat, "_query_jobs", lambda *a, **k: rows)
+    chat._request_ctx.set({"userTechNames": {"Java", "Python"}})
+
+
+def test_search_jobs_요청한_개수만큼만(fake_db):
+    result = chat.search_jobs(["백엔드"], "", "", 5)
+    assert result["count"] == 5
+    assert len(chat._last_jobs.get()) == 5  # 화면 카드도 5장
+
+
+def test_search_jobs_줄일땐_내_스펙과_많이_겹치는_공고부터(fake_db):
+    jobs = chat.search_jobs(["백엔드"], "", "", 3)["jobs"]
+    assert [j["id"] for j in jobs] == [9, 8, 10]
+    assert jobs[0]["matchedSkills"] == ["Java", "Python"]
+
+
+@pytest.mark.parametrize("count, expected", [(0, 1), (99, 10), ("abc", 10), (None, 10)])
+def test_search_jobs_이상한_개수는_1에서_10_사이로(fake_db, count, expected):
+    assert chat.search_jobs(["백엔드"], "", "", count)["count"] == expected
+
+
+def test_search_jobs_검색어가_비면_DB를_안_부름(monkeypatch):
+    def fail(*a, **k):
+        raise AssertionError("검색어가 없는데 DB를 조회함")
+
+    monkeypatch.setattr(chat, "_query_jobs", fail)
+    assert chat.search_jobs(["  ", "()"], "", "", 5) == {"count": 0, "jobs": []}

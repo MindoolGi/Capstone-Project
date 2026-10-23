@@ -672,6 +672,21 @@ RLS로 이미 권한 보장"이라는 전형적인 BaaS 직접 호출 케이스�
 이유가 없다고 판단해 삭제함. `SpecPool.jsx`가 Supabase를 직접 호출하는 지금 구조가 오히려
 정석 — `docs/api-spec.md` 참고.
 
+**단위테스트 (2026-10-24 착수)** — 다음 발표(트러블슈팅 + 단위테스트) 준비. AI한테 질문해서 답을
+보는 건 "평가"(RAGAS, `eval/`)이고, 단위테스트는 **우리 코드의 규칙/분기만** 검사한다 — 실제
+Supabase/Gemini는 절대 안 부르고 monkeypatch로 가짜를 끼운다(인터넷/.env 없이 1~2초).
+- Python: `tests/`(pytest, 95개) — `test_match.py`(점수 공식: 기술/경력/관련성, 임베딩 일괄 호출·
+  429 대체), `test_chat_search.py`(검색어 정리, 지역 분리, 카드 개수 count), `test_gemini_fallback.py`
+  (503/504 → 대체 모델, 1분 유지, 400은 숨기지 않음 — chat/roadmap/parse-pdf 3개 파일 전부),
+  `test_core.py`(입력 정리, 로드맵 집계, 사이드바 요약, 연봉 NULL 포함 필터, 토큰 검증),
+  `test_roadmap_helpers.py`(기술명 비교 키, Gemini JSON 파싱). 커버리지 49%(frontend/api 전체 기준).
+  실행: `pip install -r frontend/requirements.txt -r tests/requirements.txt` →
+  `python -m pytest tests` (커버리지: `--cov=frontend/api`).
+- 프론트: `frontend/src/techAliases.test.js`(Vitest 6개, "자바"→"Java" 회귀) — `cd frontend; npm test`.
+- 다수가 실제 겪은 버그의 **회귀 테스트**라 10번 트러블슈팅 항목과 짝을 이룬다.
+- 아직 안 한 것: 통합테스트(임시 계정으로 core.py 13개 + RLS — 점검 스크립트를 pytest로 옮길 예정),
+  성능지표(API 응답 시간), GitHub Actions(CI), E2E.
+
 ## 9. 알려진 문서 간 불일치 (정리 필요)
 
 > ℹ️ **우선순위 원칙**: `docs/` 아래의 PPT·PDF·ERD·목업 이미지는 대부분 **초기 설계안**이다. 구현하면서

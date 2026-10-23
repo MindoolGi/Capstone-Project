@@ -1,0 +1,4 @@
+# 단위테스트 전용 — Vercel 함수 번들(frontend/requirements.txt)엔 안 넣는다.
+# 설치: pip install -r frontend/requirements.txt -r tests/requirements.txt
+pytest
+pytest-cov

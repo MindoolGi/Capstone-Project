@@ -1,0 +1,175 @@
+"""core.py(일반 API 13개) 단위테스트 — DB 없이 검사할 수 있는 규칙들.
+
+실제 DB를 쓰는 통합테스트(임시 계정으로 13개 API 호출)는 따로 한다. 여기선 Supabase 호출을
+가짜 객체로 바꿔서 "요청을 어떻게 만들고, 응답을 어떻게 가공하는지"만 본다.
+"""
+
+import pytest
+from fastapi import HTTPException
+from fastapi.testclient import TestClient
+
+import core
+
+
+# ---------------------------------------------------------------------------
+# 입력 정리 규칙
+# ---------------------------------------------------------------------------
+def test_sanitize_검색문법을_깨는_문자_제거():
+    # PostgREST or()/and() 안에 들어가면 "failed to parse logic tree" 에러가 나는 문자들
+    assert core._sanitize("Java(Spring), 100%*") == "JavaSpring 100"
+
+
+def test_quote_for_in_쉼표가_있는_이름도_한_값으로():
+    # "C, C++" 같은 이름을 in.() 필터에 그대로 넣으면 두 값으로 쪼개진다 → 큰따옴표로 감싸서 인코딩
+    assert core._quote_for_in("C, C++") == "%22C%2C%20C%2B%2B%22"
+
+
+def test_blank_to_none():
+    assert core._blank_to_none("  ") is None
+    assert core._blank_to_none(None) is None
+    assert core._blank_to_none("1급") == "1급"
+
+
+def test_entry_빈값은_빈문자열로():
+    assert core._entry(None, "B", None, 0) == {"period": "", "periodSub": "B", "title": "", "note": 0}
+
+
+def test_dedupe_같은_항목은_하나만_빈_항목은_제거():
+    # 같은 기술이 두 번 들어오면 upsert가 같은 행을 두 번 건드려 Postgres가 통째로 에러를 냄
+    items = [core.Entry(period="Java"), core.Entry(period=" Java "), core.Entry(period=""), core.Entry(period="Python")]
+    result = core._dedupe(items, lambda e: core._s(e.period).strip())
+    assert [e.period for e in result] == ["Java", "Python"]
+
+
+def test_first():
+    assert core._first([]) == {}
+    assert core._first([{"id": 1}, {"id": 2}]) == {"id": 1}
+
+
+# ---------------------------------------------------------------------------
+# 가짜 DB로 엔드포인트 로직 검사
+# ---------------------------------------------------------------------------
+class FakeDB:
+    def __init__(self, responses):
+        self.responses = responses  # {경로 앞부분: 돌려줄 값}
+        self.requests = []
+
+    def _lookup(self, path):
+        self.requests.append(path)
+        for prefix, value in self.responses.items():
+            if path.startswith(prefix):
+                return value
+        return []
+
+    def get(self, path):
+        return self._lookup(path)
+
+    def get_paged(self, path):
+        rows = self._lookup(path)
+        return rows, len(rows)
+
+
+@pytest.fixture
+def client():
+    return TestClient(core.app)
+
+
+def _login_as(monkeypatch, db, uid="user-1"):
+    monkeypatch.setattr(core, "_auth", lambda authorization: (uid, db))
+
+
+def test_로그인_토큰이_없으면_401(client):
+    assert client.get("/api/core/user/me").status_code == 401
+    assert client.get("/api/core/user/me", headers={"Authorization": "Basic abc"}).status_code == 401
+
+
+def test_roadmap_jobs_공고별로_완료_전체_개수_집계(monkeypatch, client):
+    rows = [
+        {"job_id": 20, "is_completed": True, "job": {"title": "백엔드", "company": {"name": "A사"}}},
+        {"job_id": 20, "is_completed": False, "job": {"title": "백엔드", "company": {"name": "A사"}}},
+        {"job_id": 10, "is_completed": True, "job": {"title": "데이터", "company": None}},
+        {"job_id": 20, "is_completed": None, "job": {"title": "백엔드", "company": {"name": "A사"}}},
+    ]
+    _login_as(monkeypatch, FakeDB({"/roadmap?": rows}))
+
+    body = client.get("/api/core/roadmap/jobs", headers={"Authorization": "Bearer x"}).json()
+    assert body == [
+        {"jobId": 20, "title": "백엔드", "companyName": "A사", "total": 3, "completed": 1},
+        {"jobId": 10, "title": "데이터", "companyName": None, "total": 1, "completed": 1},
+    ]
+
+
+def test_user_summary_사이드바_요약_가공(monkeypatch, client):
+    db = FakeDB(
+        {
+            "/usertech?": [{"techstack": {"name": "Java"}}, {"techstack": None}],
+            "/project?": [{"title": "P1"}],
+            "/usercertificate?": [{"grade": "1급", "certificate": {"name": "정보처리기사"}}, {"certificate": None}],
+            "/resume?": [{"parsed_data": {"career": [{"title": "회사"}]}}],
+        }
+    )
+    _login_as(monkeypatch, db)
+
+    body = client.get("/api/core/user/summary", headers={"Authorization": "Bearer x"}).json()
+    assert body == {
+        "skills": ["Java"],
+        "projects": [{"title": "P1"}],
+        "certs": [{"name": "정보처리기사", "grade": "1급"}],
+        "career": [{"title": "회사"}],
+    }
+
+
+def test_user_summary_이력서가_없으면_커리어는_빈목록(monkeypatch, client):
+    _login_as(monkeypatch, FakeDB({}))
+    assert client.get("/api/core/user/summary", headers={"Authorization": "Bearer x"}).json()["career"] == []
+
+
+def test_user_name_빈_이름은_거부(monkeypatch, client):
+    _login_as(monkeypatch, FakeDB({}))
+    res = client.patch("/api/core/user/name", headers={"Authorization": "Bearer x"}, json={"name": "   "})
+    assert res.status_code == 400
+
+
+def test_jobs_연봉_필터는_비공개_공고를_빼지않음(monkeypatch, client):
+    # 대부분 공고가 연봉 비공개(NULL)라 "salary >= N"만 걸면 다 사라진다 (CLAUDE.md 6번)
+    db = FakeDB({})
+    _login_as(monkeypatch, db)
+    client.get("/api/core/jobs?salary=4000", headers={"Authorization": "Bearer x"})
+    assert "or=(salary.is.null,salary.gte.4000)" in db.requests[-1]
+
+
+def test_jobs_검색어는_제목과_회사명_둘다(monkeypatch, client):
+    db = FakeDB({"/company?": [{"id": 7}, {"id": 9}]})
+    _login_as(monkeypatch, db)
+    client.get("/api/core/jobs?keyword=백엔드", headers={"Authorization": "Bearer x"})
+    job_query = db.requests[-1]
+    assert "title.ilike.*%EB%B0%B1%EC%97%94%EB%93%9C*" in job_query
+    assert "company_id.in.(7,9)" in job_query
+
+
+def test_jobs_연봉과_검색어를_같이_쓰면_and로_묶음(monkeypatch, client):
+    db = FakeDB({})
+    _login_as(monkeypatch, db)
+    client.get("/api/core/jobs?salary=4000&keyword=AI", headers={"Authorization": "Bearer x"})
+    assert "&and=(or(salary.is.null,salary.gte.4000),or(title.ilike.*AI*))" in db.requests[-1]
+
+
+def test_auth_검증은_supabase_응답이_200이고_id가_있을때만(monkeypatch):
+    class FakeResponse:
+        def __init__(self, status, body):
+            self.status_code, self._body = status, body
+
+        def json(self):
+            return self._body
+
+    monkeypatch.setattr(core, "_supabase_url", lambda: "https://example.supabase.co")
+    monkeypatch.setattr(core, "_anon_key", lambda: "anon")
+
+    monkeypatch.setattr(core._http, "get", lambda *a, **k: FakeResponse(401, {}))
+    with pytest.raises(HTTPException) as e:
+        core._auth("Bearer 만료된토큰")
+    assert e.value.status_code == 401
+
+    monkeypatch.setattr(core._http, "get", lambda *a, **k: FakeResponse(200, {"id": "uid-1"}))
+    uid, db = core._auth("Bearer 정상토큰")
+    assert uid == "uid-1" and db.token == "정상토큰"

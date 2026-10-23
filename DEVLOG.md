@@ -880,3 +880,37 @@ Claude Code로 작업한 요청(질문)·답변·수정 내용·시간을 시간
 - `DEVLOG.md` — 이 항목 추가
 
 ---
+
+## 2026-10-24 02:21 — 테스트·성능지표 진행 방식 상의
+
+**질문**
+> 그럼 이제 테스트랑 성능지표 이런거 하려고 하는데 어떤식으로 할까? 단위테스트 이런거 하라는데
+
+**답변 요약**
+- 현재 상태: 단위테스트 0개(pytest 8.4.2는 설치돼 있음), 조원이 만든 챗봇 RAGAS 평가(`eval/`, 20문항, 4개 지표)만 있음.
+- 제안(2학기 산출물 "테스트: 단위/통합/시스템" 기준): ① 단위 — DB/Gemini 없이 도는 순수 함수(pytest + Vitest) ② 통합 — core.py 13개 + RLS(타인 데이터 차단)를 임시 계정으로(기존 점검 스크립트를 pytest로 전환) ③ 시스템(E2E) — 시간 되면 Playwright로 핵심 시나리오 1~2개 ④ 성능지표 — API 응답시간(p50/p95), 테스트 통과율·커버리지, RAGAS 점수, 데이터 지표 ⑤ GitHub Actions로 push마다 단위테스트 자동 실행(CI 산출물 겸용).
+- 착수 순서와 범위는 사용자 결정 대기.
+
+**수정 내용**
+- `DEVLOG.md` — 이 항목 추가
+
+---
+
+## 2026-10-24 02:28 — 단위테스트 작성 (pytest 95개 + Vitest 6개)
+
+**질문**
+> 그럼 단위테스트 하자 근데 단순 ai한테 질문하는게 단위테스트야? 너무 별로 같은데
+
+**답변 요약**
+- AI에 질문해서 답을 보는 건 평가(RAGAS)이지 단위테스트가 아님 — 단위테스트는 우리 코드의 규칙/분기를 DB·Gemini 없이(가짜 객체로) 검사하는 것이라고 설명하고 작성.
+- Python `tests/` 95개(점수 공식, 검색 조건 정리, 카드 개수, Gemini 503/504 대체 모델 전환, core.py 집계/필터/토큰 검증, JSON 파싱), 커버리지 49%. 프론트 Vitest 6개(기술명 정규화). 대부분 실제 겪은 버그의 회귀 테스트.
+- 작성 중 1개 실패 → 코드 버그가 아니라 내 예상값 오류(`Java(Spring)` 괄호 제거 시 `JavaSpring`)라 테스트 입력을 수정.
+- 검증: `python -m pytest tests` 95 passed(1.2초), `npm test` 6 passed. 실제 DB/Gemini 호출 없음.
+
+**수정 내용**
+- `tests/` — conftest.py + 테스트 파일 5개 + requirements.txt(pytest, pytest-cov) 신규
+- `frontend/src/techAliases.test.js` — 신규
+- `frontend/package.json`, `package-lock.json` — vitest 2.1.9 devDependency + `npm test` 스크립트
+- `CLAUDE.md` — 8번 끝에 단위테스트 현황 추가
+
+---
