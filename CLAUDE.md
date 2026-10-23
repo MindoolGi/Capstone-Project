@@ -684,8 +684,14 @@ Supabase/Gemini는 절대 안 부르고 monkeypatch로 가짜를 끼운다(인�
   `python -m pytest tests` (커버리지: `--cov=frontend/api`).
 - 프론트: `frontend/src/techAliases.test.js`(Vitest 6개, "자바"→"Java" 회귀) — `cd frontend; npm test`.
 - 다수가 실제 겪은 버그의 **회귀 테스트**라 10번 트러블슈팅 항목과 짝을 이룬다.
+- **"했다는 증거" (2026-10-24, 사용자 지적: "그냥 했다고만 하면 한지 안한지 어케알아")**:
+  ① `.github/workflows/tests.yml` — main 푸시/PR마다 GitHub 서버가 pytest + Vitest를 돌려 Actions
+  탭에 날짜·커밋·로그와 함께 남김(API 키 없이 도는 것을 .env 없는 복사본으로 미리 확인).
+  ② `docs/test-results/` — 원본 실행 출력(`pytest.txt`, `vitest.txt`)과 **버그 재주입 실험**
+  (`bug-injection.md`: 고쳤던 버그 3개를 복사본에 다시 넣으면 해당 테스트가 2~3개씩 실패, 복구하면
+  전부 통과). 테스트를 추가/수정하면 이 폴더의 출력도 다시 저장할 것.
 - 아직 안 한 것: 통합테스트(임시 계정으로 core.py 13개 + RLS — 점검 스크립트를 pytest로 옮길 예정),
-  성능지표(API 응답 시간), GitHub Actions(CI), E2E.
+  성능지표(API 응답 시간), E2E.
 
 ## 9. 알려진 문서 간 불일치 (정리 필요)
 

@@ -1,0 +1,19 @@
+# 단위테스트 실행 기록
+
+"테스트를 실제로 돌렸다"는 근거를 남겨두는 폴더. 숫자만 적지 않고 원본 출력을 그대로 저장한다.
+
+| 파일 | 내용 |
+|---|---|
+| `pytest.txt` | Python 단위테스트 95개, 테스트 이름마다 PASSED가 찍힌 원본 출력 + 파일별 커버리지 |
+| `vitest.txt` | 프론트 단위테스트 6개 원본 출력 |
+| `bug-injection.md` | 고쳤던 버그를 복사본 코드에 일부러 다시 넣었을 때 테스트가 실패하는지 확인한 기록 |
+
+자동 실행 기록(제3자 증거): GitHub 저장소 **Actions 탭 → `tests` 워크플로**.
+`main`에 올릴 때마다 GitHub 서버가 `.github/workflows/tests.yml`대로 다시 돌리고, 날짜·커밋·로그와 함께 성공/실패가 남는다.
+
+직접 재현:
+```
+pip install -r frontend/requirements.txt -r tests/requirements.txt
+python -m pytest tests -v
+cd frontend && npm install && npm test
+```

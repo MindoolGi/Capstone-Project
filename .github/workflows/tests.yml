@@ -1,0 +1,42 @@
+# 단위테스트 자동 실행(CI) — main에 올리거나 PR을 만들 때마다 GitHub 서버에서 테스트를 돌린다.
+# 결과는 저장소의 Actions 탭에 날짜/시간/로그와 함께 남아서 "테스트를 실제로 돌렸다"는 증거가 된다.
+# 단위테스트는 실제 Supabase/Gemini를 부르지 않아서 API 키(Secrets) 없이 돈다(tests/conftest.py 참고).
+name: tests
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  python:
+    name: Python 단위테스트 (pytest)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: |
+            frontend/requirements.txt
+            tests/requirements.txt
+      - run: pip install -r frontend/requirements.txt -r tests/requirements.txt
+      - run: python -m pytest tests -v --cov=frontend/api --cov-report=term
+
+  frontend:
+    name: 프론트 단위테스트 (Vitest)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - run: npm ci
+      - run: npm test

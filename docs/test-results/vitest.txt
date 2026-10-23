@@ -1,0 +1,18 @@
+# 실행 시각: 2026-10-24 03:30:37 (로컬)
+# 명령: cd frontend; npx vitest run --reporter=verbose
+
+
+ RUN  v2.1.9 C:/Users/User/Desktop/캡스톤디자인_프로젝트/Capstone-Project_v01/frontend
+
+ ✓ src/techAliases.test.js > normalizeTechName > 한글 기술명을 영문으로 바꾼다
+ ✓ src/techAliases.test.js > normalizeTechName > C 계열은 서로 다른 기술로 구분한다
+ ✓ src/techAliases.test.js > normalizeTechName > 앞뒤 공백을 지운다
+ ✓ src/techAliases.test.js > normalizeTechName > 별칭표에 없는 이름은 그대로 둔다
+ ✓ src/techAliases.test.js > normalizeTechName > 이미 정규화된 이름을 다시 넣어도 결과가 같다
+ ✓ src/techAliases.test.js > TECH_ALIASES > 별칭의 결과는 모두 비어 있지 않은 영문/기호 이름이다
+
+ Test Files  1 passed (1)
+      Tests  6 passed (6)
+   Start at  03:30:41
+   Duration  317ms (transform 15ms, setup 0ms, collect 17ms, tests 3ms, environment 0ms, prepare 92ms)
+
