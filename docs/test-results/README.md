@@ -5,8 +5,9 @@
 | 파일 | 내용 |
 |---|---|
 | `단위테스트_보고서.md` | **먼저 볼 것** — 어떤 방식으로 테스트했고 어떤 결과가 나왔는지 상세 정리 |
+| `speed-improvement.md` | AI API 속도 개선 전후 비교 (`perf/speed_ab.py`, 같은 시간에 번갈아 측정) |
 | `api-latency.md` | API 19개 응답 시간 측정 결과 (`perf/api_latency.py`, 실제 DB·Gemini 호출) |
-| `pytest.txt` | Python 단위테스트 95개, 테스트 이름마다 PASSED가 찍힌 원본 출력 + 파일별 커버리지 |
+| `pytest.txt` | Python 단위테스트 107개, 테스트 이름마다 PASSED가 찍힌 원본 출력 + 파일별 커버리지 |
 | `vitest.txt` | 프론트 단위테스트 6개 원본 출력 |
 | `bug-injection.md` | 고쳤던 버그를 복사본 코드에 일부러 다시 넣었을 때 테스트가 실패하는지 확인한 기록 |
 
