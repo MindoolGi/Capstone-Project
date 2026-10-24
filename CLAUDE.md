@@ -113,7 +113,8 @@ Claude Code로 이 저장소에서 작업할 때는 **사용자의 요청(질문
   `RecommendedLearning.jsx`가 `roadmap`과 같은 패턴으로 본인 것만(RLS all) 직접 한다.
 - `calendar_event` — 캘린더 일정 (2026-10-13 추가, `docs/supabase_schema.sql` 20번 항목). `event_date`(date),
   `start_time`/`end_time`(time, 종료는 선택), `title`, `summary`(간단한 요약, 선택). `Calendar.jsx`가 본인 것만
-  (RLS all) 직접 조회/추가/삭제. 아직 추천학습(`learning_todo`)과는 연동 안 됨.
+  (RLS all) 직접 조회/추가/삭제. **추천학습 연동(2026-10-24)**: `learning_todo_id`(nullable, `on delete cascade`,
+  docs/supabase_schema.sql 22번) 컬럼으로 추천학습 할 일과 연결 — 학습 계획을 다시 생성하면 그 일정도 같이 지워진다.
 
 **관계 요약**:
 - 1:N — University→User, Company→Job, User→Resume/Project, Job→AcceptedProfile, User/Job→MatchResult, User/Job/TechStack→RoadMap
@@ -699,6 +700,17 @@ DB에서도 깨지지 않고 예전처럼 매번 분석함. ② 추천학습의 
 사례가 있었음). 화면은 `frontend/src/commentSections.js`가 [제목] 줄을 소제목으로 나눠 그림(예전 한 문단 형식도
 그대로 표시). 프롬프트가 입력 지문에 들어가 있어서 기존 코멘트는 다음에 열 때 새 형식으로 자동 재생성된다.
 추천학습의 자격증·프로젝트 제안은 여전히 별도 생성이라 코멘트의 추천과 문구가 다를 수 있음.
+
+**추천학습 → 캘린더 연동 (2026-10-24)** — 핵심 가치("To-Do로 재방문 유도")를 위해, 추천학습 화면(목표기업 안)의
+"📅 캘린더에 학습 일정 넣기"가 설정 창(`LearningScheduleModal.jsx`)을 띄운다: 넣을 기술 선택(기본 전부), 시작일(기본
+내일), 매일 공부 시간(기본 20:00~22:00), 주말·공휴일 포함 여부 → 미리보기("할 일 19개 · 50일 · 10/25~12/13") → 확정.
+할 일 문구 앞 기간("(2일)", 범위면 큰 쪽, 주는 7일, 없으면 1일)만큼 공부하는 날마다 `calendar_event`를 만든다
+("Docker: Minikube 환경 구축 (1/2일차)"), 완료한 할 일은 제외, 다시 넣으면 그 목표기업의 예전 학습 일정을 교체.
+날짜 배치는 순수 함수 `frontend/src/learningSchedule.js`(Vitest 9개). 캘린더는 학습 일정을 색으로 구분하고 체크박스를
+붙여 체크하면 `learning_todo.is_completed`가 바뀐다(같은 할 일의 여러 날짜가 함께, 추천학습 화면과 양방향 동기화 —
+둘 다 같은 행을 봄). 추천학습 할 일 옆엔 "📅 10/26~10/27" 날짜 표시, "일정 빼기" 버튼. 학습 계획 "다시 생성하기"는
+예전 할 일이 지워지면서 일정도 cascade로 지워진다고 확인창을 띄운다. 연결 칸이 없는 DB에선 안내만 띄우고 캘린더의
+일반 일정은 그대로 보인다. 전부 프론트가 Supabase를 본인 것만(RLS) 직접 호출 — 새 API 없음.
 
 **스트리밍 (2026-10-24)** — 비교분석·추천학습 화면이 `POST /api/roadmap/stream`, `/api/roadmap/learning/stream`
 (NDJSON, `frontend/src/ndjsonStream.js`로 읽음)을 쓴다. 비교분석은 체크리스트를 Gemini 없이 먼저(0.3초) 보내고

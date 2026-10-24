@@ -555,3 +555,15 @@ create policy "calendar_event_all_own" on calendar_event
 -- frontend/api/roadmap.py가 Gemini를 부르지 않고 저장된 설명을 그대로 돌려준다.
 -- 이 컬럼이 없어도 앱은 동작한다(그동안은 열 때마다 새로 분석).
 alter table roadmap_summary add column if not exists input_hash text;
+
+-- =============================================================
+-- 22. 추천학습 ↔ 캘린더 연동 — 2026-10-24 추가
+-- =============================================================
+-- 추천학습 화면의 "캘린더에 학습 일정 넣기"가 할 일(learning_todo)마다 기간만큼 calendar_event를 만든다.
+-- 어떤 할 일에서 온 일정인지 연결해서 ① 캘린더에서 체크하면 추천학습 완료도 같이 바뀌고 ② 일정을 다시 넣을 때
+-- 이전 것을 교체하고 ③ 학습 계획을 다시 생성하면(할 일 삭제) 그 일정도 같이 지워지게(cascade) 한다.
+-- 사용자가 직접 추가한 일정은 이 값이 null이라 영향 없음.
+alter table calendar_event
+  add column if not exists learning_todo_id bigint references learning_todo(id) on delete cascade;
+
+create index if not exists calendar_event_learning_todo_idx on calendar_event (learning_todo_id);

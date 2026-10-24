@@ -1206,3 +1206,35 @@ Claude Code로 작업한 요청(질문)·답변·수정 내용·시간을 시간
 - DB: jobtech, job.career, roadmap, learning_todo, techstack, certificate, usertech/resume_usertech(중복 합치기) 변경
 
 ---
+
+## 2026-10-24 18:31 — 다음 작업 상의
+
+**질문**
+> 이제 뭐하징
+
+**답변 요약**
+- 남은 일을 CLAUDE.md 미착수 항목·2학기 산출물 기준으로 정리해 추천: ① 아직 브라우저로 확인 안 한 최근 변경(스트리밍, 챗봇 카드 클릭, 코멘트 개편) 직접 확인 ② 추천학습 → 캘린더 연동(핵심 가치 "To-Do로 재방문", calendar_event 테이블은 이미 있음) ③ 통합테스트(산출물) ④ 브라우저 뒤로가기(react-router) ⑤ 이력서 개선 추천 등. 마감 공고 정리·배포 확인은 크롤링/배포 때로 보류.
+
+**수정 내용**
+- 없음
+
+---
+
+## 2026-10-24 20:14 — 추천학습 → 캘린더 연동
+
+**질문**
+> 일단 그럼 캘린더 연동도 하자
+
+**답변 요약**
+- 실제 할 일 기간을 확인(전부 "(N일)" 형식, 계획 하나가 18~121일) → 기술 선택·시작일·공부 시간·주말 포함 설정 + 미리보기 후 넣는 방식으로 설계.
+- 추천학습 화면에 "📅 캘린더에 학습 일정 넣기"(설정 창), 할 일 옆 날짜 표시, "일정 빼기", 다시 생성 시 확인창. 할 일마다 기간만큼 공부하는 날마다 일정 생성("(1/2일차)"), 완료한 할 일 제외, 다시 넣으면 교체.
+- 캘린더: 학습 일정은 색 구분 + 체크박스, 체크하면 learning_todo 완료로(양방향 동기화). 연결 칸이 없는 DB에서도 일반 일정은 그대로 보이게.
+- DB: `calendar_event.learning_todo_id`(on delete cascade) 추가 필요 — docs/supabase_schema.sql 22번, 사용자가 SQL Editor에서 실행해야 함.
+- 검증: Vitest 26개(날짜 배치 9개 추가), vite build 통과. DB 칸 추가 전이라 실제 DB 연동·브라우저 화면은 미확인.
+
+**수정 내용**
+- `frontend/src/learningSchedule.js`(+테스트), `pages/LearningScheduleModal.jsx` 신규
+- `pages/RecommendedLearning.jsx`(+css), `pages/Calendar.jsx`(+css)
+- `docs/supabase_schema.sql` 22번, `CLAUDE.md`
+
+---

@@ -6,6 +6,8 @@ import './Calendar.css'
 // "TO-DO LIST → 캘린더" 화면. 공휴일 + 내 일정(calendar_event 테이블, docs/supabase_schema.sql
 // 20번 항목)을 보여준다. 날짜를 누르면 그날을 24시간 타임라인으로 보여주는 모달이 뜨고, 거기서
 // 일정을 추가/삭제한다. 저장은 프론트가 본인 것만(RLS) 직접 한다.
+// 추천학습 연동(2026-10-24): 추천학습 화면에서 "캘린더에 학습 일정 넣기"로 넣은 일정은 learning_todo_id로
+// 할 일과 연결돼 있어서(docs/supabase_schema.sql 22번) 체크박스가 붙고, 체크하면 추천학습 할 일도 완료가 된다.
 
 const WEEKDAYS = ['일', '월', '화', '수', '목', '금', '토']
 const HOURS = Array.from({ length: 24 }, (_, h) => h)
@@ -76,13 +78,21 @@ export default function Calendar({ profile, onBack }) {
     let cancelled = false
 
     async function load() {
-      const { data, error } = await supabase
-        .from('calendar_event')
-        .select('id, event_date, start_time, end_time, title, summary')
-        .eq('user_id', profile.id)
-        .gte('event_date', rangeStart)
-        .lte('event_date', rangeEnd)
-        .order('start_time')
+      const query = (columns) =>
+        supabase
+          .from('calendar_event')
+          .select(columns)
+          .eq('user_id', profile.id)
+          .gte('event_date', rangeStart)
+          .lte('event_date', rangeEnd)
+          .order('start_time')
+      let { data, error } = await query(
+        'id, event_date, start_time, end_time, title, summary, learning_todo_id, learning_todo(is_completed)'
+      )
+      // 연결 칸(22번)이 아직 없는 DB에서도 일반 일정은 보이게
+      if (error && error.message.includes('learning_todo')) {
+        ;({ data, error } = await query('id, event_date, start_time, end_time, title, summary'))
+      }
       if (cancelled) return
       if (error) {
         console.error('일정 조회 실패:', error)
@@ -98,6 +108,8 @@ export default function Calendar({ profile, onBack }) {
           end: row.end_time ? row.end_time.slice(0, 5) : null,
           title: row.title,
           summary: row.summary ?? '',
+          todoId: row.learning_todo_id ?? null, // 추천학습 할 일에서 온 일정이면 그 할 일 id
+          done: Boolean(row.learning_todo?.is_completed),
         }))
       )
     }
@@ -126,6 +138,19 @@ export default function Calendar({ profile, onBack }) {
       const d = new Date(year, month + delta, 1)
       return { year: d.getFullYear(), month: d.getMonth() }
     })
+
+  // 추천학습 할 일 완료 토글 — 같은 할 일의 다른 날짜 일정들도 같이 바뀐다(learning_todo 한 행을 공유)
+  const toggleLearning = async (ev) => {
+    const next = !ev.done
+    setEvents((prev) => prev.map((e) => (e.todoId === ev.todoId ? { ...e, done: next } : e)))
+    const { error } = await supabase.from('learning_todo').update({ is_completed: next }).eq('id', ev.todoId)
+    if (error) {
+      setEvents((prev) => prev.map((e) => (e.todoId === ev.todoId ? { ...e, done: !next } : e)))
+      setLoadError(`완료 표시를 저장하지 못했어요: ${error.message}`)
+      return
+    }
+    window.dispatchEvent(new Event(CALENDAR_CHANGED)) // 다른 곳에 열린 캘린더도 맞춘다
+  }
 
   const goToday = () => {
     const now = new Date()
@@ -194,7 +219,11 @@ export default function Calendar({ profile, onBack }) {
               <span className="calendar-day">{cell.day}</span>
               {holiday && <span className="calendar-holiday">{holiday}</span>}
               {dayEvents.map((ev) => (
-                <span key={ev.id} className="calendar-event" title={`${ev.title} (${formatRange(ev)})`}>
+                <span
+                  key={ev.id}
+                  className={`calendar-event${ev.todoId ? ' learning' : ''}${ev.done ? ' done' : ''}`}
+                  title={`${ev.title} (${formatRange(ev)})`}
+                >
                   {ev.title}
                 </span>
               ))}
@@ -216,10 +245,21 @@ export default function Calendar({ profile, onBack }) {
         ) : (
           <ul className="calendar-detail-list">
             {selEvents.map((ev) => (
-              <li key={ev.id} className="calendar-detail-item">
-                <span className="calendar-detail-bar" />
-                <div>
-                  <p className="calendar-detail-event-title">{ev.title}</p>
+              <li key={ev.id} className={`calendar-detail-item${ev.done ? ' done' : ''}`}>
+                <span className={`calendar-detail-bar${ev.todoId ? ' learning' : ''}`} />
+                <div className="calendar-detail-body">
+                  <p className="calendar-detail-event-title">
+                    {ev.todoId && (
+                      <input
+                        type="checkbox"
+                        className="calendar-learning-check"
+                        checked={ev.done}
+                        onChange={() => toggleLearning(ev)}
+                        aria-label={`${ev.title} 완료`}
+                      />
+                    )}
+                    {ev.title}
+                  </p>
                   <p className="calendar-detail-time">{formatRange(ev)}</p>
                   {ev.summary && <p className="calendar-detail-summary">{ev.summary}</p>}
                 </div>
@@ -235,6 +275,7 @@ export default function Calendar({ profile, onBack }) {
           events={eventsByDate[modalDate] ?? []}
           profile={profile}
           isToday={modalDate === today}
+          onToggleLearning={toggleLearning}
           onClose={() => setModalDate(null)}
         />
       )}
@@ -245,7 +286,7 @@ export default function Calendar({ profile, onBack }) {
 const EMPTY_FORM = { start: '09:00', end: '10:00', title: '', summary: '' }
 
 // 하루를 00시~23시 한 시간 단위 행으로 나열하고, 각 일정은 시작 시각이 속한 시간 행에 보여준다.
-function DayModal({ dateKey, events, profile, isToday, onClose }) {
+function DayModal({ dateKey, events, profile, isToday, onToggleLearning, onClose }) {
   const [form, setForm] = useState(null) // null = 추가 폼 닫힘
   const [formError, setFormError] = useState('')
   const [saving, setSaving] = useState(false)
@@ -406,9 +447,20 @@ function DayModal({ dateKey, events, profile, isToday, onClose }) {
               <span className="calendar-hour-label">{pad(h)}:00</span>
               <div className="calendar-hour-slot">
                 {byHour[h].map((ev) => (
-                  <div key={ev.id} className="calendar-hour-event">
+                  <div key={ev.id} className={`calendar-hour-event${ev.todoId ? ' learning' : ''}${ev.done ? ' done' : ''}`}>
                     <div className="calendar-hour-event-body">
-                      <p className="calendar-hour-event-title">{ev.title}</p>
+                      <p className="calendar-hour-event-title">
+                        {ev.todoId && (
+                          <input
+                            type="checkbox"
+                            className="calendar-learning-check"
+                            checked={ev.done}
+                            onChange={() => onToggleLearning(ev)}
+                            aria-label={`${ev.title} 완료`}
+                          />
+                        )}
+                        {ev.title}
+                      </p>
                       <p className="calendar-hour-event-time">
                         {ev.start}
                         {ev.end ? ` ~ ${ev.end}` : ''}

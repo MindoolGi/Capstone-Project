@@ -2,6 +2,8 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { supabase } from '../supabaseClient'
 import { springFetch } from '../springApi.js'
 import { postNdjson } from '../ndjsonStream.js'
+import { fromDateKey } from '../learningSchedule.js'
+import LearningScheduleModal from './LearningScheduleModal.jsx'
 import './Roadmap.css'
 import './RecommendedLearning.css'
 
@@ -49,6 +51,11 @@ export default function RecommendedLearning({ profile, onBack }) {
   const [generating, setGenerating] = useState(false)
   const [generateError, setGenerateError] = useState('')
   const requestIdRef = useRef(0)
+  // 추천학습 → 캘린더 연동(2026-10-24): 할 일 id → 캘린더에 들어간 날짜들. 연결 칸(calendar_event.
+  // learning_todo_id, docs/supabase_schema.sql 22번)이 아직 없는 DB면 scheduleUnavailable에 안내를 담는다.
+  const [scheduleByTodo, setScheduleByTodo] = useState({})
+  const [scheduleUnavailable, setScheduleUnavailable] = useState('')
+  const [scheduleOpen, setScheduleOpen] = useState(false)
 
   // 목표기업 목록은 비교분석과 같은 Spring Boot GET /roadmap/jobs(최근 만든 순)를 쓴다.
   const loadTargets = async () => {
@@ -91,6 +98,40 @@ export default function RecommendedLearning({ profile, onBack }) {
     }
     setTodos(todoRes.value.data ?? [])
     setHasGap(stepsRes.status === 'fulfilled' && (stepsRes.value ?? []).length > 0)
+    loadSchedule((todoRes.value.data ?? []).map((t) => t.id))
+  }
+
+  // 이 목표기업의 할 일들이 캘린더 어느 날짜에 들어가 있는지
+  const loadSchedule = async (todoIds) => {
+    setScheduleByTodo({})
+    if (!profile?.id || todoIds.length === 0) return
+    const { data, error } = await supabase
+      .from('calendar_event')
+      .select('learning_todo_id, event_date')
+      .eq('user_id', profile.id)
+      .in('learning_todo_id', todoIds)
+      .order('event_date')
+    if (error) {
+      setScheduleUnavailable(
+        error.message.includes('learning_todo_id')
+          ? '캘린더 연동을 쓰려면 DB에 연결 칸을 먼저 추가해야 해요(docs/supabase_schema.sql 22번).'
+          : `캘린더 일정을 불러오지 못했어요: ${error.message}`
+      )
+      return
+    }
+    setScheduleUnavailable('')
+    const map = {}
+    for (const row of data ?? []) (map[row.learning_todo_id] ??= []).push(row.event_date)
+    setScheduleByTodo(map)
+  }
+
+  const removeSchedule = async () => {
+    const ids = (todos ?? []).map((t) => t.id).filter((id) => !String(id).startsWith('tmp-'))
+    if (ids.length === 0 || !window.confirm('캘린더에 넣은 이 목표기업의 학습 일정을 모두 뺄까요?')) return
+    const { error } = await supabase.from('calendar_event').delete().eq('user_id', profile.id).in('learning_todo_id', ids)
+    if (error) return setActionError(error.message)
+    window.dispatchEvent(new Event('calendar-events-changed'))
+    loadSchedule(ids)
   }
 
   // 목표기업 블록을 직접 눌러야 열린다 — Compare.jsx와 같은 이유로 자동 오픈하지 않는다.
@@ -103,6 +144,12 @@ export default function RecommendedLearning({ profile, onBack }) {
   // 전부(10초 넘게) 끝나야 한꺼번에 보였다. 스트리밍 중 항목은 아직 DB에 저장 전이라 임시 id
   // ("tmp-")를 붙이고 체크를 막아두고, 마지막 "done"에서 저장된 목록(진짜 id)으로 바꾼다.
   const generate = async (jobId) => {
+    // 학습 계획을 다시 만들면 예전 할 일이 지워지면서 거기서 만든 캘린더 일정도 같이 지워진다(cascade).
+    if (
+      Object.keys(scheduleByTodo).length > 0 &&
+      !window.confirm('다시 생성하면 캘린더에 넣은 이 목표기업의 학습 일정도 지워져요. 계속할까요?')
+    )
+      return
     const requestId = ++requestIdRef.current
     const isCurrent = () => requestIdRef.current === requestId
     let tempSeq = 0
@@ -136,6 +183,8 @@ export default function RecommendedLearning({ profile, onBack }) {
           ]
           setTodos((prev) => [...(prev ?? []), ...items])
         } else if (event.type === 'done') {
+          setScheduleByTodo({}) // 예전 할 일과 함께 캘린더 일정도 지워졌다(cascade)
+          window.dispatchEvent(new Event('calendar-events-changed'))
           setTodos(
             (event.todos ?? []).map((t) => ({
               id: t.id,
@@ -176,6 +225,8 @@ export default function RecommendedLearning({ profile, onBack }) {
     setActiveGroupKey(null)
     setHasGap(false)
     setGenerateError('')
+    setScheduleByTodo({})
+    setScheduleOpen(false)
   }
 
   // 기술명 기준으로 묶어서 "기술 소제목 + 그 밑에 할 일 체크리스트" 형태로 보여준다.
@@ -205,6 +256,21 @@ export default function RecommendedLearning({ profile, onBack }) {
 
   const activeBlock = blocks.find((b) => b.key === activeGroupKey)
   const activeTarget = targets?.find((t) => t.jobId === activeJobId)
+
+  // 캘린더에 넣을 수 있는 건 기술 학습 할 일(기간이 붙어 있음)만 — 자격증/프로젝트 제안은 제외
+  const techBlocks = useMemo(
+    () =>
+      blocks
+        .filter((b) => b.key.startsWith('tech:'))
+        .filter((b) => b.items.every((t) => !String(t.id).startsWith('tmp-'))),
+    [blocks]
+  )
+  const scheduledRange = useMemo(() => {
+    const dates = Object.values(scheduleByTodo).flat().sort()
+    if (dates.length === 0) return ''
+    const fmt = (key) => `${fromDateKey(key).getMonth() + 1}/${fromDateKey(key).getDate()}`
+    return `${fmt(dates[0])} ~ ${fmt(dates[dates.length - 1])}`
+  }, [scheduleByTodo])
 
   // 블록 상세(기술 하나) 안에서 "학습"/"실습"/"미니 프로젝트" 단계별로 다시 묶는다 —
   // stage가 없는(예전에 생성됐거나 자격증/프로젝트 블록) 경우엔 그냥 평평하게 보여준다.
@@ -281,6 +347,7 @@ export default function RecommendedLearning({ profile, onBack }) {
                             onChange={() => toggleTodo(todo)}
                           />
                           <span>{todo.content}</span>
+                          <ScheduleBadge dates={scheduleByTodo[todo.id]} />
                         </label>
                       </li>
                     ))}
@@ -299,6 +366,7 @@ export default function RecommendedLearning({ profile, onBack }) {
                             onChange={() => toggleTodo(todo)}
                           />
                       <span>{todo.content}</span>
+                          <ScheduleBadge dates={scheduleByTodo[todo.id]} />
                     </label>
                   </li>
                 ))}
@@ -329,11 +397,44 @@ export default function RecommendedLearning({ profile, onBack }) {
               </p>
             )}
 
+            {scheduledRange && (
+              <p className="learning-schedule-status">
+                📅 {scheduledRange} 캘린더에 학습 일정이 들어가 있어요. 캘린더에서 체크해도 여기 완료로 표시돼요.
+              </p>
+            )}
+            {scheduleUnavailable && <p className="roadmap-error">{scheduleUnavailable}</p>}
+
             <div className="roadmap-detail-actions">
+              <button
+                type="button"
+                onClick={() => setScheduleOpen(true)}
+                disabled={generating || techBlocks.length === 0 || Boolean(scheduleUnavailable)}
+              >
+                📅 {scheduledRange ? '캘린더 일정 다시 넣기' : '캘린더에 학습 일정 넣기'}
+              </button>
+              {scheduledRange && (
+                <button type="button" onClick={removeSchedule} disabled={generating}>
+                  일정 빼기
+                </button>
+              )}
               <button type="button" onClick={() => generate(activeJobId)} disabled={generating}>
                 다시 생성하기
               </button>
             </div>
+
+            {scheduleOpen && (
+              <LearningScheduleModal
+                profile={profile}
+                techBlocks={techBlocks}
+                allTodoIds={(todos ?? []).map((t) => t.id)}
+                label={activeTarget ? `${activeTarget.companyName} · ${activeTarget.title}` : ''}
+                onClose={() => setScheduleOpen(false)}
+                onSaved={() => {
+                  setScheduleOpen(false)
+                  loadSchedule((todos ?? []).map((t) => t.id))
+                }}
+              />
+            )}
           </>
         )}
       </section>
@@ -378,4 +479,13 @@ export default function RecommendedLearning({ profile, onBack }) {
       )}
     </section>
   )
+}
+
+// 할 일 옆에 캘린더에 들어간 날짜를 작게 보여준다("📅 10/26~10/27").
+function ScheduleBadge({ dates }) {
+  if (!dates?.length) return null
+  const fmt = (key) => `${fromDateKey(key).getMonth() + 1}/${fromDateKey(key).getDate()}`
+  const first = fmt(dates[0])
+  const last = fmt(dates[dates.length - 1])
+  return <span className="learning-schedule-badge">📅 {first === last ? first : `${first}~${last}`}</span>
 }

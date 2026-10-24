@@ -644,3 +644,26 @@
     font-size: 16px;
   }
 }
+
+/* ── 추천학습에서 넣은 학습 일정 (2026-10-24) — 색으로 구분하고, 완료하면 줄을 긋는다 ── */
+.calendar-event.learning {
+  background: var(--accent-soft);
+  color: var(--text-strong);
+}
+
+.calendar-event.done,
+.calendar-detail-item.done .calendar-detail-event-title,
+.calendar-hour-event.done .calendar-hour-event-title {
+  text-decoration: line-through;
+  opacity: 0.6;
+}
+
+.calendar-detail-bar.learning {
+  background: var(--menu-active-text);
+}
+
+.calendar-learning-check {
+  margin: 0 6px 0 0;
+  vertical-align: middle;
+  cursor: pointer;
+}
