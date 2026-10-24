@@ -48,7 +48,8 @@ ROOT = Path(__file__).resolve().parents[2]
 load_dotenv(ROOT / ".env")
 
 MODEL = os.getenv("GEMINI_MODEL", "gemini-3.1-flash-lite")
-MAX_JOBS = 10        # 한 번에 보여줄 공고 수
+MAX_JOBS = 10        # 한 번에 보여줄 수 있는 최대 공고 수(DB에서 이만큼 가져와 그중에서 고름)
+DEFAULT_JOBS = 5     # 사용자가 개수를 말하지 않았을 때 보여줄 공고 수(2026-10-24 사용자 요청: 10개 → 5개)
 MAX_HISTORY = 20     # Gemini에 넘길 이전 대화 수 (너무 길면 토큰 낭비)
 
 # search_jobs(keywords, career, location)는 Gemini가 함수 시그니처를 그대로 보고 호출하는
@@ -187,7 +188,7 @@ IT 직무 취업을 준비하는 사용자의 질문에 친절하고 구체적�
   정도만 자연스럽게 언급하면 됩니다. (예: "보유하신 React·TypeScript 기준으로 3건 찾았어요.
   카드에서 자세히 확인해보세요.")
 - 사용자가 "5개만", "3개 추천해줘"처럼 개수를 말하면 search_jobs의 count에 그 숫자를 넣으세요.
-  말하지 않았으면 {MAX_JOBS}를 넣으세요. 화면 카드는 count개만 표시되니, 답변에서 말하는 개수도
+  말하지 않았으면 {DEFAULT_JOBS}를 넣으세요. 최대 {MAX_JOBS}개까지입니다. 화면 카드는 count개만 표시되니, 답변에서 말하는 개수도
   실제로 돌려받은 count(찾은 개수)와 맞추세요.
 - 결과가 0건이면 솔직히 없다고 말하고, 다른 검색어를 제안하세요.
 
@@ -353,8 +354,8 @@ def search_jobs(keywords: list[str], career: str, location: str, count: int) -> 
             말하지 않았으면 빈 문자열 "" (프로필에 경력이 없다고 "신입"으로 추측하지 말 것).
         location: 근무 지역 (예: "서울", "판교", "부산"). 여러 곳이면 쉼표로 구분 (예: "서울, 경기").
             사용자가 직접 말한 경우에만 넣고, 말하지 않았으면 빈 문자열 "".
-        count: 보여줄 공고 개수(1~10). 사용자가 "5개만"처럼 개수를 말하면 그 숫자, 말하지
-            않았으면 10.
+        count: 보여줄 공고 개수(1~10). 사용자가 "3개만"처럼 개수를 말하면 그 숫자, 말하지
+            않았으면 5.
 
     Returns:
         count(찾은 개수)와 jobs(공고 목록: company, title, career, location, due_date, skills, url).
@@ -394,10 +395,11 @@ def search_jobs(keywords: list[str], career: str, location: str, count: int) -> 
     # 사용자가 개수를 정했으면("5개만") 그만큼만 — 예전엔 개수 인자가 없어서 답변은 "5건"이라고
     # 하면서 카드는 검색된 10개가 전부 나가던 버그가 있었다(2026-10 실사용 중 발견). 줄일 땐 내
     # 보유 기술과 겹치는 기술이 많은 공고부터 남긴다(정렬은 안정 정렬이라 같으면 최신순 유지).
+    # 개수를 안 정했거나 이상한 값이면 기본 DEFAULT_JOBS개(Gemini가 지시를 어기고 빈 값을 넘기는 경우 대비).
     try:
         count = max(1, min(int(count), MAX_JOBS))
     except (TypeError, ValueError):
-        count = MAX_JOBS
+        count = DEFAULT_JOBS
     jobs = sorted(jobs, key=lambda j: -len(j["matchedSkills"]))[:count]
 
     # Gemini한테는 이 딕셔너리 그대로 반환하지만(프로세 생성용), 카드 렌더링에 필요한 원본은

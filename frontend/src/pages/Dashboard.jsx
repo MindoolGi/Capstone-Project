@@ -533,6 +533,7 @@ export default function Dashboard({ onChangePassword, view, onViewChange }) {
       onAsk={handleAsk}
       noMySkills={careerSkills?.length === 0}
       onGoCareer={() => goTo('career')}
+      onPickJob={handlePickTarget}
     />
   )
 
@@ -813,53 +814,88 @@ function renderWithLinks(text) {
 // 숫자 적합도 점수는 안 보여주고(CLAUDE.md 6번), 겹치는 보유 기술명과 회사 태그 같은 사실만 보여준다.
 // noMySkills: 경력 수정에 등록한 기술(usertech)이 0개면 비교할 대상 자체가 없어서 matchedSkills가
 // 항상 비는데, 그걸 "일치하는 기술이 없다"고 보여주면 스펙이 안 맞는 것처럼 오해하게 돼서 따로 안내한다.
-function ChatJobCards({ jobs, noMySkills, onGoCareer }) {
+// 카드 클릭(2026-10-24 사용자 요청): 예전엔 제목이 원티드 링크였는데, 이제 카드/제목을 누르면 그 공고를
+// 목표기업으로 삼아 비교분석 화면에서 바로 분석을 시작한다(onPickJob = Dashboard의 handlePickTarget —
+// 사이드바 목표기업 선택 바와 같은 흐름). 원티드 공고 페이지는 카드 아래 url 텍스트로만 연다 —
+// 카드 안의 링크/버튼은 클릭이 카드까지 올라가지 않게 막는다(stopPropagation).
+function ChatJobCards({ jobs, noMySkills, onGoCareer, onPickJob }) {
+  const stop = (e) => e.stopPropagation()
   return (
-    <ul className="chat-job-cards">
-      {jobs.map((job) => (
-        <li className="chat-job-card" key={job.id}>
-          <a
-            href={job.url}
-            target="_blank"
-            rel="noreferrer"
-            className="chat-job-card-title"
+    <>
+      <p className="chat-job-cards-hint">카드를 누르면 그 공고를 목표기업으로 추가하고 비교분석을 시작해요.</p>
+      <ul className="chat-job-cards">
+        {jobs.map((job) => (
+          <li
+            className="chat-job-card"
+            key={job.id}
+            role="button"
+            tabIndex={0}
+            title="이 공고로 비교분석하기"
+            onClick={() => onPickJob?.(job.id)}
+            onKeyDown={(e) => {
+              if (e.target !== e.currentTarget) return
+              if (e.key === 'Enter' || e.key === ' ') {
+                e.preventDefault()
+                onPickJob?.(job.id)
+              }
+            }}
           >
-            {job.title}
-          </a>
-          <p className="chat-job-card-meta">
-            {[job.company, job.career, job.location].filter(Boolean).join(' · ')}
-          </p>
-          <p className="chat-job-card-url">{job.url}</p>
-          <p className="chat-job-card-fact">
-            {job.matchedSkills?.length > 0 ? (
-              `내 스펙과 일치: ${job.matchedSkills.join(', ')}`
-            ) : noMySkills ? (
-              <>
-                등록된 기술이 없어서 비교할 수 없어요.{' '}
-                <button type="button" className="chat-job-card-fact-link" onClick={onGoCareer}>
-                  경력 수정에서 추가하기 →
-                </button>
-              </>
-            ) : (
-              '내 등록된 기술과 일치하는 요구 기술은 없어요.'
+            <span className="chat-job-card-title">{job.title}</span>
+            <p className="chat-job-card-meta">
+              {[job.company, job.career, job.location].filter(Boolean).join(' · ')}
+            </p>
+            {job.url && (
+              <a
+                href={job.url}
+                target="_blank"
+                rel="noreferrer"
+                className="chat-job-card-url"
+                title="원티드 공고 페이지 열기"
+                onClick={stop}
+                onKeyDown={stop}
+              >
+                {job.url}
+              </a>
             )}
-          </p>
-          {job.companyTags?.length > 0 && (
-            <div className="chat-job-card-tags">
-              {job.companyTags.map((tag) => (
-                <span key={tag} className="chat-job-card-tag">
-                  {tag}
-                </span>
-              ))}
-            </div>
-          )}
-        </li>
-      ))}
-    </ul>
+            <p className="chat-job-card-fact">
+              {job.matchedSkills?.length > 0 ? (
+                `내 스펙과 일치: ${job.matchedSkills.join(', ')}`
+              ) : noMySkills ? (
+                <>
+                  등록된 기술이 없어서 비교할 수 없어요.{' '}
+                  <button
+                    type="button"
+                    className="chat-job-card-fact-link"
+                    onClick={(e) => {
+                      stop(e)
+                      onGoCareer()
+                    }}
+                    onKeyDown={stop}
+                  >
+                    경력 수정에서 추가하기 →
+                  </button>
+                </>
+              ) : (
+                '내 등록된 기술과 일치하는 요구 기술은 없어요.'
+              )}
+            </p>
+            {job.companyTags?.length > 0 && (
+              <div className="chat-job-card-tags">
+                {job.companyTags.map((tag) => (
+                  <span key={tag} className="chat-job-card-tag">
+                    {tag}
+                  </span>
+                ))}
+              </div>
+            )}
+          </li>
+        ))}
+      </ul>
+    </>
   )
 }
 
-function Home({ question, setQuestion, messages, sending, awaitingHere, onAsk, noMySkills, onGoCareer }) {
+function Home({ question, setQuestion, messages, sending, awaitingHere, onAsk, noMySkills, onGoCareer, onPickJob }) {
   const chatEndRef = useRef(null)
   const inputRef = useRef(null)
 
@@ -905,7 +941,12 @@ function Home({ question, setQuestion, messages, sending, awaitingHere, onAsk, n
                 <div className="chat-col">
                   <p className="chat-bubble">{renderWithLinks(message.text)}</p>
                   {message.jobs?.length > 0 && (
-                    <ChatJobCards jobs={message.jobs} noMySkills={noMySkills} onGoCareer={onGoCareer} />
+                    <ChatJobCards
+                      jobs={message.jobs}
+                      noMySkills={noMySkills}
+                      onGoCareer={onGoCareer}
+                      onPickJob={onPickJob}
+                    />
                   )}
                 </div>
               </div>

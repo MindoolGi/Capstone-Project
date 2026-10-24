@@ -110,8 +110,9 @@ def test_search_jobs_줄일땐_내_스펙과_많이_겹치는_공고부터(fake_
     assert jobs[0]["matchedSkills"] == ["Java", "Python"]
 
 
-@pytest.mark.parametrize("count, expected", [(0, 1), (99, 10), ("abc", 10), (None, 10)])
+@pytest.mark.parametrize("count, expected", [(0, 1), (99, 10), ("abc", 5), (None, 5)])
 def test_search_jobs_이상한_개수는_1에서_10_사이로(fake_db, count, expected):
+    # 범위를 벗어나면 1~10으로 자르고, 값 자체가 없거나 숫자가 아니면 기본 5개(2026-10-24)
     assert chat.search_jobs(["백엔드"], "", "", count)["count"] == expected
 
 
@@ -121,3 +122,11 @@ def test_search_jobs_검색어가_비면_DB를_안_부름(monkeypatch):
 
     monkeypatch.setattr(chat, "_query_jobs", fail)
     assert chat.search_jobs(["  ", "()"], "", "", 5) == {"count": 0, "jobs": []}
+
+
+def test_기본_공고_개수는_5개():
+    # 개수를 말하지 않으면 5개 — 시스템 프롬프트와 search_jobs 설명(Gemini가 보는 docstring) 둘 다
+    assert chat.DEFAULT_JOBS == 5
+    assert "말하지 않았으면 5를 넣으세요" in chat.BASE_SYSTEM_PROMPT
+    assert "않았으면 5." in chat.search_jobs.__doc__
+

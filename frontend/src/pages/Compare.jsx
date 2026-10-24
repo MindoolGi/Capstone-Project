@@ -166,8 +166,9 @@ export default function Compare({ profile, openJobId, onOpenJobIdConsumed, onBac
 
   useEffect(() => {
     if (openJobId) {
-      // 사이드바 선택 바에서 이미 생성해둔 특정 목표기업을 골라서 들어온 경우 — 그 공고를
-      // 바로 연다(새로 생성하는 게 아니라 기존 분석을 여는 거라 openTarget을 쓴다).
+      // 사이드바 선택 바(이미 만든 목표기업) 또는 챗봇 공고 카드(처음 보는 공고일 수도 있음,
+      // 2026-10-24)에서 특정 공고를 골라서 들어온 경우 — 그 공고를 바로 연다. 처음 보는 공고면
+      // openTarget이 기본 이력서 기준으로 새 비교분석을 만든다(= 목표기업 추가).
       loadTargets().then(() => openTarget(openJobId))
       onOpenJobIdConsumed?.()
       return
@@ -201,7 +202,21 @@ export default function Compare({ profile, openJobId, onOpenJobIdConsumed, onBac
       .eq('job_id', jobId)
       .maybeSingle()
 
-    await generate(jobId, summaryRow?.resume_id ?? null)
+    // 이미 분석한 공고면 그때 고른 이력서 그대로, 처음 보는 공고(챗봇 카드에서 바로 온 경우 등)면
+    // 검색해서 추가할 때와 같이 기본 이력서 기준 — 이력서 목록은 비동기로 따로 불러와서 아직 state에
+    // 없을 수 있어 여기서 직접 확인한다.
+    const resumeId = summaryRow ? summaryRow.resume_id ?? null : await defaultResumeId()
+    await generate(jobId, resumeId)
+  }
+
+  const defaultResumeId = async () => {
+    if (selectedResumeId) return selectedResumeId
+    try {
+      const list = (await springFetch('/resume')) ?? []
+      return (list.find((r) => r.is_default) ?? list[0])?.id ?? null
+    } catch {
+      return null
+    }
   }
 
   // resumeIdOverride를 안 주면 지금 드롭다운에 선택된 값(selectedResumeId)을 그대로 쓴다 —
@@ -235,6 +250,7 @@ export default function Compare({ profile, openJobId, onOpenJobIdConsumed, onBac
             }))
           )
           setExplanation('')
+          loadTargets() // 처음 추가하는 공고면 체크리스트가 방금 저장돼서 목록/배너에 바로 보이게
         } else if (event.type === 'text') {
           setExplanation((prev) => prev + event.delta)
         } else if (event.type === 'done') {

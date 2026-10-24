@@ -1113,3 +1113,22 @@ Claude Code로 작업한 요청(질문)·답변·수정 내용·시간을 시간
 - `perf/streaming_ttft.py`, `docs/test-results/streaming.md` 신규, `docs/api-spec.md`, `CLAUDE.md`, 테스트 기록/보고서 갱신
 
 ---
+
+## 2026-10-24 10:24 — 챗봇 공고 기본 5개 + 카드 클릭 시 비교분석으로 이동
+
+**질문**
+> 지금 취업 추천해달라 하면 10개를 해주는데 개수를 지정안하면 5개만 보이게하고
+> 추천해준 카드를 선택하면 해당 공고 사이트로 보내는데 공고사이트 하이퍼링크는 밑의 url 텍스트에 넣고 카드, 제목을 선택하면 해당 공고를 대상으로 목표기업 설정 후 비교분석하도록 해줘
+
+**답변 요약**
+- 기본 개수: `DEFAULT_JOBS=5` 추가, 시스템 프롬프트와 search_jobs docstring(Gemini가 보는 설명)을 "말하지 않으면 5"로, 개수 값이 없거나 숫자가 아니면 5(범위 밖은 1~10으로 자름).
+- 카드: 카드 전체/제목 클릭 → 사이드바 목표기업 선택과 같은 흐름(handlePickTarget)으로 비교분석 화면 이동 후 그 공고 분석 시작. 처음 보는 공고면 기본 이력서 기준으로 새 분석(=목표기업 추가), 스트리밍 체크리스트가 오면 목표기업 목록도 바로 갱신. 원티드 링크는 url 텍스트에만, 카드 안 링크/버튼 클릭은 카드로 전파 안 되게. 카드 위에 안내 문구, hover/키보드(Enter) 지원.
+- 검증: pytest 130개(기본 5개 테스트 추가, 이상한 개수 기대값 수정), Vitest 11개, vite build 통과. 브라우저에서 직접 클릭은 확인 못 함.
+
+**수정 내용**
+- `frontend/api/chat.py` — DEFAULT_JOBS, 프롬프트/docstring
+- `frontend/src/pages/Dashboard.jsx`, `Dashboard.css` — ChatJobCards 클릭 동작/스타일, onPickJob 전달
+- `frontend/src/pages/Compare.jsx` — 처음 보는 공고는 기본 이력서로 분석, steps 도착 시 목록 갱신
+- `tests/test_chat_search.py`, `CLAUDE.md`
+
+---
