@@ -567,3 +567,12 @@ alter table calendar_event
   add column if not exists learning_todo_id bigint references learning_todo(id) on delete cascade;
 
 create index if not exists calendar_event_learning_todo_idx on calendar_event (learning_todo_id);
+
+-- =============================================================
+-- 23. 현재 목표기업 — 2026-10-24 추가
+-- =============================================================
+-- 목표기업(공고)마다 학습 일정/To-Do가 달라서, 사이드바 "🎯 목표 기업"에서 고른 "지금 준비 중인 기업"을 저장한다.
+-- 사이드바 "오늘 할 학습", 체크리스트, 캘린더의 학습 일정이 이 기업 것만 보인다. 비어 있거나 그 기업을 목표기업에서
+-- 지웠으면 가장 최근에 추가한 목표기업을 쓴다(프론트). 다른 기기에서 로그인해도 같은 기업이 유지되게 DB에 둔다.
+-- user 테이블은 이미 본인 행 update가 허용돼 있어(자기소개 저장과 같은 경로) 정책 추가는 필요 없다.
+alter table "user" add column if not exists active_job_id bigint references job(id) on delete set null;

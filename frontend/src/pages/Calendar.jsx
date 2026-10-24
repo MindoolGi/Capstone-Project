@@ -9,6 +9,8 @@ import './Calendar.css'
 // 일정을 추가/삭제한다. 저장은 프론트가 본인 것만(RLS) 직접 한다.
 // 추천학습 연동(2026-10-24): 추천학습 화면에서 "캘린더에 학습 일정 넣기"로 넣은 일정은 learning_todo_id로
 // 할 일과 연결돼 있어서(docs/supabase_schema.sql 22번) 체크박스가 붙고, 체크하면 추천학습 할 일도 완료가 된다.
+// 현재 목표기업(2026-10-24): 학습 일정은 공고마다 따로라, 사이드바에서 고른 현재 목표기업(jobId) 것만 보여준다.
+// 직접 넣은 일반 일정은 항상 보인다. jobId가 없으면(목표기업이 하나도 없음) 학습 일정도 전부 보여준다.
 
 const WEEKDAYS = ['일', '월', '화', '수', '목', '금', '토']
 const HOURS = Array.from({ length: 24 }, (_, h) => h)
@@ -57,7 +59,7 @@ function dateLabel(key) {
   return `${m}월 ${d}일 (${WEEKDAYS[new Date(y, m - 1, d).getDay()]})`
 }
 
-export default function Calendar({ profile, onBack }) {
+export default function Calendar({ profile, jobId = null, targetLabel = '', onBack }) {
   const today = todayKey()
   const [cursor, setCursor] = useState(() => {
     const now = new Date()
@@ -97,7 +99,7 @@ export default function Calendar({ profile, onBack }) {
           .lte('event_date', rangeEnd)
           .order('start_time')
       let { data, error } = await query(
-        'id, event_date, start_time, end_time, title, summary, learning_todo_id, learning_todo(is_completed)'
+        'id, event_date, start_time, end_time, title, summary, learning_todo_id, learning_todo(is_completed, job_id)'
       )
       // 연결 칸(22번)이 아직 없는 DB에서도 일반 일정은 보이게
       if (error && error.message.includes('learning_todo')) {
@@ -120,6 +122,7 @@ export default function Calendar({ profile, onBack }) {
           summary: row.summary ?? '',
           todoId: row.learning_todo_id ?? null, // 추천학습 할 일에서 온 일정이면 그 할 일 id
           done: Boolean(row.learning_todo?.is_completed),
+          jobId: row.learning_todo?.job_id ?? null,
         }))
       )
     }
@@ -138,10 +141,13 @@ export default function Calendar({ profile, onBack }) {
 
   const eventsByDate = useMemo(() => {
     const map = {}
-    for (const ev of events) (map[ev.date] ??= []).push(ev)
+    for (const ev of events) {
+      if (jobId != null && ev.todoId && ev.jobId !== jobId) continue // 다른 목표기업의 학습 일정
+      ;(map[ev.date] ??= []).push(ev)
+    }
     for (const list of Object.values(map)) list.sort((a, b) => a.start.localeCompare(b.start))
     return map
-  }, [events])
+  }, [events, jobId])
 
   const moveMonth = (delta) =>
     setCursor(({ year, month }) => {
@@ -206,6 +212,9 @@ export default function Calendar({ profile, onBack }) {
       </div>
 
       {loadError && <p className="calendar-error">{loadError}</p>}
+      {jobId != null && targetLabel && (
+        <p className="calendar-target-note">🎯 학습 일정은 현재 목표기업({targetLabel}) 것만 보여요 — 메인 사이드바에서 바꿀 수 있어요.</p>
+      )}
       {caughtUp?.moved > 0 && (
         <p className="calendar-catchup">
           ⏰ 기간 안에 완료하지 못한 학습 {caughtUp.overdueTodos}개가 있어서, 남은 학습 일정 {caughtUp.moved}개를 오늘부터

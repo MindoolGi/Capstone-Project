@@ -1301,3 +1301,26 @@ Claude Code로 작업한 요청(질문)·답변·수정 내용·시간을 시간
 - `CLAUDE.md`
 
 ---
+
+## 2026-10-24 23:04 — 학습 일정/To-Do를 "현재 목표기업" 단위로 관리
+
+**질문**
+> 야 그리고 이거 공고마다 일정 todolist가 다르잖아? 이걸 목표기업설정 이거로 관리하자 해당 목표기업의 일정으로
+> (선택: 사이드바 🎯 목표 기업 = 현재 목표기업, DB에 저장)
+
+**답변 요약**
+- 사이드바 "🎯 목표 기업" 선택 바를 "현재 목표기업" 선택으로 변경 — 고르면 이동 없이 오늘 할 학습·체크리스트·캘린더의
+  학습 일정이 그 기업 것만 보임. 비교분석은 "비교분석 →" 버튼으로 분리(예전엔 고르면 바로 이동).
+- 선택은 `user.active_job_id`에 저장(23번), 비었거나 목표기업이 지워졌으면 가장 최근 목표기업. 컬럼이 없어도 깨지지 않음.
+- 캘린더의 일반 일정은 항상 보이고, 학습 일정만 거름. 밀린 학습 자동 미루기는 전체 계획에 그대로 적용.
+- 목표기업이 0개면 필터 없이 전체 표시.
+- 검증: Vitest 39개 통과(+1 목표기업 필터), esbuild 문법 검사, vite build 통과. 실제 DB엔 `active_job_id` 컬럼이 아직
+  없어서(조회 시 42703 확인) 저장 동작과 브라우저 화면은 확인 못 함 — SQL 실행 후 확인 필요.
+
+**수정 내용**
+- `docs/supabase_schema.sql` — 23번 `user.active_job_id` 추가
+- `frontend/src/learningAgenda.js`, `learningAgenda.test.js` — `buildAgenda`에 jobId 필터 + 테스트
+- `frontend/src/pages/Dashboard.jsx`, `Dashboard.css` — 현재 목표기업 상태/저장, 선택 바를 오늘 할 학습 위로, "비교분석 →" 버튼
+- `frontend/src/pages/TodayChecklist.jsx` — 행을 그대로 두고 jobId로 걸러 표시, 목표기업 이름 표시
+- `frontend/src/pages/Calendar.jsx`, `Calendar.css` — 학습 일정을 현재 목표기업 것만, 안내 문구
+- `CLAUDE.md` — 현재 목표기업 항목

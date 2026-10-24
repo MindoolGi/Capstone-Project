@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { fromDateKey, toDateKey } from '../learningSchedule.js'
 import { runLearningCatchUp } from '../learningCatchUp.js'
 import { CALENDAR_CHANGED, buildAgenda, loadLearningAgenda, setLearningTodoDone } from '../learningAgenda.js'
@@ -8,6 +8,14 @@ import './TodayChecklist.css'
 // "TO-DO LIST → 체크리스트" 화면(2026-10-24). 원래 메뉴에만 있고 화면이 없던 자리를 "오늘 할 학습"으로 채웠다.
 // 추천학습에서 캘린더에 넣은 학습 일정 중 오늘 것을 목표기업별 체크리스트로, 내일부터 일주일은 미리보기로 보여준다.
 // 체크하면 learning_todo 완료가 바뀌어서 캘린더·추천학습과 같은 상태가 된다(learningAgenda.js).
+// 공고마다 학습 일정이 따로라, 사이드바에서 고른 현재 목표기업(jobId, user.active_job_id) 것만 보여준다(2026-10-24).
+// 불러온 행(rows)은 그대로 두고 목표기업을 바꾸면 화면에서만 다시 거른다 — 다시 조회하지 않음.
+
+// 체크 즉시 화면 반영 — 같은 할 일(todoId)의 행을 전부 바꾼다
+const flipRows = (todoId, done) => (rows) =>
+  rows.map((r) =>
+    r.learning_todo_id === todoId ? { ...r, learning_todo: { ...r.learning_todo, is_completed: done } } : r
+  )
 
 const WEEKDAYS = ['일', '월', '화', '수', '목', '금', '토']
 const UPCOMING_DAYS = 7
@@ -17,8 +25,8 @@ function dayLabel(key) {
   return `${d.getMonth() + 1}월 ${d.getDate()}일 (${WEEKDAYS[d.getDay()]})`
 }
 
-export default function TodayChecklist({ profile, onBack, onGoLearning, onGoCalendar }) {
-  const [agenda, setAgenda] = useState(null) // null = 불러오는 중
+export default function TodayChecklist({ profile, jobId = null, targetLabel = '', onBack, onGoLearning, onGoCalendar }) {
+  const [rows, setRows] = useState(null) // null = 불러오는 중
   const [error, setError] = useState('')
   const today = toDateKey(new Date())
 
@@ -30,9 +38,9 @@ export default function TodayChecklist({ profile, onBack, onGoLearning, onGoCale
         await runLearningCatchUp(profile.id) // 밀린 학습이 있으면 먼저 오늘로 당겨오고(하루 한 번)
         const end = new Date()
         end.setDate(end.getDate() + UPCOMING_DAYS)
-        const rows = await loadLearningAgenda(profile.id, today, toDateKey(end))
+        const data = await loadLearningAgenda(profile.id, today, toDateKey(end))
         if (!cancelled) {
-          setAgenda(buildAgenda(rows, today))
+          setRows(data)
           setError('')
         }
       } catch (e) {
@@ -47,21 +55,15 @@ export default function TodayChecklist({ profile, onBack, onGoLearning, onGoCale
     }
   }, [profile?.id, today])
 
+  const agenda = useMemo(() => (rows ? buildAgenda(rows, today, jobId) : null), [rows, today, jobId])
+
   const toggle = async (item) => {
     const next = !item.done
-    const flip = (value) => (prev) => ({
-      ...prev,
-      today: prev.today.map((g) => ({
-        ...g,
-        items: g.items.map((i) => (i.todoId === item.todoId ? { ...i, done: value } : i)),
-      })),
-      todayDone: prev.todayDone + (value ? 1 : -1),
-    })
-    setAgenda(flip(next))
+    setRows(flipRows(item.todoId, next))
     try {
       await setLearningTodoDone(item.todoId, next)
     } catch (e) {
-      setAgenda(flip(!next))
+      setRows(flipRows(item.todoId, !next))
       setError(`완료 표시를 저장하지 못했어요: ${e.message}`)
     }
   }
@@ -84,14 +86,19 @@ export default function TodayChecklist({ profile, onBack, onGoLearning, onGoCale
 
       {error && <p className="roadmap-error">{error}</p>}
 
-      <div className="roadmap-banner">{dayLabel(today)}</div>
+      <div className="roadmap-banner">
+        {dayLabel(today)}
+        {jobId != null && targetLabel && ` · 🎯 ${targetLabel}`}
+      </div>
 
       {agenda === null ? (
         <p className="roadmap-empty">불러오는 중...</p>
       ) : agenda.todayTotal === 0 && agenda.upcoming.length === 0 ? (
         <div className="checklist-empty">
           <p className="roadmap-empty">
-            캘린더에 넣은 학습 일정이 없어요. 추천학습에서 목표기업을 고르고 "캘린더에 학습 일정 넣기"를 눌러보세요.
+            {jobId != null
+              ? '현재 목표기업의 학습 일정이 없어요. 추천학습에서 이 목표기업을 열고 "캘린더에 학습 일정 넣기"를 눌러보세요. (다른 목표기업 일정은 메인 사이드바에서 목표기업을 바꾸면 보여요)'
+              : '캘린더에 넣은 학습 일정이 없어요. 추천학습에서 목표기업을 고르고 "캘린더에 학습 일정 넣기"를 눌러보세요.'}
           </p>
           <button type="button" onClick={onGoLearning}>
             추천학습으로 가기
@@ -156,8 +163,8 @@ export default function TodayChecklist({ profile, onBack, onGoLearning, onGoCale
 // 나머지는 체크리스트 화면으로. 재방문했을 때 오늘 뭘 해야 하는지 바로 보이게(핵심 가치: To-Do로 재방문 유도).
 const SUMMARY_LIMIT = 3
 
-export function TodayLearningSummary({ profile, onOpenChecklist, onGoLearning }) {
-  const [agenda, setAgenda] = useState(null)
+export function TodayLearningSummary({ profile, jobId = null, onOpenChecklist, onGoLearning }) {
+  const [rows, setRows] = useState(null)
   const today = toDateKey(new Date())
 
   useEffect(() => {
@@ -165,10 +172,10 @@ export function TodayLearningSummary({ profile, onOpenChecklist, onGoLearning })
     let cancelled = false
     const load = async () => {
       try {
-        const rows = await loadLearningAgenda(profile.id, today, today)
-        if (!cancelled) setAgenda(buildAgenda(rows, today))
+        const data = await loadLearningAgenda(profile.id, today, today)
+        if (!cancelled) setRows(data)
       } catch {
-        if (!cancelled) setAgenda({ today: [], todayTotal: 0, todayDone: 0, upcoming: [] })
+        if (!cancelled) setRows([])
       }
     }
     load()
@@ -179,19 +186,13 @@ export function TodayLearningSummary({ profile, onOpenChecklist, onGoLearning })
     }
   }, [profile?.id, today])
 
+  const agenda = useMemo(() => (rows ? buildAgenda(rows, today, jobId) : null), [rows, today, jobId])
   const items = (agenda?.today ?? []).flatMap((g) => g.items)
   const seen = new Set()
   const unique = items.filter((i) => (seen.has(i.todoId) ? false : seen.add(i.todoId)))
 
   const toggle = async (item) => {
-    setAgenda((prev) => ({
-      ...prev,
-      today: prev.today.map((g) => ({
-        ...g,
-        items: g.items.map((i) => (i.todoId === item.todoId ? { ...i, done: !item.done } : i)),
-      })),
-      todayDone: prev.todayDone + (item.done ? -1 : 1),
-    }))
+    setRows(flipRows(item.todoId, !item.done))
     try {
       await setLearningTodoDone(item.todoId, !item.done)
     } catch {
@@ -206,7 +207,9 @@ export function TodayLearningSummary({ profile, onOpenChecklist, onGoLearning })
         <p className="sidebar-empty">불러오는 중...</p>
       ) : agenda.todayTotal === 0 ? (
         <button type="button" className="sidebar-empty sidebar-empty-button" onClick={onGoLearning}>
-          오늘은 학습 일정이 없어요. 추천학습에서 캘린더에 학습 일정을 넣어보세요 →
+          {jobId != null
+            ? '오늘은 이 목표기업의 학습 일정이 없어요. 추천학습에서 캘린더에 학습 일정을 넣어보세요 →'
+            : '오늘은 학습 일정이 없어요. 추천학습에서 캘린더에 학습 일정을 넣어보세요 →'}
         </button>
       ) : (
         <div className="today-summary">

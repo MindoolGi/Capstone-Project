@@ -60,4 +60,11 @@ describe('buildAgenda', () => {
     const { today } = buildAgenda([row(1, '2026-10-24', 10, 7, false, { end_time: null })], '2026-10-24')
     expect(today[0].items[0].time).toBe('20:00')
   })
+
+  it('목표기업을 주면 그 기업의 학습 일정만 (현재 목표기업)', () => {
+    const { today, todayTotal, upcoming } = buildAgenda(rows, '2026-10-24', 8)
+    expect(today.map((g) => g.jobId)).toEqual([8])
+    expect(todayTotal).toBe(1)
+    expect(upcoming).toEqual([])
+  })
 })

@@ -88,6 +88,10 @@ export default function Dashboard({ onChangePassword, view, onViewChange }) {
   // 하는 선택 바(비교분석 상단 드롭다운과 같은 패턴). 새 공고를 검색해서 추가하는 건 비교분석
   // 화면("+ 목표 기업 추가")의 역할로 남겨두고, 여기서는 "이미 생성된 것들 중 고르기"만 한다.
   const [targets, setTargets] = useState(null) // null = 로딩 중, [] = 아직 하나도 없음
+  // 현재 목표기업(2026-10-24) — 공고마다 학습 일정/To-Do가 따로라 "지금 준비 중인 기업"을 하나 고르면
+  // 사이드바 오늘 할 학습·체크리스트·캘린더가 그 기업 것만 보여준다. user.active_job_id에 저장(23번)하고,
+  // 비어 있거나 목표기업에서 지웠으면 가장 최근에 추가한 목표기업을 쓴다.
+  const [activeJobPref, setActiveJobPref] = useState(null)
   const [openCompareJobId, setOpenCompareJobId] = useState(null) // 사이드바에서 고른 job_id — Compare가 받아서 바로 그 목표기업을 열고 소비함
   const [careerSkills, setCareerSkills] = useState(null) // null = 로딩 중, [] = 아직 없음
   const [careerProjects, setCareerProjects] = useState(null)
@@ -134,7 +138,19 @@ export default function Dashboard({ onChangePassword, view, onViewChange }) {
 
   useEffect(() => {
     if (profile?.bio) setBio(profile.bio)
+    if (profile?.active_job_id != null) setActiveJobPref(profile.active_job_id)
   }, [profile])
+
+  const activeTarget = targets?.find((t) => t.jobId === activeJobPref) ?? targets?.[0] ?? null
+  const activeJobId = activeTarget?.jobId ?? null
+  const activeTargetLabel = activeTarget ? [activeTarget.companyName, activeTarget.title].filter(Boolean).join(' · ') : ''
+
+  const handleActiveTargetChange = async (jobId) => {
+    setActiveJobPref(jobId)
+    const { error } = await supabase.from('user').update({ active_job_id: jobId }).eq('id', profile.id)
+    // 23번 컬럼이 아직 없는 DB에서도 이번 접속 동안은 고른 기업으로 동작한다(저장만 안 됨)
+    if (error) console.warn('현재 목표기업 저장 실패:', error.message)
+  }
 
   // 사이드바 "내 스펙"/"내 자격증"/"내 프로젝트"는 경력 수정(SpecPool)에서 관리하는 마스터 풀을
   // 그대로 요약해서 보여준다 — 여기서 새로 입력받지 않는다. "내 커리어"(회사 재직 이력)는 마스터
@@ -525,10 +541,17 @@ export default function Dashboard({ onChangePassword, view, onViewChange }) {
     ) : view === 'learning' ? (
       <RecommendedLearning profile={profile} onBack={() => onViewChange('home')} />
     ) : view === 'calendar' ? (
-      <Calendar profile={profile} onBack={() => onViewChange('home')} />
+      <Calendar
+        profile={profile}
+        jobId={activeJobId}
+        targetLabel={activeTargetLabel}
+        onBack={() => onViewChange('home')}
+      />
     ) : view === 'checklist' ? (
       <TodayChecklist
         profile={profile}
+        jobId={activeJobId}
+        targetLabel={activeTargetLabel}
         onBack={() => onViewChange('home')}
         onGoLearning={() => goTo('learning')}
         onGoCalendar={() => goTo('calendar')}
@@ -594,12 +617,6 @@ export default function Dashboard({ onChangePassword, view, onViewChange }) {
         </div>
       </div>
 
-      <TodayLearningSummary
-        profile={profile}
-        onOpenChecklist={() => goTo('checklist')}
-        onGoLearning={() => goTo('learning')}
-      />
-
       <div className="sidebar-block">
         <h3 className="section-label">🎯 목표 기업</h3>
         {targets === null ? (
@@ -609,23 +626,34 @@ export default function Dashboard({ onChangePassword, view, onViewChange }) {
             아직 설정한 목표 기업이 없어요. 비교분석에서 공고를 검색해 추가해보세요.
           </button>
         ) : (
-          // 비교분석 화면 상단의 선택 바와 같은 패턴 — 이미 비교분석에서 생성해둔 목표기업들
-          // 중에서 고르면 바로 그 공고의 비교분석으로 이동한다. 새 공고를 검색해서 추가하는 건
-          // 비교분석 화면("+ 목표 기업 추가")의 역할이라 여기서는 다루지 않는다.
-          <select
-            key={targets[0].jobId}
-            className="sidebar-target-select"
-            defaultValue={targets[0].jobId}
-            onChange={(e) => handlePickTarget(Number(e.target.value))}
-          >
-            {targets.map((t) => (
-              <option key={t.jobId} value={t.jobId}>
-                {t.companyName} · {t.title}
-              </option>
-            ))}
-          </select>
+          // 이미 비교분석에서 만든 목표기업 중 "현재 목표기업"을 고른다 — 고르기만 하면 아래 오늘 할 학습과
+          // 체크리스트·캘린더의 학습 일정이 그 기업 것으로 바뀌고(화면 이동 없음), 분석은 옆 버튼으로 연다.
+          // 새 공고를 검색해서 추가하는 건 비교분석 화면의 역할이라 여기서는 다루지 않는다.
+          <div className="sidebar-target-row">
+            <select
+              className="sidebar-target-select"
+              value={activeJobId ?? ''}
+              onChange={(e) => handleActiveTargetChange(Number(e.target.value))}
+            >
+              {targets.map((t) => (
+                <option key={t.jobId} value={t.jobId}>
+                  {t.companyName} · {t.title}
+                </option>
+              ))}
+            </select>
+            <button type="button" className="sidebar-target-open" onClick={() => handlePickTarget(activeJobId)}>
+              비교분석 →
+            </button>
+          </div>
         )}
       </div>
+
+      <TodayLearningSummary
+        profile={profile}
+        jobId={activeJobId}
+        onOpenChecklist={() => goTo('checklist')}
+        onGoLearning={() => goTo('learning')}
+      />
 
       <div className="sidebar-block">
         <h3 className="section-label">💼 내 커리어</h3>
@@ -755,7 +783,12 @@ export default function Dashboard({ onChangePassword, view, onViewChange }) {
         {/* 메뉴 > TO-DO LIST > 캘린더와 같은 화면을 바로가기 탭으로도 둔다. 두 군데서 따로 그려지지만,
             한쪽에서 일정을 추가/삭제하면 Calendar.jsx가 이벤트로 알려서 다른 쪽도 다시 불러온다. */}
         <div className="m-pane" hidden={mobileTab !== 'calendar'}>
-          <Calendar profile={profile} onBack={() => setMobileTab('chat')} />
+          <Calendar
+            profile={profile}
+            jobId={activeJobId}
+            targetLabel={activeTargetLabel}
+            onBack={() => setMobileTab('chat')}
+          />
         </div>
 
         {historyOpen && (

@@ -30,8 +30,10 @@ export async function loadLearningAgenda(userId, fromKey, toKey) {
  *   todayTotal / todayDone: 오늘 할 일 수 / 그중 완료 수(같은 할 일이 하루에 두 번 있어도 한 번으로)
  *   upcoming: 내일부터의 일정을 날짜별로 [{ date, items }]
  * item: { eventId, todoId, title, time, done, jobId }
+ * jobId를 주면 그 목표기업(공고)의 학습 일정만 — 사이드바에서 고른 "현재 목표기업"(user.active_job_id) 기준.
  */
-export function buildAgenda(rows, todayKey) {
+export function buildAgenda(allRows, todayKey, jobId = null) {
+  const rows = jobId == null ? allRows : allRows.filter((r) => r.learning_todo?.job_id === jobId)
   const toItem = (row) => {
     const job = row.learning_todo?.job
     return {
