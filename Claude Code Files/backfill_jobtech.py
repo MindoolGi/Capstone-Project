@@ -1,5 +1,9 @@
 """
-jobtech가 비어있는 공고를 description(본문) 기준으로 채운다 (2026-10, 1회 실행 + 재실행 가능).
+jobtech가 비어있는 공고를 본문 기준으로 채운다 (2026-10, 1회 실행 + 재실행 가능).
+
+2026-10-24 수정: 본문 전체가 아니라 원티드 상세의 주요 업무·자격 요건·우대 사항 구간만 대조하고, 한글 기술명은
+더 긴 단어 속에 묻힌 경우(예: "키워드"의 "워드")를 버린다 — 예전 방식으로 채운 값의 22%가 회사 소개·복지
+문구에서 걸린 오매칭이었다(docs/db-audit.md). 이미 채워진 값 정리는 cleanup_db_2026_10_24.py가 했다.
 
 배경: collect_wanted.py는 원티드 API의 skill_tags 필드만 가져오는데, 이 필드는 회사가
 아예 안 채운 경우가 많다(전체 12,061건 중 jobtech 있는 건 3,111건뿐, 25.8%) — 본문엔
@@ -99,13 +103,34 @@ def build_matcher(techstack_rows):
     return pattern, name_to_id
 
 
+HANGUL = re.compile(r"[가-힣]")
+
+# 원티드 원본 응답(job.raw.job.detail)의 구간 중 "이 공고가 요구하는 기술"이 실제로 적히는 곳만 본다.
+# 2026-10-24 점검: 예전엔 본문 전체(회사 소개·복지 포함)를 대조해서, 보정한 연결의 22.1%가 회사 소개
+# ("아티스트와 제작자의 권리를…" → '제작자', "211개국에 수출" → '수출')나 복지("급여", "맥북 지급" →
+# 'Mac')에서만 걸린 값이었다(docs/db-audit.md).
+REQUIREMENT_SECTIONS = ("main_tasks", "requirements", "preferred_points")
+
+
 def extract_tech_ids(text, pattern, name_to_id):
     if not text:
         return set()
     found = set()
     for m in pattern.finditer(text):
-        found.add(name_to_id[m.group(1).lower()])
+        name = m.group(1)
+        # 한글 기술명은 앞 글자가 한글이면 더 긴 단어의 일부라 버린다 — "키워드"의 "워드", "사업 기회로"의
+        # "회로", "운영상"의 "영상", "제약사항"의 "약사" 같은 오매칭(2026-10-24 점검). 뒤에 붙는 한글은
+        # 조사("Spring으로", "보안을")라 허용한다.
+        if HANGUL.match(name) and m.start() > 0 and HANGUL.match(text[m.start() - 1]):
+            continue
+        found.add(name_to_id[name.lower()])
     return found
+
+
+def match_sections(detail, pattern, name_to_id):
+    """원티드 공고 상세(detail)에서 주요 업무·자격 요건·우대 사항 구간만 대조한다."""
+    text = "\n".join((detail or {}).get(k) or "" for k in REQUIREMENT_SECTIONS)
+    return extract_tech_ids(text, pattern, name_to_id)
 
 
 def main():
@@ -123,7 +148,7 @@ def main():
 
     print("job 전체 로딩(description 포함)...")
     t0 = time.time()
-    jobs = get_all("job", "id,title,description")
+    jobs = get_all("job", "id,title,raw->job->detail")
     print(f"  {len(jobs)}건, {time.time() - t0:.1f}초")
 
     print("기존 jobtech 로딩(이전/이후 비교용)...")
@@ -144,7 +169,7 @@ def main():
     t0 = time.time()
     new_by_job = {}
     for j in empty_jobs:
-        ids = extract_tech_ids(j.get("description") or "", pattern, name_to_id)
+        ids = match_sections(j.get("detail"), pattern, name_to_id)
         if ids:
             new_by_job[j["id"]] = ids
     print(f"  완료, {time.time() - t0:.1f}초. 기술 매칭된 공고: {len(new_by_job)} / {len(empty_jobs)}건")

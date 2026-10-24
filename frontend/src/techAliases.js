@@ -34,6 +34,15 @@ export const TECH_ALIASES = {
   레디스: 'Redis',
   오라클: 'Oracle',
   셀레니움: 'Selenium',
+  // 표기만 다른 영문 중복 — 2026-10-24 DB 정리에서 하나로 합친 이름으로 맞춘다(다시 따로 생기지 않게)
+  NodeJS: 'Node.js',
+  VueJS: 'Vue.js',
+  'HTML 5': 'HTML5',
+  'Power Point': 'PowerPoint',
+  'Microsoft word': 'Microsoft Word',
+  'Solid Works': 'Solidworks',
+  분석능력: '분석 능력',
+  '생명 공학': '생명공학',
 }
 
 export function normalizeTechName(name) {

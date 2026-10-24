@@ -1184,3 +1184,25 @@ Claude Code로 작업한 요청(질문)·답변·수정 내용·시간을 시간
 - `perf/db_audit.py`, `docs/db-audit.md` — 신규 (DB 변경 없음)
 
 ---
+
+## 2026-10-24 12:02 — DB 정리 실행 (요구 기술 오매칭·경력 None·옛 할 일·쓰레기 값·중복)
+
+**질문**
+> 2번빼고 다하자 마감 같은 경우는 없앤만큼 또 크롤링해야하니까 마지막에 하는게 낫고 지금은 데이터 베이스 있는거로 기능 구현부터 다할래
+
+**답변 요약**
+- `cleanup_db_2026_10_24.py`(미리보기 기본, --apply 시 바꿀 테이블 전체를 backups/에 JSON 백업 후 반영) 작성·실행. 미리보기 숫자 확인 후 반영.
+- 결과: 요구 기술 오매칭 연결 13,933개 삭제(3개 추가, 요구 기술 0개 공고 145→415), 경력 None 196개 → 0년 기준, 사용자 비교분석 체크리스트 7개·추천학습 옛 할 일 92개 삭제, 쓰레기 값 기술 6·자격증 4 삭제, 중복 기술 8개 합침(연결 이전).
+- 재점검(`docs/db-audit-after.md`): 구간 밖 연결 22.1% → 0.0%(남은 19개는 중복 합치기로 표기가 바뀐 것뿐), 사용자 데이터 오매칭 0.
+- 재발 방지: backfill_jobtech.py 대조 규칙(업무·자격·우대 구간 + 한글 앞 경계), collect_wanted.py 경력 None→0, roadmap.py가 부족 기술이 바뀌면 사라진 기술의 학습 할 일 삭제, techAliases.js 합친 이름 별칭.
+- 검증: pytest 144개, Vitest 17개, vite build 통과. 2번(마감 공고 1,032개)은 다음 크롤링 때.
+
+**수정 내용**
+- `Claude Code Files/cleanup_db_2026_10_24.py` 신규, `backfill_jobtech.py`, `collect_wanted.py`
+- `frontend/api/roadmap.py` — `_drop_stale_learning_todos`
+- `frontend/src/techAliases.js`(+테스트)
+- `tests/test_backfill_rules.py` 신규, `tests/test_roadmap_speed.py` 보강
+- `perf/db_audit.py`(출력 경로 인자), `docs/db-audit.md`(정리 결과), `docs/db-audit-after.md` 신규, `.gitignore`(backups/), `CLAUDE.md`
+- DB: jobtech, job.career, roadmap, learning_todo, techstack, certificate, usertech/resume_usertech(중복 합치기) 변경
+
+---

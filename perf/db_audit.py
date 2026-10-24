@@ -22,7 +22,7 @@ if hasattr(sys.stdout, "reconfigure"):
 
 import roadmap  # noqa: E402  (_db: service_role 클라이언트, _tech_key: 기술명 비교 키)
 
-OUT = ROOT / "docs" / "db-audit.md"
+OUT = ROOT / (sys.argv[1] if len(sys.argv) > 1 else "docs/db-audit.md")  # 다른 파일로 저장하려면 경로를 인자로
 REQ_SECTIONS = ("main_tasks", "requirements", "preferred_points")
 db = roadmap._db()
 report: list[str] = []

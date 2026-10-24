@@ -816,6 +816,7 @@ def _save_roadmap_steps(uid: str, job_id: int, analysis: dict) -> list[dict]:
     _db().table("roadmap").delete().eq("user_id", uid).eq("job_id", job_id).execute()
 
     gap_items = list(analysis["gap"].items())  # [(tech_id, name), ...]
+    _drop_stale_learning_todos(uid, job_id, [tech_id for tech_id, _name in gap_items])
     if not gap_items:
         return []
     rows = [
@@ -842,6 +843,18 @@ def _save_roadmap_steps(uid: str, job_id: int, analysis: dict) -> list[dict]:
     ]
     steps.sort(key=lambda s: s["stepOrder"])
     return steps
+
+
+def _drop_stale_learning_todos(uid: str, job_id: int, gap_tech_ids: list) -> None:
+    """부족한 기술 목록이 바뀌면, 더 이상 부족하지 않은 기술의 추천학습 할 일(category='tech')을 지운다.
+    예전엔 "다시 생성하기"를 누르기 전까지 옛 기술의 학습 블록이 남아서, 이미 갖춘 기술을 공부하라고
+    보이는 경우가 있었다(2026-10-24 점검에서 92개 발견). 자격증/프로젝트 제안은 회사 기준이라 그대로 둔다."""
+    query = (
+        _db().table("learning_todo").delete().eq("user_id", uid).eq("job_id", job_id).eq("category", "tech")
+    )
+    if gap_tech_ids:
+        query = query.not_.in_("tech_id", gap_tech_ids)
+    query.execute()
 
 
 def _save_roadmap_summary(

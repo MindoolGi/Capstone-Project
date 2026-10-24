@@ -13,3 +13,6 @@ eval/results/
 # 테스트 커버리지 측정 파일
 .coverage
 htmlcov/
+
+# DB 정리 전 백업(사용자 데이터 포함) — 저장소에 올리지 않음
+backups/

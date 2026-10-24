@@ -175,7 +175,9 @@ def parse_detail(job_id: int, data: dict) -> Optional[dict]:
     address = job.get("address") or {}
 
     # 경력 (annual_from / annual_to)
-    annual_from = job.get("annual_from")
+    # 원티드가 최소 경력을 비워 보내는 공고(사실상 경력 무관)가 있다 — 그대로 쓰면 "None년 이상"이 저장돼서
+    # 신입 필터(career like '0%')에서 빠졌다(2026-10-24 점검에서 196건, 기존 데이터는 cleanup_db_2026_10_24.py로 수정).
+    annual_from = job.get("annual_from") if job.get("annual_from") is not None else 0
     annual_to = job.get("annual_to")
     if annual_from == 0 and annual_to in (0, None):
         career = "신입"

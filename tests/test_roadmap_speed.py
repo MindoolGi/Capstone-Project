@@ -20,9 +20,18 @@ import roadmap
 class FakeQuery:
     def __init__(self, db, table):
         self.db, self.table, self.op, self.payload = db, table, "select", None
+        self.filters = []
 
     def __getattr__(self, name):  # select/eq/maybe_single/order/limit/... 전부 체인 유지
-        return lambda *a, **k: self
+        def chain(*a, **k):
+            self.filters.append((name, a))
+            return self
+        return chain
+
+    @property
+    def not_(self):  # .not_.in_(...) — 다음 필터를 "제외" 조건으로
+        self.filters.append(("not", ()))
+        return self
 
     def insert(self, rows, **k):
         self.op, self.payload = "insert", rows
@@ -38,6 +47,7 @@ class FakeQuery:
 
     def execute(self):
         self.db.log.append((self.op, self.table))
+        self.db.queries.append((self.op, self.table, list(self.filters)))
         if self.op == "insert":
             rows = self.payload if isinstance(self.payload, list) else [self.payload]
             return SimpleNamespace(data=[{**r, "id": 100 + i} for i, r in enumerate(rows)])
@@ -48,7 +58,7 @@ class FakeQuery:
 
 class FakeDB:
     def __init__(self, data=None):
-        self.data, self.log = data or {}, []
+        self.data, self.log, self.queries = data or {}, [], []
 
     def table(self, name):
         return FakeQuery(self, name)
@@ -227,3 +237,34 @@ def test_추천학습_Gemini_두_번을_동시에_부름(monkeypatch):
 
     assert elapsed < 0.7  # 차례로 부르면 0.8초 이상
     assert [t["category"] for t in result["todos"]] == ["tech", "certificate", "project"]
+
+
+# ---------------------------------------------------------------------------
+# 부족한 기술이 바뀌면 사라진 기술의 추천학습 할 일 정리 (2026-10-24 DB 점검에서 옛 할 일 92개 발견)
+# ---------------------------------------------------------------------------
+def _learning_deletes(db):
+    return [f for op, table, f in db.queries if op == "delete" and table == "learning_todo"]
+
+
+def test_새로_분석하면_더는_부족하지_않은_기술의_학습_할일을_지움(monkeypatch, setup):
+    monkeypatch.setattr(roadmap, "_load_saved_roadmap", lambda uid, job_id: (None, []))
+    roadmap.generate_roadmap("u", 10, 7)
+    filters = _learning_deletes(setup.db)
+    assert len(filters) == 1
+    assert ("eq", ("category", "tech")) in filters[0]  # 자격증/프로젝트 제안은 안 지움
+    assert filters[0][-2:] == [("not", ()), ("in_", ("tech_id", [1, 2]))]  # 지금 부족한 1, 2는 남김
+
+
+def test_부족한_기술이_없어지면_기술_할일을_전부_지움(monkeypatch, setup):
+    monkeypatch.setattr(roadmap, "_load_saved_roadmap", lambda uid, job_id: (None, []))
+    monkeypatch.setattr(roadmap, "_gap_analysis", lambda uid, job_id, rid: {**ANALYSIS, "gap": {}})
+    roadmap.generate_roadmap("u", 10, 7)
+    filters = _learning_deletes(setup.db)
+    assert len(filters) == 1 and "not" not in [name for name, _ in filters[0]]
+
+
+def test_저장된_결과를_재사용할땐_학습_할일을_안_건드림(monkeypatch, setup):
+    _saved(monkeypatch, setup.hash)
+    roadmap.generate_roadmap("u", 10, 7)
+    assert _learning_deletes(setup.db) == []
+
