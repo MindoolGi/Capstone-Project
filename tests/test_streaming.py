@@ -191,3 +191,20 @@ def test_추천학습_스트리밍은_기술마다_이벤트_마지막에_저장
         ("tech", "문서 읽기"), ("tech", "EC2 띄우기"), ("tech", "S3 쓰기"), ("certificate", "정보처리기사"),
     ]
     assert all(isinstance(t["id"], int) for t in todos)  # 저장된 뒤라 완료 체크용 id가 있음
+
+
+def test_추천학습_스트리밍_합친_기술명도_목록_이름으로(monkeypatch):
+    # 모델이 "Linux/UNIX"처럼 합쳐 쓰면 예전엔 조용히 버려졌다(2026-10-25 생성물 점검)
+    db = FakeDB({"roadmap": [
+        {"tech_id": 1, "techstack": {"name": "Linux"}},
+        {"tech_id": 2, "techstack": {"name": "UNIX"}},
+    ], "job": {"title": "SE"}})
+    monkeypatch.setattr(roadmap, "_db", lambda: db)
+    monkeypatch.setattr(roadmap, "_get_or_create_accepted_profile", lambda job_id, job: "")
+    lines = ['{"techName": "Linux/UNIX", "stages": [{"stage": "학습", "todos": ["권한 설정"]}]}']
+    monkeypatch.setattr(roadmap, "_stream_content", lambda **k: iter(lines))
+
+    events = list(roadmap._learning_events("u", 10))
+
+    assert [e["techName"] for e in events if e["type"] == "tech"] == ["Linux"]
+    assert [(t["techId"], t["techName"], t["content"]) for t in events[-1]["todos"]] == [(1, "Linux", "권한 설정")]

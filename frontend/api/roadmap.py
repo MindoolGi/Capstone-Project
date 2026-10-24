@@ -67,6 +67,7 @@ import hashlib
 import json
 import os
 import queue
+import re
 import threading
 from concurrent.futures import ThreadPoolExecutor
 import sys
@@ -102,6 +103,8 @@ SYSTEM_PROMPT = """당신은 Future Drive의 취업 컨설턴트 전문가입니
 
 [한 줄 요약]
 • 이 공고 기준으로 지원자의 현재 위치를 한 문장으로.
+• [공고 요구 경력]이 [지원자 경력]보다 높으면 그 차이를 솔직하게 한 줄 더(예: "이 공고는 3년 이상 경력을
+  요구해서 신입은 서류에서 불리할 수 있어요 — 같은 직무의 신입·주니어 공고도 함께 보세요"). 차이가 없으면 생략.
 [이미 갖춘 강점]
 • 갖춘 기술 중 이 공고에 중요한 것을 1~3개, [이 회사/직무가 중시하는 가치]와 연결해서.
   갖춘 기술이 없으면 "아직 공고 요구 기술과 겹치는 기술은 없어요"처럼 솔직하게 한 줄.
@@ -116,6 +119,8 @@ SYSTEM_PROMPT = """당신은 Future Drive의 취업 컨설턴트 전문가입니
 [추천 자격증]
 • 이 직무·회사 가치와 관련 있는 자격증 1~2개와 도움이 되는 이유. 실제로 존재하는 이름만 쓰고,
   확실하지 않으면 "OO 관련 자격증"처럼 일반적으로 쓰세요. 도움이 될 게 없으면 이 항목은 생략하세요.
+  지원자 경력으로 바로 준비할 수 있는 것만 고르세요 — 실무 경력이 응시·취득 조건이거나 전문가 수준인
+  자격증(CCIE, CISSP, PMP, 기술사 등)은 지원자가 그 경력을 갖췄을 때만.
 [추천 프로젝트 경험]
 • 부족한 기술과 회사가 중시하는 가치를 함께 보여줄 수 있는 구체적인 프로젝트 아이디어 1~2개
   ("OO를 활용해 OO를 만들어보는 프로젝트"처럼, 왜 이 회사에 어필되는지 함께).
@@ -123,6 +128,14 @@ SYSTEM_PROMPT = """당신은 Future Drive의 취업 컨설턴트 전문가입니
 규칙:
 - "합격 확률", "적합도 점수", "자격증 N개 필요" 같은 근거 없는 수치는 절대 쓰지 마세요.
   자격증/프로젝트는 "도움이 될 수 있다" 정도로 제안하고 단정하지 마세요.
+- 회사·직무에 대한 사실은 [공고 내용 발췌]·[이 회사/직무가 중시하는 가치]에 있는 것만 쓰세요. 공고 요구 기술 중
+  [공고 내용 발췌]의 업무와 연결이 안 보이는 것(예: 네트워크 장비 직무에 C#)은 왜 필요한지 지어내지 말고,
+  "공고에 적혀 있지만 실제 업무와의 연관은 공고에서 확인되지 않는다"고 짧게 쓰고 우선순위를 낮추세요.
+- [우선 보완할 기술]에는 [부족한 기술]에 있는 이름만 쓰세요. 목록에 없는 역량을 새로 만들어 넣지 마세요.
+- 지원자의 경험은 자기소개·프로젝트에 실제로 적힌 것만 근거로 삼으세요. 적혀 있지 않은 경험(다국어, 리더십 등)을
+  가진 것처럼 쓰거나 "그 경험을 추가하라"고 하지 말고, 적힌 내용을 더 구체적으로 다듬는 제안만 하세요.
+  공고 자격 요건(외국어, 국적, 자격증 등)도 지원자가 갖췄다고 가정하지 마세요 — 갖췄는지 모르면 "해당한다면
+  ~를 강조하세요"처럼 조건을 붙이세요.
 - 마크다운 기호(**, #, 표, 번호 목록)는 쓰지 말고 위 형식(대괄호 제목 줄 + "• " 문장)만 쓰세요.
 - 한국어로 쓰세요."""
 
@@ -144,6 +157,13 @@ LEARNING_PLAN_SYSTEM_PROMPT = """당신은 Future Drive의 취업 컨설턴트 �
 - "팔로우하기", "찾아보기", "살펴보기"처럼 결과물이 안 남는 수동적인 할 일 대신, 끝나면
   실제로 뭔가 하나 만들어지거나 명확히 이해됐다고 확인할 수 있는 작업으로 쓰세요.
 - 각 할 일은 20~45자 정도의 짧은 한 문장으로 쓰세요.
+- techName에는 [부족한 기술 목록]의 이름을 글자 그대로, 기술 하나당 계획 하나씩 쓰세요. "Linux/UNIX",
+  "AWS/GCP/Azure"처럼 여러 기술을 하나로 합치지 마세요(합치면 저장할 때 연결이 안 됩니다).
+- 기술 이름이 여러 뜻으로 읽히면 [공고 내용 발췌]의 문맥대로 해석하세요. 예: 가상화·서버 인프라 공고의
+  "HCI"는 UX(Human-Computer Interaction)가 아니라 하이퍼컨버지드 인프라(Hyper-Converged Infrastructure)입니다.
+- 실습과 미니 프로젝트는 [공고 내용 발췌]의 실제 업무와 이어지는 주제로 고르세요. 업무와 연결이 안 보이는
+  기술은 기초 2~3개로 짧게만 쓰세요.
+- 기술이 6개 이상이면 기술당 할 일을 3~4개로 줄여 전체 분량이 너무 길어지지 않게 하세요.
 """
 LEARNING_PLAN_RULES = LEARNING_PLAN_SYSTEM_PROMPT
 
@@ -176,6 +196,8 @@ CERT_PROJECT_SYSTEM_PROMPT = """당신은 Future Drive의 취업 컨설턴트 �
 - 회사가 중시하는 가치를 뒷받침할 수 있는 것 위주로 고르세요.
 - 자격증은 실제로 존재하는 이름만 쓰세요. 확실하지 않으면 "OO 관련 자격증" 정도로
   일반적으로 쓰고, 이름을 지어내지 마세요.
+- 지원자 경력으로 바로 준비할 수 있는 자격증만 고르세요 — 실무 경력이 응시·취득 조건이거나 전문가 수준인
+  자격증(CCIE, CISSP, PMP, 기술사 등)은 [지원자 경력]이 그만큼 될 때만 제안하세요.
 - 프로젝트는 "OO를 활용해 OO를 만들어보는 프로젝트"처럼 구체적인 아이디어로 쓰세요.
 - 왜 도움이 되는지 이유를 한 문장 안에 같이 녹여서 쓰세요.
 - "합격에 꼭 필요하다"처럼 단정하지 말고 "도움이 될 수 있다" 정도의 제안으로 쓰세요.
@@ -559,7 +581,7 @@ def _gap_analysis(uid: str, job_id: int, resume_id: Optional[int] = None) -> dic
     job_res = (
         _db()
         .table("job")
-        .select("title, description, company_tags, company_id, company(name), jobtech(techstack(id, name))")
+        .select("title, description, career, company_tags, company_id, company(name), jobtech(techstack(id, name))")
         .eq("id", job_id)
         .maybe_single()
         .execute()
@@ -623,6 +645,11 @@ def _gap_analysis(uid: str, job_id: int, resume_id: Optional[int] = None) -> dic
         "gap": gap,
         "missing_in_resume": missing_in_resume,
         "resume_id": resume_id,
+        # 공고 요구 경력 vs 지원자 경력 — 예전엔 프롬프트에 없어서 "3년 이상" 공고에도 신입에게 차이를 한 번도
+        # 말하지 않았다(2026-10-25 생성물 점검).
+        "job_career": job.get("career") or "",
+        "user_career_years": _career_years(uid, resume_id),
+        "job_context": _job_context(job),
     }
 
 
@@ -630,6 +657,60 @@ def _tech_key(name: str) -> str:
     """기술명 비교용 키 — 대소문자/공백/점/하이픈/밑줄 차이를 무시한다("Node.js" == "NodeJS",
     "Spring Boot" == "springboot"). +/#은 남겨서 C/C++/C#은 구분된다."""
     return "".join(ch for ch in (name or "").casefold() if ch not in " .-_\t")
+
+
+def _career_years(uid: str, resume_id: Optional[int] = None) -> Optional[float]:
+    """이력서 경력사항(parsed_data.career)의 합산 연차 — match.py의 user_career_years와 같은 규칙(시작~종료 연도,
+    종료가 없으면 재직 중). resume_id가 없으면 기본 이력서. 이력서가 아예 없으면 None(모름)."""
+    try:
+        q = _db().table("resume").select("parsed_data").eq("user_id", uid)
+        q = q.eq("id", resume_id) if resume_id is not None else q.order("is_default", desc=True).order("id")
+        rows = q.limit(1).execute().data or []
+    except Exception as e:
+        print(f"[경력 조회 실패] {type(e).__name__}: {e}")
+        return None
+    if not rows:
+        return None
+    total = 0
+    for entry in ((rows[0].get("parsed_data") or {}).get("career") or []):
+        if not isinstance(entry, dict):
+            continue
+        start = re.search(r"(19|20)\d{2}", entry.get("period") or "")
+        end = re.search(r"(19|20)\d{2}", entry.get("periodSub") or "")
+        if start:
+            total += max(0, (int(end.group(0)) if end else time.localtime().tm_year) - int(start.group(0)))
+    return float(total)
+
+
+def _career_text(years: Optional[float]) -> str:
+    if years is None:
+        return "알 수 없음(이력서 없음)"
+    return "신입(경력 없음)" if years < 1 else f"약 {years:g}년"
+
+
+def _job_context(job: dict, limit: int = 1200) -> str:
+    """공고 본문 중 업무·자격 부분 발췌 — 회사 소개·복지는 빼고 "[주요 업무]"부터. 모델이 요구 기술을 공고 문맥대로
+    해석하고(HCI = 가상화 인프라), 업무와 무관한 원티드 기술 태그를 정당화하지 않게 하려고 넘긴다."""
+    desc = (job or {}).get("description") or ""
+    start = desc.find("[주요 업무]")
+    return desc[start if start >= 0 else 0:][:limit].strip()
+
+
+_PLAN_NAME_SPLIT = re.compile(r"\s*(?:/|,|·|&|\s및\s)\s*")
+
+
+def _match_plan_tech(name: str, tech_by_name: dict) -> Optional[str]:
+    """학습 계획의 techName → 부족한 기술 목록의 이름. 모델이 "Linux/UNIX", "AWS/GCP/Azure"처럼 합쳐 쓰면 예전엔
+    이름이 안 맞아 그 계획이 통째로 조용히 버려졌다(2026-10-25 점검: 한화 공고 12개 중 9개 기술의 할 일이 사라짐).
+    정확히 같은 이름 → 비교 키(대소문자·공백 무시)가 같은 이름 → 합친 이름을 나눠서 첫 번째로 맞는 이름 순."""
+    name = (name or "").strip()
+    if name in tech_by_name:
+        return name
+    by_key = {_tech_key(n): n for n in tech_by_name}
+    for part in [name, *_PLAN_NAME_SPLIT.split(name)]:
+        if _tech_key(part) in by_key:
+            return by_key[_tech_key(part)]
+    return None
 
 
 def _user_narrative(uid: str) -> dict:
@@ -678,11 +759,18 @@ def _explain_prompt(analysis: dict, accepted_profile: str = "", narrative: Optio
 지원자가 이미 갖춘 기술: {', '.join(possessed_names) or '없음'}
 부족한 기술: {', '.join(gap_names) or '없음 (요구 기술을 이미 모두 갖췄어요)'}
 보유하고 있지만 이번 이력서에 안 넣은 기술(새로 배울 필요 없음, 이력서에 추가하라고만 안내): {', '.join(missing_in_resume_names) or '없음'}
+공고 요구 경력: {analysis.get('job_career') or '명시 안 됨'}
+지원자 경력: {_career_text(analysis.get('user_career_years'))}
 회사 특징 태그: {', '.join(analysis['company_tags']) or '정보 없음'}
+공고 내용 발췌(주요 업무·자격 요건):
+{analysis.get('job_context') or '없음'}
 이 회사/직무가 중시하는 가치: {accepted_profile or '분석 정보 없음'}
 지원자의 자기소개: {narrative.get('bio') or '작성하지 않음'}
 지원자의 프로젝트:
-{narrative.get('projects_text') or '없음'}{_resume_section_note(missing_in_resume_names, narrative)}"""
+{narrative.get('projects_text') or '없음'}{_resume_section_note(missing_in_resume_names, narrative)}
+
+(참고: 지원자에 대해 알려진 정보는 위가 전부입니다. 외국어·국적·자격 요건 충족 여부나 위에 없는 경험·문제 해결
+사례를 추측해서 "있다"고 쓰지 마세요. 확실하지 않으면 "해당한다면 ~"처럼 조건을 붙이세요.)"""
 
 
 def _resume_section_note(missing_in_resume_names: list, narrative: dict) -> str:
@@ -692,6 +780,31 @@ def _resume_section_note(missing_in_resume_names: list, narrative: dict) -> str:
     if missing_in_resume_names or narrative.get("bio") or narrative.get("projects_text"):
         return ""
     return "\n\n(참고: 이력서에 빠진 보유 기술도, 자기소개·프로젝트 설명도 없으니 [이력서·자기소개 보완] 항목은 통째로 쓰지 마세요.)"
+
+
+GAP_SECTION_TITLE = "[우선 보완할 기술]"
+
+
+def _drop_invented_gap_lines(text: str, gap_names: list) -> str:
+    """[우선 보완할 기술]의 "• " 줄 중 부족한 기술 이름이 하나도 안 들어간 줄을 뺀다. 프롬프트로 "목록에 있는 이름만"이라고
+    해도 모델이 "프로젝트 리딩 역량"처럼 요구 기술에 없는 역량을 지어내 넣는 경우가 남아 있어서(2026-10-25 생성물 점검)
+    코드로 한 번 더 거른다. 부족한 기술이 없거나, 거르면 그 항목이 비어버리면 손대지 않는다(형식이 예상과 다를 때 안전하게)."""
+    keys = [_tech_key(n) for n in gap_names if _tech_key(n)]
+    if not keys or GAP_SECTION_TITLE not in text:
+        return text
+    lines = text.split("\n")
+    in_section, kept, dropped, section_bullets = False, [], 0, 0
+    for line in lines:
+        stripped = line.strip()
+        if stripped.startswith("[") and stripped.endswith("]"):
+            in_section = stripped == GAP_SECTION_TITLE
+        elif in_section and stripped.startswith("•"):
+            section_bullets += 1
+            if not any(k in _tech_key(stripped) for k in keys):
+                dropped += 1
+                continue
+        kept.append(line)
+    return text if dropped == 0 or dropped == section_bullets else "\n".join(kept)
 
 
 def _explain(analysis: dict, accepted_profile: str = "", narrative: Optional[dict] = None) -> str:
@@ -724,6 +837,8 @@ def _input_hash(analysis: dict, accepted_profile: str, narrative: dict) -> str:
         "accepted_profile": accepted_profile or "",
         "bio": narrative.get("bio") or "",
         "projects": narrative.get("projects_text") or "",
+        "job_career": analysis.get("job_career") or "",
+        "user_career_years": analysis.get("user_career_years"),
         "prompt": SYSTEM_PROMPT,
     }
     return hashlib.sha256(json.dumps(payload, ensure_ascii=False, sort_keys=True).encode()).hexdigest()
@@ -935,6 +1050,7 @@ def _roadmap_events(
         explanation = "".join(parts).strip() or EXPLAIN_FAILED_MESSAGE
     else:
         explanation = _explain(analysis, accepted_profile, narrative)
+    explanation = _drop_invented_gap_lines(explanation, list(analysis["gap"].values()))
     _save_roadmap_summary(uid, job_id, explanation, True, resume_id, input_hash)
     yield {"type": "done", "explanation": explanation}
 
@@ -970,6 +1086,8 @@ def _generate_cert_project_suggestions(job: dict, accepted_profile: str) -> dict
         return {"certificates": [], "projects": []}
 
     prompt = f"""직무: {job.get("title") or ""}
+공고 요구 경력: {job.get("career") or "명시 안 됨"}
+지원자 경력: {job.get("applicant_career") or "알 수 없음"}
 공고 내용: {(job.get("description") or "")[:3000]}
 이 회사/직무가 중시하는 가치: {accepted_profile}"""
 
@@ -1011,7 +1129,7 @@ def _learning_inputs(uid: str, job_id: int) -> tuple:
         job_res = (
             _db()
             .table("job")
-            .select("title, description, company_tags, company_id, company(name)")
+            .select("title, description, career, company_tags, company_id, company(name)")
             .eq("id", job_id)
             .maybe_single()
             .execute()
@@ -1019,18 +1137,30 @@ def _learning_inputs(uid: str, job_id: int) -> tuple:
         job = job_res.data if job_res else None
         if job:
             accepted_profile = _get_or_create_accepted_profile(job_id, job)
+            # 자격증 제안이 지원자 경력에 맞게(신입에게 CCIE·PMP 같은 고경력 자격증을 권하지 않게)
+            job = {**job, "applicant_career": _career_text(_career_years(uid))}
     except Exception as e:
         print(f"[추천학습 공고 조회 실패] {type(e).__name__}: {e}")
     return tech_by_name, job, accepted_profile
+
+
+def _learning_prompt(job: Optional[dict], tech_by_name: dict) -> str:
+    """학습 계획 입력 — 예전엔 기술 이름만 넘겨서 공고 문맥을 몰랐다(한화 가상화 공고의 HCI를 UX로 해석해 사용자
+    여정 지도·Figma 할 일을 만든 사례, 2026-10-25 점검). 직무명과 업무·자격 발췌를 같이 넘긴다."""
+    job = job or {}
+    return f"""직무: {job.get("title") or ""}
+공고 내용 발췌(주요 업무·자격 요건):
+{_job_context(job) or "없음"}
+부족한 기술 목록: {', '.join(tech_by_name.keys())}"""
 
 
 def _plan_rows(uid: str, job_id: int, tech_by_name: dict, plan_items: list, start_order: int = 1) -> list[dict]:
     rows = []
     step_order = start_order
     for item in plan_items:
-        tech_id = tech_by_name.get((item or {}).get("techName"))
+        tech_id = tech_by_name.get(_match_plan_tech((item or {}).get("techName"), tech_by_name))
         if not tech_id:
-            continue  # Gemini가 목록에 없는 이름을 냈거나 살짝 다르게 썼으면 조용히 건너뜀
+            continue  # 목록에 없는 기술(_match_plan_tech로도 못 찾은 이름)은 건너뜀
         for stage_item in item.get("stages") or []:
             stage = ((stage_item or {}).get("stage") or "").strip() or None
             for todo_text in (stage_item or {}).get("todos") or []:
@@ -1116,7 +1246,7 @@ def generate_learning_plan(uid: str, job_id: int) -> dict:
             pool.submit(
                 _generate_content,
                 model=MODEL,
-                contents=f"부족한 기술 목록: {', '.join(tech_by_name.keys())}",
+                contents=_learning_prompt(job, tech_by_name),
                 config=types.GenerateContentConfig(system_instruction=LEARNING_PLAN_SYSTEM_PROMPT),
             )
             if tech_by_name
@@ -1209,9 +1339,11 @@ def _learning_events(uid: str, job_id: int) -> Iterator[dict]:
         return {"type": "suggestions", "certificates": result["certificates"], "projects": result["projects"]}
 
     def accept(item):
-        if tech_by_name.get(item.get("techName")) and item["techName"] not in {p["techName"] for p in plan_items}:
+        name = _match_plan_tech(item.get("techName"), tech_by_name)
+        if name and name not in {p["techName"] for p in plan_items}:
+            item = {**item, "techName": name}  # "Linux/UNIX" → "Linux": 화면 묶음·저장 모두 목록 이름 기준
             plan_items.append(item)
-            return {"type": "tech", "techName": item["techName"], "stages": item.get("stages") or []}
+            return {"type": "tech", "techName": name, "stages": item.get("stages") or []}
         return None
 
     try:
@@ -1220,7 +1352,7 @@ def _learning_events(uid: str, job_id: int) -> Iterator[dict]:
             full_text = []
             for delta in _stream_content(
                 model=MODEL,
-                contents=f"부족한 기술 목록: {', '.join(tech_by_name.keys())}",
+                contents=_learning_prompt(job, tech_by_name),
                 config=types.GenerateContentConfig(system_instruction=LEARNING_PLAN_STREAM_PROMPT),
             ):
                 full_text.append(delta)

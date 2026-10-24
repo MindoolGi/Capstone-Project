@@ -8,8 +8,9 @@
 | `streaming.md` | 스트리밍 적용 전후 첫 내용 표시 시간 (`perf/streaming_ttft.py`) |
 | `speed-improvement.md` | AI API 속도 개선 전후 비교 (`perf/speed_ab.py`, 같은 시간에 번갈아 측정) |
 | `api-latency.md` | API 19개 응답 시간 측정 결과 (`perf/api_latency.py`, 실제 DB·Gemini 호출) |
-| `pytest.txt` | Python 단위테스트 129개, 테스트 이름마다 PASSED가 찍힌 원본 출력 + 파일별 커버리지 |
-| `vitest.txt` | 프론트 단위테스트 11개 원본 출력 |
+| `ai-quality-review.md` | AI 생성물(비교분석 코멘트·추천학습) 품질 점검 — 문제 유형별 수정 전후 |
+| `pytest.txt` | Python 단위테스트 169개, 테스트 이름마다 PASSED가 찍힌 원본 출력 + 파일별 커버리지 |
+| `vitest.txt` | 프론트 단위테스트 41개 원본 출력 |
 | `bug-injection.md` | 고쳤던 버그를 복사본 코드에 일부러 다시 넣었을 때 테스트가 실패하는지 확인한 기록 |
 
 자동 실행 기록(제3자 증거): GitHub 저장소 **Actions 탭 → `tests` 워크플로**.
