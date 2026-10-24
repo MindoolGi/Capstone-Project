@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { supabase } from '../supabaseClient'
 import { getHoliday } from '../data/koreanHolidays.js'
+import { calendarChips } from '../learningSchedule.js'
 import { LEARNING_CAUGHT_UP, lastCatchUpResult, runLearningCatchUp } from '../learningCatchUp.js'
 import './Calendar.css'
 
@@ -246,13 +247,14 @@ export default function Calendar({ profile, jobId = null, targetLabel = '', onBa
             <button key={cell.key} type="button" className={classes.join(' ')} onClick={() => selectCell(cell)}>
               <span className="calendar-day">{cell.day}</span>
               {holiday && <span className="calendar-holiday">{holiday}</span>}
-              {dayEvents.map((ev) => (
+              {/* 칸에는 대제목만(학습 일정은 과목별로 하나) — 자세한 내용은 아래 목록이나 하루 보기에서 */}
+              {calendarChips(dayEvents).map((chip) => (
                 <span
-                  key={ev.id}
-                  className={`calendar-event${ev.todoId ? ' learning' : ''}${ev.done ? ' done' : ''}`}
-                  title={`${ev.title} (${formatRange(ev)})`}
+                  key={chip.key}
+                  className={`calendar-event${chip.learning ? ' learning' : ''}${chip.done ? ' done' : ''}`}
+                  title={chip.titles.join('\n')}
                 >
-                  {ev.title}
+                  {chip.label}
                 </span>
               ))}
             </button>

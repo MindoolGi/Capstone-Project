@@ -107,3 +107,29 @@ export function planCatchUp(events, todayKey) {
   }
   return { updates, overdueTodos }
 }
+
+// 캘린더 칸에 넣을 칩(2026-10-24) — 학습 일정 제목("AWS: RDS 데이터베이스를 ... (1/2일차)")을 다 쓰면 칸이 빽빽해서,
+// 칸에는 대제목(":" 앞, 보통 기술명)만 남기고 같은 날 같은 대제목은 하나로 합친다. 자세한 내용은 아래 목록·하루 보기에서.
+// 직접 넣은 일반 일정은 제목 그대로. 합친 칩은 그날 그 과목의 할 일이 전부 완료돼야 완료로 표시.
+export function calendarChips(events) {
+  const chips = []
+  const bySubject = new Map()
+  for (const ev of events) {
+    if (!ev.todoId) {
+      chips.push({ key: `e${ev.id}`, label: ev.title, learning: false, done: false, titles: [ev.title] })
+      continue
+    }
+    const cut = ev.title.indexOf(':')
+    const subject = cut > 0 ? ev.title.slice(0, cut).trim() : ev.title
+    let chip = bySubject.get(subject)
+    if (!chip) {
+      chip = { key: `s${subject}`, label: subject, learning: true, done: true, titles: [] }
+      bySubject.set(subject, chip)
+      chips.push(chip)
+    }
+    chip.done = chip.done && Boolean(ev.done)
+    chip.titles.push(ev.title)
+  }
+  return chips
+}
+

@@ -1,6 +1,6 @@
 // learningSchedule.js 단위테스트 — 추천학습 할 일을 캘린더 날짜에 배치하는 규칙.
 import { describe, expect, it } from 'vitest'
-import { buildSchedule, parseDuration, planCatchUp } from './learningSchedule'
+import { buildSchedule, calendarChips, parseDuration, planCatchUp } from './learningSchedule'
 
 const opts = { startTime: '20:00', endTime: '22:00', includeWeekends: true, label: 'A사 · 백엔드' }
 
@@ -123,5 +123,29 @@ describe('planCatchUp — 밀린 학습 자동 미루기', () => {
     const other = [{ id: 99, date: '2026-11-05', todoId: 50, jobId: 8, done: false }]
     const { updates } = planCatchUp([...plan(), ...other], '2026-10-28')
     expect(updates.find((u) => u.id === 99)).toBeUndefined()
+  })
+})
+
+describe('calendarChips', () => {
+  const ev = (id, title, todoId, done = false) => ({ id, title, todoId, done })
+
+  it('학습 일정은 대제목만, 같은 과목은 하나로 합친다', () => {
+    const chips = calendarChips([
+      ev(1, 'AWS: RDS 데이터베이스를 생성하고 연결하기 (1/2일차)', 10, true),
+      ev(2, 'AWS: S3와 CloudFront 연동하기', 11),
+      ev(3, 'Git: Branch 생성 및 Merge', 12, true),
+    ])
+    expect(chips.map((c) => [c.label, c.done, c.titles.length])).toEqual([
+      ['AWS', false, 2],
+      ['Git', true, 1],
+    ])
+  })
+
+  it('직접 넣은 일반 일정은 제목 그대로', () => {
+    const chips = calendarChips([ev(1, '면접: 카카오', null), ev(2, '면접: 네이버', null)])
+    expect(chips.map((c) => [c.label, c.learning])).toEqual([
+      ['면접: 카카오', false],
+      ['면접: 네이버', false],
+    ])
   })
 })

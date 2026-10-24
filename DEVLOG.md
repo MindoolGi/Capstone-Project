@@ -1324,3 +1324,21 @@ Claude Code로 작업한 요청(질문)·답변·수정 내용·시간을 시간
 - `frontend/src/pages/TodayChecklist.jsx` — 행을 그대로 두고 jobId로 걸러 표시, 목표기업 이름 표시
 - `frontend/src/pages/Calendar.jsx`, `Calendar.css` — 학습 일정을 현재 목표기업 것만, 안내 문구
 - `CLAUDE.md` — 현재 목표기업 항목
+
+## 2026-10-24 23:26 — 캘린더 칸에는 학습 대제목만 표시
+
+**질문**
+> 너무 빽빽한데 캘린더 안에는 대제목만 써놓고
+> 클릭하거나 밑의 체크리스트에서 자세히 보도록해줘
+> (캘린더 월간 화면 스크린샷 — 칸마다 "AWS: RDS 데이터베이스를 생성하고 ..."처럼 긴 학습 제목)
+
+**답변 요약**
+- 칸에는 학습 일정 제목의 ":" 앞(기술명, 예: "AWS")만 쓰고, 같은 날 같은 과목이 여러 개면 칩 하나로 합침. 그날 그 과목이
+  전부 완료돼야 칩이 완료 표시. 마우스를 올리면 전체 제목이 툴팁으로 보임. 직접 넣은 일반 일정은 제목 그대로.
+- 자세한 할 일과 체크는 기존대로 칸을 누르면 뜨는 하루 보기, 칸 아래 그날 목록에서.
+- 검증: Vitest 41개 통과(+2), esbuild, vite build 통과. 브라우저 화면은 확인 못 함.
+
+**수정 내용**
+- `frontend/src/learningSchedule.js`, `learningSchedule.test.js` — `calendarChips` + 테스트
+- `frontend/src/pages/Calendar.jsx` — 월간 칸이 칩(대제목)을 그리도록
+- `CLAUDE.md` — 캘린더 표시 방식 한 줄

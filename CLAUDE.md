@@ -733,6 +733,8 @@ Supabase에서 사용자 권한(RLS)으로 일정 넣기·완료 연동·자동 
 저장해서 다른 기기에서도 유지, 비었거나 목표기업에서 지웠으면 가장 최근 목표기업. 컬럼이 없는 DB에서도 이번 접속
 동안은 동작(저장만 안 됨). 거르는 건 `buildAgenda(rows, today, jobId)`(Vitest +1) — 목표기업을 바꿔도 다시 조회하지
 않고 불러온 행을 화면에서만 다시 거른다. 밀린 학습 자동 미루기는 기업 구분 없이 전체 계획에 계속 적용.
+캘린더 칸이 학습 제목으로 빽빽해서(사용자 피드백), 칸에는 **대제목(":" 앞 기술명)만** 쓰고 같은 날 같은 과목은 칩
+하나로 합친다(`learningSchedule.js`의 `calendarChips`, Vitest +2). 자세한 할 일·체크는 칸 아래 그날 목록과 하루 보기에서.
 
 **스트리밍 (2026-10-24)** — 비교분석·추천학습 화면이 `POST /api/roadmap/stream`, `/api/roadmap/learning/stream`
 (NDJSON, `frontend/src/ndjsonStream.js`로 읽음)을 쓴다. 비교분석은 체크리스트를 Gemini 없이 먼저(0.3초) 보내고
