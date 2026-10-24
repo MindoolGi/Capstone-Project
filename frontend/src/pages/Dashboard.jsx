@@ -8,6 +8,7 @@ import SpecPool from './SpecPool.jsx'
 import Compare from './Compare.jsx'
 import RecommendedLearning from './RecommendedLearning.jsx'
 import Calendar from './Calendar.jsx'
+import TodayChecklist, { TodayLearningSummary } from './TodayChecklist.jsx'
 import ChatbotButton from '../components/ChatbotButton.jsx'
 import useFitScale from '../useFitScale.js'
 import useIsMobile from '../useIsMobile.js'
@@ -26,7 +27,7 @@ const MENU = [
     ],
   },
   { label: '취업 로드맵', items: [{ label: '비교분석', view: 'compare' }, { label: '추천학습', view: 'learning' }] },
-  { label: 'TO-DO LIST', items: [{ label: '캘린더', view: 'calendar' }, { label: '체크리스트' }] },
+  { label: 'TO-DO LIST', items: [{ label: '캘린더', view: 'calendar' }, { label: '체크리스트', view: 'checklist' }] },
   { label: '채용공고 DB', view: 'admin-jobs', items: [] },
 ]
 
@@ -525,6 +526,13 @@ export default function Dashboard({ onChangePassword, view, onViewChange }) {
       <RecommendedLearning profile={profile} onBack={() => onViewChange('home')} />
     ) : view === 'calendar' ? (
       <Calendar profile={profile} onBack={() => onViewChange('home')} />
+    ) : view === 'checklist' ? (
+      <TodayChecklist
+        profile={profile}
+        onBack={() => onViewChange('home')}
+        onGoLearning={() => goTo('learning')}
+        onGoCalendar={() => goTo('calendar')}
+      />
     ) : null
 
   const homeView = (
@@ -585,6 +593,12 @@ export default function Dashboard({ onChangePassword, view, onViewChange }) {
           )}
         </div>
       </div>
+
+      <TodayLearningSummary
+        profile={profile}
+        onOpenChecklist={() => goTo('checklist')}
+        onGoLearning={() => goTo('learning')}
+      />
 
       <div className="sidebar-block">
         <h3 className="section-label">🎯 목표 기업</h3>
