@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { supabase } from '../supabaseClient'
 import { springFetch } from '../springApi.js'
 import { postNdjson } from '../ndjsonStream.js'
+import { splitComment } from '../commentSections.js'
 import './Roadmap.css'
 
 // Gemini 응답을 기다리는 동안 보여줄 점 3개짜리 타이핑 인디케이터 — Roadmap.css의
@@ -413,7 +414,19 @@ export default function Compare({ profile, openJobId, onOpenJobIdConsumed, onBac
             <div className="roadmap-comment-col">
               <div className="roadmap-comment-label">COMMENT</div>
               {explanation ? (
-                <p className="roadmap-comment-text">{explanation}</p>
+                <div className="roadmap-comment-text">
+                  {splitComment(explanation).map((line, i) =>
+                    line.type === 'heading' ? (
+                      <h4 key={i} className="roadmap-comment-heading">
+                        {line.text}
+                      </h4>
+                    ) : (
+                      <p key={i} className="roadmap-comment-line">
+                        {line.text}
+                      </p>
+                    )
+                  )}
+                </div>
               ) : generating ? (
                 <p className="roadmap-comment-placeholder roadmap-loading">
                   분석 코멘트를 쓰고 있어요<LoadingDots />

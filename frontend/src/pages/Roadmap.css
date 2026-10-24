@@ -363,6 +363,22 @@
   line-height: 1.7;
 }
 
+/* COMMENT가 "[소제목] + • 문장" 형식(2026-10-24) — 소제목 줄과 문장 줄 */
+.roadmap-comment-heading {
+  margin: 14px 0 4px;
+  font-size: 13.5px;
+  font-weight: 700;
+  color: var(--text-strong);
+}
+
+.roadmap-comment-heading:first-child {
+  margin-top: 0;
+}
+
+.roadmap-comment-line {
+  margin: 0 0 4px;
+}
+
 .roadmap-comment-placeholder {
   margin: 0;
   color: var(--text-faint);
