@@ -1,6 +1,6 @@
 // learningSchedule.js 단위테스트 — 추천학습 할 일을 캘린더 날짜에 배치하는 규칙.
 import { describe, expect, it } from 'vitest'
-import { buildSchedule, parseDuration } from './learningSchedule'
+import { buildSchedule, parseDuration, planCatchUp } from './learningSchedule'
 
 const opts = { startTime: '20:00', endTime: '22:00', includeWeekends: true, label: 'A사 · 백엔드' }
 
@@ -64,5 +64,64 @@ describe('buildSchedule', () => {
       firstDate: null,
       lastDate: null,
     })
+  })
+})
+
+describe('planCatchUp — 밀린 학습 자동 미루기', () => {
+  // 2026-10-26(월) ~ : 할 일 1(2일짜리) → 할 일 2(1일) → 할 일 3(1일), 주말 제외로 넣은 계획
+  const plan = (overrides = {}) =>
+    [
+      { id: 11, date: '2026-10-26', todoId: 1 },
+      { id: 12, date: '2026-10-27', todoId: 1 },
+      { id: 13, date: '2026-10-28', todoId: 2 },
+      { id: 14, date: '2026-10-29', todoId: 3 },
+    ].map((e) => ({ jobId: 7, done: false, ...e, ...(overrides[e.todoId] ?? {}) }))
+
+  it('여러 날짜짜리 할 일의 중간 날이 지난 건 밀린 게 아니다', () => {
+    // 오늘 10/27 — 할 일 1의 마지막 날이 오늘이라 정상 진행 중
+    expect(planCatchUp(plan(), '2026-10-27')).toEqual({ updates: [], overdueTodos: 0 })
+  })
+
+  it('마지막 날이 지났는데 미완료면 그날부터 뒤 일정을 오늘부터 다시 이어 배치한다', () => {
+    // 오늘 10/28 — 할 일 1(마지막 날 10/27)을 못 끝냄 → 10/27·10/28·10/29 일정이 하루씩 밀림
+    const { updates, overdueTodos } = planCatchUp(plan(), '2026-10-28')
+    expect(overdueTodos).toBe(1)
+    expect(updates).toEqual([
+      { id: 12, date: '2026-10-28' },
+      { id: 13, date: '2026-10-29' },
+      { id: 14, date: '2026-10-30' },
+    ])
+  })
+
+  it('주말 제외 계획이면 미룰 때도 주말을 건너뛴다', () => {
+    // 오늘 10/30(금) — 10/27부터 밀림: 10/30(금), 11/2(월), 11/3(화)
+    const { updates } = planCatchUp(plan(), '2026-10-30')
+    expect(updates.map((u) => u.date)).toEqual(['2026-10-30', '2026-11-02', '2026-11-03'])
+  })
+
+  it('주말에 잡힌 일정이 있던 계획이면 주말도 공부일로 본다', () => {
+    const weekendPlan = [
+      { id: 1, date: '2026-10-30', todoId: 1, jobId: 7, done: false },
+      { id: 2, date: '2026-10-31', todoId: 2, jobId: 7, done: false }, // 토요일
+    ]
+    expect(planCatchUp(weekendPlan, '2026-10-31').updates).toEqual([
+      { id: 1, date: '2026-10-31' },
+      { id: 2, date: '2026-11-01' },
+    ])
+  })
+
+  it('완료한 할 일의 일정은 그대로 둔다', () => {
+    // 할 일 1 완료, 할 일 2(10/28)를 못 함 → 오늘 10/29: 할 일 2·3만 밀림
+    const { updates } = planCatchUp(plan({ 1: { done: true } }), '2026-10-29')
+    expect(updates).toEqual([
+      { id: 13, date: '2026-10-29' },
+      { id: 14, date: '2026-10-30' },
+    ])
+  })
+
+  it('목표기업(학습 계획)마다 따로 계산한다', () => {
+    const other = [{ id: 99, date: '2026-11-05', todoId: 50, jobId: 8, done: false }]
+    const { updates } = planCatchUp([...plan(), ...other], '2026-10-28')
+    expect(updates.find((u) => u.id === 99)).toBeUndefined()
   })
 })

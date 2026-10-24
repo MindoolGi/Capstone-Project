@@ -51,6 +51,8 @@ export default function RecommendedLearning({ profile, onBack }) {
   const [generating, setGenerating] = useState(false)
   const [generateError, setGenerateError] = useState('')
   const requestIdRef = useRef(0)
+  const generatingRef = useRef(false) // 캘린더 변경 알림으로 다시 읽을 때 생성 중인지 확인용
+  generatingRef.current = generating
   // 추천학습 → 캘린더 연동(2026-10-24): 할 일 id → 캘린더에 들어간 날짜들. 연결 칸(calendar_event.
   // learning_todo_id, docs/supabase_schema.sql 22번)이 아직 없는 DB면 scheduleUnavailable에 안내를 담는다.
   const [scheduleByTodo, setScheduleByTodo] = useState({})
@@ -133,6 +135,27 @@ export default function RecommendedLearning({ profile, onBack }) {
     window.dispatchEvent(new Event('calendar-events-changed'))
     loadSchedule(ids)
   }
+
+  // 캘린더 쪽에서 학습 일정이 바뀌면(체크, 밀린 학습 자동 미루기) 날짜 표시와 완료 상태를 다시 읽는다
+  // (생성 중엔 스트리밍 결과가 화면을 채우는 중이라 건너뛰고, 보던 과목 블록은 그대로 둔다)
+  useEffect(() => {
+    if (!activeJobId) return
+    const reload = async () => {
+      if (generatingRef.current) return
+      const { data, error } = await supabase
+        .from('learning_todo')
+        .select('id, tech_id, category, stage, content, step_order, is_completed, techstack(name)')
+        .eq('user_id', profile.id)
+        .eq('job_id', activeJobId)
+        .order('step_order', { ascending: true })
+      if (error || generatingRef.current) return
+      setTodos(data ?? [])
+      loadSchedule((data ?? []).map((t) => t.id))
+    }
+    window.addEventListener('calendar-events-changed', reload)
+    return () => window.removeEventListener('calendar-events-changed', reload)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [activeJobId])
 
   // 목표기업 블록을 직접 눌러야 열린다 — Compare.jsx와 같은 이유로 자동 오픈하지 않는다.
   useEffect(() => {

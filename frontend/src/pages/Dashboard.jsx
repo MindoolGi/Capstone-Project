@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { supabase } from '../supabaseClient'
 import { springFetch } from '../springApi.js'
+import { runLearningCatchUp } from '../learningCatchUp.js'
 import MyPage from './MyPage.jsx'
 import AdminJobs from './AdminJobs.jsx'
 import SpecPool from './SpecPool.jsx'
@@ -141,6 +142,9 @@ export default function Dashboard({ onChangePassword, view, onViewChange }) {
   useEffect(() => {
     if (!profile?.id) return
     let cancelled = false
+    // 밀린 학습 자동 미루기(2026-10-24) — 앱을 열 때 하루 한 번, 캘린더 학습 일정 중 마지막 날이 지났는데
+    // 완료 안 한 할 일이 있으면 남은 일정을 오늘부터 다시 이어 배치한다(learningCatchUp.js).
+    runLearningCatchUp(profile.id)
 
     // 스펙/자격증/프로젝트/커리어는 Spring Boot GET /user/summary가 한 번에 모아준다.
     // "목표 기업" 목록은 별도 저장 테이블이 없어서(아직 미구현, CLAUDE.md 8번) 비교분석에서

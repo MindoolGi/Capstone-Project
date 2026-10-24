@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { supabase } from '../supabaseClient'
 import { getHoliday } from '../data/koreanHolidays.js'
+import { LEARNING_CAUGHT_UP, lastCatchUpResult, runLearningCatchUp } from '../learningCatchUp.js'
 import './Calendar.css'
 
 // "TO-DO LIST → 캘린더" 화면. 공휴일 + 내 일정(calendar_event 테이블, docs/supabase_schema.sql
@@ -67,6 +68,15 @@ export default function Calendar({ profile, onBack }) {
   const [events, setEvents] = useState([])
   const [loadError, setLoadError] = useState('')
   const [reloadTick, setReloadTick] = useState(0)
+  // 밀린 학습을 자동으로 미뤘으면 안내(이번 접속에서 미룬 결과) — 닫으면 사라짐
+  const [caughtUp, setCaughtUp] = useState(() => lastCatchUpResult())
+
+  useEffect(() => {
+    const onCaughtUp = (e) => setCaughtUp(e.detail)
+    window.addEventListener(LEARNING_CAUGHT_UP, onCaughtUp)
+    if (profile?.id) runLearningCatchUp(profile.id) // 대시보드에서 이미 돌았으면 바로 끝남(하루 한 번)
+    return () => window.removeEventListener(LEARNING_CAUGHT_UP, onCaughtUp)
+  }, [profile?.id])
 
   const cells = useMemo(() => buildMonthCells(cursor.year, cursor.month), [cursor])
   const rangeStart = cells[0].key
@@ -196,6 +206,15 @@ export default function Calendar({ profile, onBack }) {
       </div>
 
       {loadError && <p className="calendar-error">{loadError}</p>}
+      {caughtUp?.moved > 0 && (
+        <p className="calendar-catchup">
+          ⏰ 기간 안에 완료하지 못한 학습 {caughtUp.overdueTodos}개가 있어서, 남은 학습 일정 {caughtUp.moved}개를 오늘부터
+          다시 이어서 배치했어요.
+          <button type="button" onClick={() => setCaughtUp(null)} aria-label="안내 닫기">
+            ×
+          </button>
+        </p>
+      )}
 
       <div className="calendar-grid">
         {WEEKDAYS.map((w, i) => (
