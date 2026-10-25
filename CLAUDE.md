@@ -747,6 +747,9 @@ Supabase에서 사용자 권한(RLS)으로 일정 넣기·완료 연동·자동 
 목표기업 삭제(`DELETE /api/core/roadmap/{job_id}`)는 `roadmap`과 함께 그 공고의 `learning_todo`도 지운다(캘린더 학습 일정은
 cascade) — 예전엔 roadmap만 지워서 할 일·일정이 남았다(2026-10-25 사용자 보고, Spring Boot 쪽도 같게). 비교분석이 목표기업 목록을
 다시 읽을 때 `targets-changed`(`learningAgenda.js`의 `TARGETS_CHANGED`)를 보내 사이드바가 새로고침 없이 바로 맞춘다.
+비교분석 체크리스트는 배울 기술(gap, 체크=학습 완료)만이 아니라 **이미 가진 요구 기술도 체크된 채 "보유" 배지로** 보여준다
+(응답의 `ownedTechs`, 이력서에 빠졌으면 "보유 · 이력서에 없음", 2026-10-25 사용자 요청). 보유 항목은 내 스펙에서 오므로 여기선 못 바꾸고,
+"로드맵 완료율"은 여전히 배울 기술 기준.
 
 **스트리밍 (2026-10-24)** — 비교분석·추천학습 화면이 `POST /api/roadmap/stream`, `/api/roadmap/learning/stream`
 (NDJSON, `frontend/src/ndjsonStream.js`로 읽음)을 쓴다. 비교분석은 체크리스트를 Gemini 없이 먼저(0.3초) 보내고

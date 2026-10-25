@@ -156,6 +156,7 @@ def test_비교분석_스트리밍은_체크리스트_먼저_그다음_설명_�
     assert [e["type"] for e in events] == ["steps", "text", "text", "done"]
     assert [s["techName"] for s in events[0]["steps"]] == ["Docker", "AWS"]
     assert events[-1]["explanation"] == "Docker가 부족해요."
+    assert events[0]["ownedTechs"] == ["Java"]  # 이미 가진 요구 기술도 체크된 채 보여주려고 같이 보냄
 
 
 def test_비교분석_스트리밍_결과가_비면_안내문구(monkeypatch, roadmap_inputs):

@@ -420,6 +420,25 @@
   text-decoration: line-through;
 }
 
+/* 이미 가진 요구 기술(2026-10-25) — 체크된 채로, 취소선 없이 "보유" 배지 */
+.roadmap-step.owned {
+  background: var(--accent-soft);
+}
+
+.roadmap-step.owned label {
+  cursor: default;
+}
+
+.roadmap-owned-badge {
+  margin-left: auto;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 11.5px;
+  color: var(--text-soft);
+  background: var(--surface-raised);
+  white-space: nowrap;
+}
+
 .roadmap-step input[type='checkbox'] {
   width: 17px;
   height: 17px;

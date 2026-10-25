@@ -42,6 +42,7 @@ export default function Compare({ profile, openJobId, onOpenJobIdConsumed, onBac
   // 내 스펙(마스터 풀)엔 있지만 선택한 이력서엔 안 넣은 요구 기술 — 배울 게 아니라 이력서에
   // 넣으면 되는 거라 "학습 추천" 체크리스트와 따로 안내만 한다(2026-10-14).
   const [missingInResume, setMissingInResume] = useState([])
+  const [ownedTechs, setOwnedTechs] = useState([]) // 공고 요구 기술 중 이미 가진 것 — 체크된 채로 표시
   const [actionError, setActionError] = useState('')
 
   // 어떤 이력서(부분집합) 기준으로 분석할지 — null이면 유저 전체 마스터 풀을 본다(기존
@@ -195,6 +196,7 @@ export default function Compare({ profile, openJobId, onOpenJobIdConsumed, onBac
     setExplanation('')
     setHasRequirements(true)
     setMissingInResume([])
+    setOwnedTechs([])
     setSteps(null)
     setActionError('')
 
@@ -243,6 +245,7 @@ export default function Compare({ profile, openJobId, onOpenJobIdConsumed, onBac
           setActiveJobId(jobId)
           setHasRequirements(event.hasRequirements)
           setMissingInResume(event.missingInResume ?? [])
+          setOwnedTechs(event.ownedTechs ?? [])
           setSelectedResumeId(event.resumeId ?? null)
           setSteps(
             (event.steps ?? []).map((s) => ({
@@ -391,21 +394,39 @@ export default function Compare({ profile, openJobId, onOpenJobIdConsumed, onBac
                 <p className="roadmap-empty">
                   이 공고는 요구 기술 정보가 등록돼 있지 않아서 비교 분석을 할 수 없어요. 다른 공고를 선택해보세요.
                 </p>
-              ) : steps.length === 0 && missingInResume.length > 0 ? (
-                <p className="roadmap-empty">새로 배워야 할 기술은 없어요! 아래 기술만 이력서에 넣어보세요.</p>
-              ) : steps.length === 0 ? (
-                <p className="roadmap-empty">이미 요구 기술을 모두 갖추고 계세요! 🎉</p>
               ) : (
-                <ul className="roadmap-steps">
-                  {steps.map((step) => (
-                    <li key={step.id} className={step.is_completed ? 'roadmap-step done' : 'roadmap-step'}>
-                      <label>
-                        <input type="checkbox" checked={step.is_completed} onChange={() => toggleStep(step)} />
-                        <span>{step.techstack?.name}</span>
-                      </label>
-                    </li>
-                  ))}
-                </ul>
+                <>
+                  {steps.length === 0 && (
+                    <p className="roadmap-empty">
+                      {missingInResume.length > 0
+                        ? '새로 배워야 할 기술은 없어요! 아래 기술만 이력서에 넣어보세요.'
+                        : '이미 요구 기술을 모두 갖추고 계세요! 🎉'}
+                    </p>
+                  )}
+                  {/* 배울 기술(체크로 완료 표시) 다음에, 이미 가진 요구 기술을 숨기지 않고 체크된 채로 보여준다(2026-10-25 사용자
+                      요청) — 공고가 요구하는 전체 중 무엇을 갖췄는지 한눈에. 보유 항목은 내 스펙에서 오는 거라 여기선 못 바꾼다. */}
+                  <ul className="roadmap-steps">
+                    {steps.map((step) => (
+                      <li key={step.id} className={step.is_completed ? 'roadmap-step done' : 'roadmap-step'}>
+                        <label>
+                          <input type="checkbox" checked={step.is_completed} onChange={() => toggleStep(step)} />
+                          <span>{step.techstack?.name}</span>
+                        </label>
+                      </li>
+                    ))}
+                    {ownedTechs.map((name) => (
+                      <li key={`owned-${name}`} className="roadmap-step owned">
+                        <label title="내 스펙(경력 수정)에 있는 기술이에요">
+                          <input type="checkbox" checked readOnly disabled />
+                          <span>{name}</span>
+                          <span className="roadmap-owned-badge">
+                            {missingInResume.includes(name) ? '보유 · 이력서에 없음' : '보유'}
+                          </span>
+                        </label>
+                      </li>
+                    ))}
+                  </ul>
+                </>
               )}
               {steps !== null && missingInResume.length > 0 && (
                 <p className="roadmap-resume-hint">

@@ -1020,6 +1020,8 @@ def _roadmap_events(
         "hasRequirements": has_requirements,
         "resumeId": resume_id,
         "missingInResume": list(analysis["missing_in_resume"].values()),
+        # 공고 요구 기술 중 이미 가진 것(마스터 풀 기준) — 체크리스트에서 숨기지 않고 "보유"로 체크된 채 보여준다(2026-10-25 사용자 요청)
+        "ownedTechs": [name for tid, name in analysis["required"].items() if tid not in analysis["gap"]],
     }
 
     # 크롤링 과정에서 요구 기술(jobtech)이 아예 안 뽑힌 공고가 꽤 있다 — 이 경우 gap도 항상 비어서
@@ -1423,6 +1425,7 @@ class RoadmapResponse(BaseModel):
     hasRequirements: bool
     resumeId: Optional[int] = None
     missingInResume: list[str] = []  # 보유했지만 이 이력서엔 안 넣은 요구 기술(학습 추천 아님)
+    ownedTechs: list[str] = []  # 공고 요구 기술 중 이미 가진 것(missingInResume 포함) — 체크된 채로 표시
 
 
 @app.post("/api/roadmap",response_model=RoadmapResponse)
