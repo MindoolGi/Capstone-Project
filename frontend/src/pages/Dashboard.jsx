@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { supabase } from '../supabaseClient'
 import { springFetch } from '../springApi.js'
 import { runLearningCatchUp } from '../learningCatchUp.js'
+import { TARGETS_CHANGED } from '../learningAgenda.js'
 import MyPage from './MyPage.jsx'
 import AdminJobs from './AdminJobs.jsx'
 import SpecPool from './SpecPool.jsx'
@@ -198,6 +199,21 @@ export default function Dashboard({ onChangePassword, view, onViewChange }) {
     // 사이드바에 남아있는 것처럼 보인다. 모바일은 화면(view)을 안 바꾸고 탭만 옮겨서 "요약"을
     // 보러 오기 때문에 mobileTab도 같이 넣는다.
   }, [profile?.id, view, mobileTab])
+
+  // 비교분석에서 목표기업을 추가·삭제하면 사이드바 목록도 바로 맞춘다 — 위 effect는 화면(view)이 바뀔 때만 다시
+  // 불러와서, 비교분석 화면에 머문 채 삭제하면 F5 전까지 사이드바에 남아 있었다(2026-10-25 사용자 보고).
+  useEffect(() => {
+    const reloadTargets = async () => {
+      try {
+        const list = (await springFetch('/roadmap/jobs')) ?? []
+        setTargets(list.map((t) => ({ jobId: t.jobId, title: t.title ?? '', companyName: t.companyName ?? '' })))
+      } catch (error) {
+        console.error('목표 기업 목록 조회 실패:', error)
+      }
+    }
+    window.addEventListener(TARGETS_CHANGED, reloadTargets)
+    return () => window.removeEventListener(TARGETS_CHANGED, reloadTargets)
+  }, [])
 
   // 화면 이동 — 모바일에선 하위 화면은 "메뉴" 탭 안에서, 채팅(home)은 "챗봇" 탭에서 보여준다.
   // 모바일에서 채팅으로 갈 땐 view는 그대로 두고 탭만 옮긴다 — 메뉴 탭은 어차피 탭바로 다시

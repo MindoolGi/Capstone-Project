@@ -5,6 +5,8 @@ import { supabase } from './supabaseClient'
 // 바꾸는 거라 캘린더·추천학습 화면과 자동으로 같은 상태가 된다(셋 다 같은 행을 봄).
 
 export const CALENDAR_CHANGED = 'calendar-events-changed'
+// 목표기업이 추가·삭제됐을 때(비교분석 화면) — 메인 사이드바 "🎯 목표 기업"이 새로고침 없이 바로 다시 불러오게.
+export const TARGETS_CHANGED = 'targets-changed'
 
 // [from, to] 범위의 학습 일정을 할 일 완료 상태·목표기업 이름과 함께 불러온다(본인 것만, RLS).
 export async function loadLearningAgenda(userId, fromKey, toKey) {

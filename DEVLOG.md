@@ -1437,3 +1437,27 @@ Claude Code로 작업한 요청(질문)·답변·수정 내용·시간을 시간
 
 **수정 내용**
 - 없음
+
+## 2026-10-25 17:24 — 목표기업 삭제 시 학습 일정이 남고 사이드바가 안 바뀌던 버그
+
+**질문**
+> 비교분석에서 삭제하면 목표기업, 학습계획까지 다 삭제되는데 일정은 그대로 남아있어
+> 그리고 목표기업 사이드바에서는 남아있고 실시간 반영이 안돼 f5눌러 새로고침하면 사라지긴함
+
+**답변 요약**
+- 원인 ①: 삭제 API가 `roadmap`(부족한 기술 체크리스트)만 지우고 `learning_todo`(추천학습 할 일)는 안 지웠다. 추천학습 목록은 roadmap 기준이라
+  사라진 것처럼 보였지만 할 일이 DB에 남아 있었고, 캘린더 일정은 할 일에 cascade로 묶여 있어 같이 남았다. → 삭제 시 learning_todo도 지우게
+  수정(일정은 cascade로 자동 삭제). 확인창 문구도 "추천학습 계획·캘린더 학습 일정도 같이 삭제"로.
+- 원인 ②: 사이드바 목표기업 목록은 화면(view)이 바뀔 때만 다시 읽었다. → 비교분석이 목록을 다시 읽을 때 `targets-changed` 이벤트를 보내고
+  사이드바가 받아서 바로 다시 불러오게(추가할 때도 같이 반영). 삭제 후 `calendar-events-changed`도 보내 오늘 할 학습·캘린더도 갱신.
+- 이 버그로 이미 남은 데이터: 삭제된 목표기업 6곳의 할 일 124개 + 캘린더 일정 57개(뮤즈라이브). 백업 후 지우려 했으나 DB 삭제는 사용자 확인
+  필요 → 확인 요청 중.
+- 검증: pytest 170개(+1 삭제 순서), Vitest 41개, esbuild, vite build 통과. 브라우저에서 직접 확인은 못 함.
+
+**수정 내용**
+- `frontend/api/core.py`, `backend/.../roadmap/RoadmapController.java` — 목표기업 삭제 시 learning_todo도 삭제
+- `frontend/src/learningAgenda.js` — `TARGETS_CHANGED` 이벤트 이름
+- `frontend/src/pages/Compare.jsx` — 목록 갱신 시 이벤트 발송, 삭제 후 캘린더 갱신 이벤트, 확인창 문구
+- `frontend/src/pages/Dashboard.jsx` — 이벤트 받으면 사이드바 목표기업 다시 불러오기
+- `tests/test_core.py` — 삭제 회귀 테스트
+- `CLAUDE.md` — 삭제 동작 설명

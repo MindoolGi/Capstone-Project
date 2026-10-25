@@ -3,6 +3,7 @@ import { supabase } from '../supabaseClient'
 import { springFetch } from '../springApi.js'
 import { postNdjson } from '../ndjsonStream.js'
 import { splitComment } from '../commentSections.js'
+import { CALENDAR_CHANGED, TARGETS_CHANGED } from '../learningAgenda.js'
 import './Roadmap.css'
 
 // Gemini 응답을 기다리는 동안 보여줄 점 3개짜리 타이핑 인디케이터 — Roadmap.css의
@@ -159,6 +160,7 @@ export default function Compare({ profile, openJobId, onOpenJobIdConsumed, onBac
     try {
       const list = (await springFetch('/roadmap/jobs')) ?? []
       setTargets(list)
+      window.dispatchEvent(new Event(TARGETS_CHANGED)) // 사이드바 목표기업 목록도 같이 맞춘다
       return list
     } catch (e) {
       setActionError(e.message)
@@ -282,13 +284,14 @@ export default function Compare({ profile, openJobId, onOpenJobIdConsumed, onBac
   }
 
   const deleteTarget = async (jobId, label) => {
-    if (!window.confirm(`"${label}" 목표기업을 삭제할까요? 로드맵/체크리스트도 같이 삭제돼요.`)) return
+    if (!window.confirm(`"${label}" 목표기업을 삭제할까요? 체크리스트·추천학습 계획·캘린더 학습 일정도 같이 삭제돼요.`)) return
     try {
       await springFetch(`/roadmap/${jobId}`, { method: 'DELETE' })
     } catch (e) {
       setActionError(e.message)
       return
     }
+    window.dispatchEvent(new Event(CALENDAR_CHANGED)) // 지워진 학습 일정이 캘린더·오늘 할 학습에서도 빠지게
     await loadTargets()
     // 보고 있던 분석을 지운 경우엔 목록으로 돌아간다 — 다른 목표기업을 자동으로 열지 않고,
     // 사용자가 "목표기업 목록"에서 직접 다시 골라야 열린다.

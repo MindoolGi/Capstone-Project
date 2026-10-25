@@ -580,6 +580,9 @@ def roadmap_complete(step_id: int, req: CompleteRequest, authorization: Optional
 @app.delete("/api/core/roadmap/{job_id}")
 def roadmap_delete(job_id: int, authorization: Optional[str] = Header(None)) -> Response:
     uid, db = _auth(authorization)
+    # 추천학습 할 일도 같이 지운다 — 캘린더 학습 일정은 learning_todo_id가 on delete cascade라 따라서 지워진다.
+    # 예전엔 roadmap만 지워서 목표기업·추천학습 목록에선 사라졌는데 할 일과 캘린더 일정이 그대로 남았다(2026-10-25 사용자 보고).
+    db.delete(f"/learning_todo?job_id=eq.{job_id}&user_id=eq.{uid}")
     db.delete(f"/roadmap?job_id=eq.{job_id}&user_id=eq.{uid}")
     return Response(status_code=200)
 

@@ -88,6 +88,9 @@ public class RoadmapController {
   /** 특정 공고에 대한 로드맵 전체 삭제(처음부터 다시 만들고 싶을 때). */
   @DeleteMapping("/{jobId}")
   public void deleteForJob(@AuthenticationPrincipal Jwt jwt, @PathVariable long jobId) {
+    // 추천학습 할 일도 같이(캘린더 학습 일정은 cascade로 따라 지워짐) — core.py와 같은 동작 유지
+    supabase.delete(
+        "/learning_todo?job_id=eq." + jobId + "&user_id=eq." + jwt.getSubject(), jwt.getTokenValue());
     supabase.delete(
         "/roadmap?job_id=eq." + jobId + "&user_id=eq." + jwt.getSubject(), jwt.getTokenValue());
   }
