@@ -13,6 +13,7 @@ import java.util.Set;
 import java.util.function.Function;
 import java.util.stream.Collectors;
 import org.springframework.core.ParameterizedTypeReference;
+import org.springframework.http.HttpStatus;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -21,6 +22,7 @@ import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
+import org.springframework.web.server.ResponseStatusException;
 
 /**
  * CLAUDE.md 4번 항목 "Resume API". Resume.jsx와 동일한 "마스터 풀 + 부분집합" 구조를
@@ -61,6 +63,12 @@ public class ResumeController {
       @AuthenticationPrincipal Jwt jwt, @PathVariable long resumeId, @RequestBody SaveRequest request) {
     String uid = jwt.getSubject();
     String token = jwt.getTokenValue();
+    // 내 이력서인지 먼저 확인(사용자 토큰이라 RLS로 남의 이력서는 안 보임) — core.py와 같은 보호(2026-10-25 통합테스트에서 발견)
+    List<Map<String, Object>> owned = supabase.get(
+        "/resume?select=id&id=eq." + resumeId, token, new ParameterizedTypeReference<>() {});
+    if (owned.isEmpty()) {
+      throw new ResponseStatusException(HttpStatus.NOT_FOUND, "이력서를 찾을 수 없어요.");
+    }
 
     // 기본정보(이름/생년월일/연락처/주소 등)는 이 이력서만의 값이라 user 테이블(계정 공용)은
     // 건드리지 않고, 이 이력서의 parsed_data 스냅샷에만 저장한다. project/license/skills는

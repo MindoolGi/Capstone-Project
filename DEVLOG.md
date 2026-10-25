@@ -1522,3 +1522,29 @@ Claude Code로 작업한 요청(질문)·답변·수정 내용·시간을 시간
 
 **수정 내용**
 - 없음
+
+## 2026-10-25 21:14 — 통합테스트 추가 + 이력서 권한 구멍 발견·수정
+
+**질문**
+> 통합테스트 해보자
+
+**답변 요약**
+- `tests/integration/`(15개): 실제 Supabase에 임시 계정 A·B를 만들어 core.py API와 권한(RLS)을 검사하고 끝나면 계정 삭제(남은 프로필 없는지도 확인).
+  Gemini는 부르지 않고 비교분석·추천학습·캘린더가 만드는 행을 직접 넣음. `RUN_INTEGRATION=1`일 때만 실행, 평소/CI(GitHub Actions)는 skip.
+- 검사 내용: 가짜 토큰 401, 회원가입 트리거로 프로필 생성·이름 변경, 프로필 사진 Storage 업로드, 이력서 저장/조회/사이드바 요약 반영/중복 없음,
+  공고 검색·상세·연봉 NULL 포함, 목표기업 체크 집계, 목표기업 삭제 시 할 일·캘린더 학습 일정 cascade(일반 일정은 유지), B가 A의 목표기업·
+  할 일·일정·이력서·프로필을 읽기/수정/삭제 못 함.
+- 테스트가 진짜 잡는지 확인: 오늘 고친 삭제 버그를 core.py에 다시 넣으면 해당 테스트 실패 → 복구 후 통과.
+- **발견한 구멍**: B가 A의 이력서를 저장하면 A 화면은 그대로지만, 관리자 권한으로 보니 B 소유 행이 A의 이력서를 가리키며 저장돼 있었음
+  (연결 테이블 RLS가 행 주인만 확인). 기본키(resume_id, techstack_id) 때문에 A가 그 기술을 자기 이력서에 못 넣게 될 수도 있었음.
+  → core.py·Spring Boot 이력서 저장이 소유 확인 후 아니면 404, DB 정책 강화 SQL(24번) 작성.
+- 현재 상태: 15개 중 14개 통과, "DB 직접 연결도 막힌다" 1개는 24번 SQL을 실행해야 통과(사용자 실행 필요).
+- 검증: 단위 pytest 171 통과 + 통합 15개 skip(평소 실행), 통합 실제 실행 14/15, Spring Boot 컴파일 확인.
+
+**수정 내용**
+- `tests/integration/conftest.py`, `tests/integration/test_core_integration.py` — 통합테스트(신규)
+- `frontend/api/core.py`, `backend/.../resume/ResumeController.java` — 이력서 저장 전 소유 확인(404)
+- `tests/test_core.py` — 남의 이력서 저장 404 단위테스트
+- `docs/supabase_schema.sql` — 24번(이력서 연결 테이블 RLS 강화)
+- `docs/test-results/integration-before-sql24.txt`, `README.md` — 첫 실행 원본 출력
+- `CLAUDE.md` — 통합테스트 항목, 트러블슈팅에 권한 구멍

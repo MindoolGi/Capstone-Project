@@ -517,6 +517,10 @@ def resume_detail(resume_id: int, authorization: Optional[str] = Header(None)) -
 @app.put("/api/core/resume/{resume_id}")
 def resume_save(resume_id: int, req: ResumeSaveRequest, authorization: Optional[str] = Header(None)) -> dict:
     uid, db = _auth(authorization)
+    # 내 이력서인지 먼저 확인(사용자 토큰이라 RLS로 남의 이력서는 안 보인다). 연결 테이블(resume_project 등)의 RLS는
+    # "행 주인 = 나"만 봐서, 확인 없이 진행하면 남의 이력서 id로 내 행이 연결돼 저장됐다(2026-10-25 통합테스트에서 발견).
+    if not db.get(f"/resume?select=id&id=eq.{resume_id}"):
+        raise HTTPException(status_code=404, detail="이력서를 찾을 수 없어요.")
 
     # 기본정보/학력/경력은 이 이력서만의 값이라 parsed_data 스냅샷에만 저장. project/license/skills는
     # 마스터 풀 테이블이 진짜 소스라 여기 안 넣는다(중복 저장 방지).

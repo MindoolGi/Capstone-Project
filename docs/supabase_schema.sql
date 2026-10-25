@@ -576,3 +576,29 @@ create index if not exists calendar_event_learning_todo_idx on calendar_event (l
 -- 지웠으면 가장 최근에 추가한 목표기업을 쓴다(프론트). 다른 기기에서 로그인해도 같은 기업이 유지되게 DB에 둔다.
 -- user 테이블은 이미 본인 행 update가 허용돼 있어(자기소개 저장과 같은 경로) 정책 추가는 필요 없다.
 alter table "user" add column if not exists active_job_id bigint references job(id) on delete set null;
+
+-- =============================================================
+-- 24. 이력서 연결 테이블 권한 강화 — 2026-10-25 추가
+-- =============================================================
+-- 통합테스트(tests/integration)에서 발견: 11번의 정책이 "행 주인 = 나"(auth.uid() = user_id)만 확인해서, 다른 사람의
+-- 이력서 id를 넣어도 내 행으로 저장됐다(그 사람 화면엔 안 보이지만 DB에는 남의 이력서를 가리키는 행이 생김).
+-- 넣거나 고칠 때 "그 이력서도 내 것"(+ 프로젝트 연결이면 "그 프로젝트도 내 것")인지까지 확인하도록 정책을 다시 만든다.
+-- 읽기/삭제 조건(using)은 그대로.
+drop policy if exists "resume_project_all_own" on resume_project;
+create policy "resume_project_all_own" on resume_project
+  for all using (auth.uid() = user_id)
+  with check (
+    auth.uid() = user_id
+    and exists (select 1 from resume r where r.id = resume_id and r.user_id = auth.uid())
+    and exists (select 1 from project p where p.id = project_id and p.user_id = auth.uid())
+  );
+
+drop policy if exists "resume_usertech_all_own" on resume_usertech;
+create policy "resume_usertech_all_own" on resume_usertech
+  for all using (auth.uid() = user_id)
+  with check (auth.uid() = user_id and exists (select 1 from resume r where r.id = resume_id and r.user_id = auth.uid()));
+
+drop policy if exists "resume_usercertificate_all_own" on resume_usercertificate;
+create policy "resume_usercertificate_all_own" on resume_usercertificate
+  for all using (auth.uid() = user_id)
+  with check (auth.uid() = user_id and exists (select 1 from resume r where r.id = resume_id and r.user_id = auth.uid()));

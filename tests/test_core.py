@@ -188,3 +188,12 @@ def test_목표기업_삭제는_추천학습_할_일까지_지운다(monkeypatch
         ("DELETE", "/learning_todo?job_id=eq.20&user_id=eq.user-1"),
         ("DELETE", "/roadmap?job_id=eq.20&user_id=eq.user-1"),
     ]
+
+
+def test_남의_이력서_저장은_404(monkeypatch, client):
+    # 사용자 토큰으로 조회해서 안 보이면(=남의 것) 아무것도 저장하지 않는다(2026-10-25 통합테스트에서 발견한 구멍)
+    db = FakeDB({"/resume?select=id": []})
+    _login_as(monkeypatch, db)
+    res = client.put("/api/core/resume/99", headers={"Authorization": "Bearer x"}, json={"skills": [{"period": "Java"}]})
+    assert res.status_code == 404
+    assert db.requests == ["/resume?select=id&id=eq.99"]  # 확인 조회 말고는 아무 요청도 안 감

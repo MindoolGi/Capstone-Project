@@ -1,0 +1,56 @@
+# 실행 시각: 2026-10-25 21:14:03 (로컬, 실제 Supabase — 24번 SQL 적용 전)
+# 명령: RUN_INTEGRATION=1 python -m pytest tests/integration -v
+# 24번 SQL(이력서 연결 테이블 권한 강화)을 적용하기 전이라 DB 직접 연결 테스트 1개가 실패하는 게 정상 — 이 실패가 구멍을 찾은 기록
+
+============================= test session starts =============================
+platform win32 -- Python 3.14.7, pytest-9.1.1, pluggy-1.7.0 -- C:\Python314\python.exe
+rootdir: C:\Users\User\Desktop\캡스톤디자인_프로젝트\Capstone-Project_v01
+plugins: anyio-4.15.1, cov-7.1.0
+collecting ... collected 15 items
+
+tests/integration/test_core_integration.py::test_토큰이_가짜면_401 PASSED [  6%]
+tests/integration/test_core_integration.py::test_회원가입하면_프로필이_자동으로_생기고_이름을_바꿀_수_있다 PASSED [ 13%]
+tests/integration/test_core_integration.py::test_프로필_사진_업로드 PASSED [ 20%]
+tests/integration/test_core_integration.py::test_이력서_저장하고_다시_읽기 PASSED [ 26%]
+tests/integration/test_core_integration.py::test_이력서에_넣은_스펙이_사이드바_요약에도_보인다 PASSED [ 33%]
+tests/integration/test_core_integration.py::test_같은_내용으로_다시_저장해도_중복이_안_생긴다 PASSED [ 40%]
+tests/integration/test_core_integration.py::test_공고_검색과_상세 PASSED [ 46%]
+tests/integration/test_core_integration.py::test_연봉_조건을_걸어도_연봉_비공개_공고는_빠지지_않는다 PASSED [ 53%]
+tests/integration/test_core_integration.py::test_목표기업_체크리스트_조회와_완료_체크 PASSED [ 60%]
+tests/integration/test_core_integration.py::test_목표기업을_지우면_추천학습_할_일과_캘린더_학습_일정도_지워진다 PASSED [ 66%]
+tests/integration/test_core_integration.py::test_남의_목표기업은_안_보이고_체크도_삭제도_안_된다 PASSED [ 73%]
+tests/integration/test_core_integration.py::test_남의_학습_할_일과_일정은_직접_조회해도_안_보인다 PASSED [ 80%]
+tests/integration/test_core_integration.py::test_남의_이력서는_읽을_수도_고칠_수도_없다 PASSED [ 86%]
+tests/integration/test_core_integration.py::test_남의_이력서에_직접_연결해_넣는_것도_DB가_막는다 FAILED [ 93%]
+tests/integration/test_core_integration.py::test_남의_프로필은_안_보인다 PASSED [100%]
+
+================================== FAILURES ===================================
+______________________ test_남의_이력서에_직접_연결해_넣는_것도_DB가_막는다 ______________________
+
+users = (<conftest.TempUser object at 0x000001D5455997F0>, <conftest.TempUser object at 0x000001D545CA9BD0>)
+resume_id = 44, tech_ids = {'AWS': 4, 'Docker': 29}
+
+>       with pytest.raises(httpx.HTTPStatusError):
+E       Failed: DID NOT RAISE HTTPStatusError
+
+tests\integration\test_core_integration.py:236: Failed
+============================== warnings summary ===============================
+..\..\..\AppData\Roaming\Python\Python314\site-packages\fastapi\testclient.py:1
+  C:\Users\User\AppData\Roaming\Python\Python314\site-packages\fastapi\testclient.py:1: StarletteDeprecationWarning: Using `httpx` with `starlette.testclient` is deprecated; install `httpx2` instead.
+
+tests/integration/test_core_integration.py::test_목표기업_체크리스트_조회와_완료_체크
+  C:\Users\User\AppData\Roaming\Python\Python314\site-packages\supabase\_sync\client.py:309: DeprecationWarning: The 'timeout' parameter is deprecated. Please configure it in the http client instead.
+
+tests/integration/test_core_integration.py::test_목표기업_체크리스트_조회와_완료_체크
+  C:\Users\User\AppData\Roaming\Python\Python314\site-packages\supabase\_sync\client.py:309: DeprecationWarning: The 'verify' parameter is deprecated. Please configure it in the http client instead.
+
+tests/integration/test_core_integration.py::test_남의_프로필은_안_보인다
+  C:\Users\User\AppData\Roaming\Python\Python314\site-packages\supabase\_sync\client.py:264: DeprecationWarning: The 'timeout' parameter is deprecated. Please configure it in the http client instead.
+
+tests/integration/test_core_integration.py::test_남의_프로필은_안_보인다
+  C:\Users\User\AppData\Roaming\Python\Python314\site-packages\supabase\_sync\client.py:264: DeprecationWarning: The 'verify' parameter is deprecated. Please configure it in the http client instead.
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+=========================== short test summary info ===========================
+FAILED tests/integration/test_core_integration.py::test_남의_이력서에_직접_연결해_넣는_것도_DB가_막는다
+================== 1 failed, 14 passed, 5 warnings in 10.28s ==================
