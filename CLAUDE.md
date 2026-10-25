@@ -792,7 +792,8 @@ Supabase/Gemini는 절대 안 부르고 monkeypatch로 가짜를 끼운다(인�
   skip(키 필요). 실행: `$env:RUN_INTEGRATION=1; python -m pytest tests/integration -v`. 오늘 고친 삭제 버그를 다시 넣으면 해당 테스트가 실패하는
   것도 확인. **첫 실행에서 실제 구멍 발견**: 이력서 연결 테이블(`resume_project`/`resume_usertech`/`resume_usercertificate`) RLS가 "행 주인=나"만
   봐서 B가 A의 이력서 id로 행을 저장할 수 있었음(A 화면엔 안 보이지만 기본키 때문에 A가 그 기술을 못 넣게 될 수도) → core.py·Spring Boot
-  저장 API가 먼저 이력서 소유를 확인(404) + DB 정책 강화(docs/supabase_schema.sql 24번, SQL Editor에서 실행 필요).
+  저장 API가 먼저 이력서 소유를 확인(404) + DB 정책 강화(docs/supabase_schema.sql 24번, 2026-10-25 실제 DB에 적용 완료) → 15개 전부 통과
+  (`docs/test-results/integration.txt`).
 - 아직 안 한 것: E2E.
 
 ## 9. 알려진 문서 간 불일치 (정리 필요)
