@@ -457,6 +457,19 @@ backfill_jobtech.py`로 jobtech가 0건인 공고만 골라 description을 techs
   사이드바 선택 바와 같은 `handlePickTarget`/`openJobId` 흐름). 처음 보는 공고면 `Compare.jsx`의 `openTarget`이
   검색해서 추가할 때처럼 기본 이력서 기준으로 새로 분석한다. 원티드 공고 페이지는 카드 아래 url 텍스트
   링크로만 열린다(카드 안 링크/버튼은 stopPropagation).
+  **공고 상세 질문 — RAG 1단계 (2026-10-28)**: "두 번째 공고 자격 요건 알려줘", "그 공고 복지 어때?", "첫 번째랑 세 번째
+  비교해줘"처럼 공고 내용을 물으면 Gemini가 `get_job_detail(job_id)`로 그 공고 본문(원티드 원본 `raw.job.detail`의 소개·업무·자격·
+  우대·복지, 없으면 description을 머리글로 나눔)을 가져와 그것만 근거로 답한다. 이전 답변의 카드는 history 텍스트에 id가 없어서
+  프론트가 AI 턴마다 카드의 id·회사·제목(`history[].jobs`)을 같이 보내고, 서버가 최근 3개 목록을 시스템 프롬프트 "[화면에 보여준
+  공고 카드]"에 넣는다(AI 답변 본문에 붙이면 형식을 흉내 낼까 봐 분리). **조회 가능한 공고 = 보여준 카드 + 이번 턴에 search_jobs가
+  찾은 공고뿐** — 실제 테스트에서 카드가 없는데 "두 번째 공고"를 `job_id=2`로 불러 무관한 공고를 가져온 일이 있어 코드로 막음.
+  같은 테스트에서 `search_jobs`의 career/location이 필수 인자라 Gemini가 빼고 부르면 호출이 실패해 카드 0장이던 기존 약점도 발견 →
+  기본값("")을 줌. 연봉은 1,000건 중 10건이 본문에 금액이 있어서 "없을 거라고 넘겨짚지 말고 조회하라"고 명시. 벡터 검색은 아직
+  없음(2단계 후보: `job.embedding` + pgvector RPC). RAGAS 테스트셋에 `job_detail` 6문항 추가(`reference_detail`로 조회한 job_id 비교) —
+  실제 Gemini로 6문항×2회 12/12 맞는 공고 조회, 기존 검색·일반 문항 16개 중 15개 그대로(1개는 프로필 없이 돌려서 생긴 차이).
+  남은 점: 같은 공고 후속 질문("신입도 돼?")은 가끔 다시 조회하지 않고 이전 답변 문장으로 답함. 문항의 공고 id는 재크롤링하면 다시 골라야 함.
+  RAGAS 채점 결과(py310, 2026-10-28): job_detail 6문항 tool_call_accuracy 1.000, faithfulness 0.900, answer_relevancy 0.511 — relevancy가 낮은
+  2문항은 "어느 공고인지 되물음"(정상 동작)과 "프로필이 없어 비교 불가"(EVAL_USER_ID 미설정)라 지표 특성상 0점, 실제 오답은 아님.
   카드의 "내 스펙과 일치"는 `jobtech` ∩ `usertech`(마스터 풀) 기술명 비교라, 등록한 기술이 0개면 항상
   비어 있다 — 그때는 "일치하는 기술이 없어요" 대신 "등록된 기술이 없어서 비교할 수 없어요 + 경력 수정
   바로가기"를 보여준다(Dashboard의 `careerSkills`로 판단, 2026-10-14). 자격증은 공고 쪽에 구조화된
@@ -766,13 +779,18 @@ API는 테스트·측정용으로 유지(`generate_roadmap`/`generate_learning_p
 **단위테스트 (2026-10-24 착수)** — 다음 발표(트러블슈팅 + 단위테스트) 준비. AI한테 질문해서 답을
 보는 건 "평가"(RAGAS, `eval/`)이고, 단위테스트는 **우리 코드의 규칙/분기만** 검사한다 — 실제
 Supabase/Gemini는 절대 안 부르고 monkeypatch로 가짜를 끼운다(인터넷/.env 없이 1~2초).
-- Python: `tests/`(pytest, 169개 — 2026-10-25 기준) — `test_match.py`(점수 공식: 기술/경력/관련성, 임베딩 일괄 호출·
-  429 대체), `test_chat_search.py`(검색어 정리, 지역 분리, 카드 개수 count), `test_gemini_fallback.py`
+- Python: `tests/`(pytest, 190개 — 2026-10-28 기준) — `test_match.py`(점수 공식: 기술/경력/관련성, 임베딩 일괄 호출·
+  429 대체), `test_chat_search.py`(검색어 정리, 지역 분리, 카드 개수 count), `test_chat_detail.py`(공고 상세: 구간 나누기,
+  보여준 공고만 조회, 카드 목록 프롬프트, 예전 요청 형식 호환), `test_gemini_fallback.py`
   (503/504 → 대체 모델, 1분 유지, 400은 숨기지 않음 — chat/roadmap/parse-pdf 3개 파일 전부),
   `test_core.py`(입력 정리, 로드맵 집계, 사이드바 요약, 연봉 NULL 포함 필터, 토큰 검증),
   `test_roadmap_helpers.py`(기술명 비교 키, Gemini JSON 파싱). 커버리지 49%(frontend/api 전체 기준).
   실행: `pip install -r frontend/requirements.txt -r tests/requirements.txt` →
   `python -m pytest tests` (커버리지: `--cov=frontend/api`).
+  **이 PC(정민수)는 Anaconda `py310` 환경(Python 3.10)을 쓴다 (2026-10-28)** — 전역 Python 대신. 서버·테스트·RAGAS 평가 의존성
+  전부 설치돼 있고, `conda activate py310` 후 `python ...` / `.\dev-start.ps1`(활성 환경의 python 경로를 새 창에 넘김, `$env:FD_PYTHON`로
+  직접 지정도 가능). **주의**: 이 PC는 Windows Application Control이 pip로 받은 일부 DLL을 막는다(임시 폴더 venv의 pandas, py310에 pip로 받은
+  `jiter`) — 그러면 그 패키지만 `conda install -n py310 <패키지>`로 바꿔 깔면 된다(jiter는 그렇게 해결). 코드엔 3.11 이상 전용 문법이 없음(확인함).
 - 프론트: `frontend/src/techAliases.test.js`(Vitest 6개, "자바"→"Java" 회귀) — `cd frontend; npm test`.
 - 다수가 실제 겪은 버그의 **회귀 테스트**라 10번 트러블슈팅 항목과 짝을 이룬다.
 - **"했다는 증거" (2026-10-24, 사용자 지적: "그냥 했다고만 하면 한지 안한지 어케알아")**:
@@ -930,6 +948,11 @@ Supabase/Gemini는 절대 안 부르고 monkeypatch로 가짜를 끼운다(인�
   무료 티어 분당 토큰 한도에 걸렸다. 내 기술이 겹치는 공고를 먼저 후보로 뽑고, 임베딩은 한 번에
   묶어서 앞 1000자만 보내고, 그래도 한도에 걸리면 관련성 점수만 중립값으로 두고 계속 계산(2.3초).
   상세는 8번 항목 "비교분석 내 스펙에 맞는 추천 공고".
+- **챗봇이 "두 번째 공고"를 id 2로 착각 + 카드 0장 (2026-10-28, RAG 1단계 실제 대화 테스트 중 발견)** — 첫 턴에서 Gemini가
+  `search_jobs`의 필수 인자 career/location을 빼고 불러 호출이 실패(카드 0장, "신입/경력 알려달라"고 되물음), 다음 턴 "두 번째 공고
+  자격 요건"에선 카드가 없으니 순서 번호 2를 그대로 `job_id`로 써서 무관한 틱톡샵 공고를 읽었고, 그 뒤엔 도구 없이 있지도 않은 "세 번째
+  공고"를 비교했다. 인자 기본값 + "보여준 공고만 조회" 검사(코드) + "매번 다시 조회, 순서를 id로 쓰지 말 것"(프롬프트)으로 고침.
+  프롬프트로만 막았다면 확률적으로 재발했을 부분을 코드로 막은 사례. 상세는 8번 항목 "AI 챗봇".
 - **배포 사이트에서만 `/api/roadmap/learning` 등이 404 (2026-10-14, 조원 해결)** — Vercel은
   `api/roadmap.py`를 `/api/roadmap` 한 경로에만 연결해서, 같은 파일 안의 하위 경로가 로컬에선 되고
   배포에서만 404였다. `frontend/vercel.json`에 하위 경로 rewrite 추가(`/api/core/*`도 같은 방식).

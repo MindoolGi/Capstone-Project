@@ -3,6 +3,8 @@
 역할: 취업 컨설턴트 전문가. "네트워크 엔지니어 관련 기업 찾아줘" 같은 질문이 오면
 Gemini가 search_jobs 함수를 호출해 Supabase job 테이블에서 실제 공고를 찾아 최대 10개
 보여준다. 공고 목록은 반드시 DB 조회 결과로만 만들고, 모델이 지어내지 않게 한다.
+"두 번째 공고 자격요건 알려줘"처럼 공고 내용을 물으면 get_job_detail로 그 공고 본문(업무·자격·우대·복지)을
+가져와 그것만 근거로 답한다(RAG 1단계, 2026-10-28).
 
 채팅 기록(chat_session/chat_message)은 프론트엔드가 Supabase에 직접 저장하고, 이 서버는
 매 요청마다 {message, history}를 받아 답변만 만들어 돌려준다 (상태 없음).
@@ -51,6 +53,7 @@ MODEL = os.getenv("GEMINI_MODEL", "gemini-3.1-flash-lite")
 MAX_JOBS = 10        # 한 번에 보여줄 수 있는 최대 공고 수(DB에서 이만큼 가져와 그중에서 고름)
 DEFAULT_JOBS = 5     # 사용자가 개수를 말하지 않았을 때 보여줄 공고 수(2026-10-24 사용자 요청: 10개 → 5개)
 MAX_HISTORY = 20     # Gemini에 넘길 이전 대화 수 (너무 길면 토큰 낭비)
+MAX_CARD_LISTS = 3   # 시스템 프롬프트에 알려줄 "이전에 화면에 보여준 공고 카드" 목록 수(최근 답변부터)
 
 # search_jobs(keywords, career, location)는 Gemini가 함수 시그니처를 그대로 보고 호출하는
 # 함수라 uid 같은 추가 인자를 몰래 끼워 넣을 수 없다(Gemini가 그 인자까지 채우려고 시도해서
@@ -192,6 +195,22 @@ IT 직무 취업을 준비하는 사용자의 질문에 친절하고 구체적�
   실제로 돌려받은 count(찾은 개수)와 맞추세요.
 - 결과가 0건이면 솔직히 없다고 말하고, 다른 검색어를 제안하세요.
 
+[공고 상세 질문]
+- 사용자가 특정 공고의 업무, 자격 요건, 우대 사항, 복지, 신입 가능 여부, 요구 기술 등을 물으면 반드시
+  get_job_detail을 호출하고, 돌려받은 내용만 근거로 답하세요. 이전 질문에서 조회한 결과는 다음 질문에 남아 있지
+  않으니, 같은 공고라도 질문할 때마다 다시 호출하세요. 이전 답변 문장을 근거로 삼지 마세요.
+- 어떤 공고인지는 아래 [화면에 보여준 공고 카드] 목록이나 이번에 search_jobs로 찾은 결과의 id로 정하세요.
+  "두 번째 공고", "그 회사"처럼 말하면 가장 최근 답변의 카드 목록 기준입니다. 순서 번호를 id로 쓰지 마세요.
+  카드 목록이 없거나, 말한 순서의 카드가 없거나, 어느 공고인지 확실하지 않으면 추측하지 말고 되물으세요.
+  목록에 없는 공고면 search_jobs로 먼저 찾으세요.
+- 연봉, 근무 시간, 근무 형태 같은 질문도 본문(특히 혜택 및 복지)에 적혀 있는 공고가 있으니, 없을 거라고
+  넘겨짚지 말고 먼저 get_job_detail로 확인하세요. 확인해 봤는데 본문에 없으면 "공고에 나와 있지 않다"고
+  말하고 지어내지 마세요.
+- 경력 값이 0으로 시작하면(예: "0~3년", "0년 이상") 신입도 지원할 수 있는 공고입니다.
+- "내가 지원해도 될까?"처럼 자기 스펙과 비교해달라고 하면 자격 요건·우대 사항을 [사용자 프로필]과 항목별로
+  비교해 갖춘 것과 부족한 것을 말하세요. 프로필에 없는 경험을 갖췄다고 가정하지 마세요.
+- 이때는 카드가 따로 표시되지 않으니 텍스트로 답하되, 원문을 길게 옮겨 적지 말고 질문에 필요한 핵심만 쓰세요.
+
 [일반 상담]
 - 직무 설명, 준비 방법, 필요한 기술·자격증 같은 질문은 함수 없이 컨설턴트로서 답하세요.
 - "내가 가진 기술로 뭘 더 준비해야 해?", "내 경력 요약해줘" 같이 **사용자 자신**에 대한 질문은
@@ -201,6 +220,7 @@ IT 직무 취업을 준비하는 사용자의 질문에 친절하고 구체적�
 
 [형식]
 - 답변은 채팅 말풍선에 그대로 표시됩니다. 마크다운 기호(**, #, 표)는 쓰지 말고 일반 텍스트로 쓰세요.
+  항목을 나열할 땐 "• "로 시작하는 줄을 쓰세요.
 - 한국어로 답하세요."""
 
 
@@ -261,14 +281,46 @@ def user_profile_summary(uid: Optional[str]) -> tuple[str, set]:
     return "\n".join(lines), set(tech_names)
 
 
-def build_system_prompt(profile_text: str) -> str:
+def build_system_prompt(profile_text: str, shown_cards: str = "") -> str:
     if not profile_text:
-        return (
+        prompt = (
             BASE_SYSTEM_PROMPT
             + "\n\n[사용자 프로필]\n등록된 정보가 없어요. 본인에 대한 질문을 받으면 "
             "'마이페이지 > 경력 수정'에서 기술/프로젝트/자격증을 먼저 등록해달라고 안내하세요."
         )
-    return BASE_SYSTEM_PROMPT + f"\n\n[사용자 프로필]\n{profile_text}"
+    else:
+        prompt = BASE_SYSTEM_PROMPT + f"\n\n[사용자 프로필]\n{profile_text}"
+    if shown_cards:
+        prompt += f"\n\n[화면에 보여준 공고 카드]\n{shown_cards}"
+    return prompt
+
+
+def _one_line(text, limit: int = 80) -> str:
+    # 프론트가 보낸 회사명/제목을 시스템 프롬프트에 넣으므로 줄바꿈을 없애고 길이를 자른다
+    return re.sub(r"\s+", " ", str(text or "")).strip()[:limit]
+
+
+def shown_cards_note(history: list) -> str:
+    """이전 답변에서 화면에 보여준 공고 카드(id·회사·제목)를 Gemini가 알 수 있게 정리한다.
+
+    history의 AI 답변 텍스트엔 "카드에서 확인해보세요" 정도만 있고 공고 id가 없어서, 다음 턴에 "두 번째 공고
+    자격요건 알려줘"라고 하면 어느 공고인지 알 방법이 없었다. 대화 흉내를 막으려고 AI 답변 본문에 붙이지
+    않고 시스템 프롬프트에 따로 넣는다. 최근 MAX_CARD_LISTS개 답변만.
+    """
+    lists = [
+        turn["jobs"]
+        for turn in history[-MAX_HISTORY:]
+        if turn.get("role") == "ai" and turn.get("jobs")
+    ][-MAX_CARD_LISTS:]
+    blocks = []
+    for age, jobs in enumerate(reversed(lists)):
+        label = "가장 최근 답변" if age == 0 else "그 바로 전 답변" if age == 1 else f"{age}번 전 답변"
+        lines = [
+            f"{n}. id {job['id']} | {_one_line(job.get('company')) or '회사 미상'} | {_one_line(job.get('title'))}"
+            for n, job in enumerate(jobs, 1)
+        ]
+        blocks.append(f"({label})\n" + "\n".join(lines))
+    return "\n\n".join(blocks)
 
 
 # ---------------------------------------------------------------------------
@@ -344,7 +396,9 @@ def _query_jobs(keywords: list, career: str, locations: list, limit: int) -> lis
     return query.order("id", desc=True).limit(limit).execute().data or []
 
 
-def search_jobs(keywords: list[str], career: str, location: str, count: int) -> dict:
+# career/location/count에 기본값을 둔다 — 전부 필수 인자였을 땐 Gemini가 career/location을 빼고 부르면 함수 호출
+# 자체가 실패해서 카드 없이 "신입/경력, 지역을 알려달라"고 되묻는 일이 있었다(2026-10-28 실제 대화 테스트 중 발견).
+def search_jobs(keywords: list[str], career: str = "", location: str = "", count: int = DEFAULT_JOBS) -> dict:
     """채용공고 DB에서 진행 중인 공고를 검색한다.
 
     Args:
@@ -402,10 +456,120 @@ def search_jobs(keywords: list[str], career: str, location: str, count: int) -> 
         count = DEFAULT_JOBS
     jobs = sorted(jobs, key=lambda j: -len(j["matchedSkills"]))[:count]
 
+    # 이번에 찾은 공고도 get_job_detail로 볼 수 있게 등록("공고 하나 찾아서 업무 알려줘"를 한 턴에)
+    shown_ids = _request_ctx.get().get("shownJobIds")
+    if shown_ids is not None:
+        shown_ids.update(j["id"] for j in jobs)
+
     # Gemini한테는 이 딕셔너리 그대로 반환하지만(프로세 생성용), 카드 렌더링에 필요한 원본은
     # 응답 텍스트와 별도로 HTTP 응답에 실어 보내야 해서 contextvar에도 저장해둔다.
     _last_jobs.set(jobs)
     return {"count": len(jobs), "jobs": jobs}
+
+
+# 원티드 원본(raw.job.detail)의 구간 → (표시 이름, 최대 글자 수). 회사 소개는 질문과 덜 관련 있어서 짧게.
+# 최대치는 실제 공고 1,000건의 90퍼센타일(소개 1,422자, 업무 778자, 자격 424자, 우대 416자, 복지 736자)보다 넉넉하게.
+_DETAIL_SECTIONS = [
+    ("intro", "회사·포지션 소개", 800),
+    ("main_tasks", "주요 업무", 1500),
+    ("requirements", "자격 요건", 1500),
+    ("preferred_points", "우대 사항", 1500),
+    ("benefits", "혜택 및 복지", 1000),
+]
+# collect_wanted.py가 description을 만들 때 넣는 머리글(원본이 없을 때 본문을 나누는 데만 씀)
+_DESCRIPTION_HEADERS = {
+    "main_tasks": "[주요 업무]",
+    "requirements": "[자격 요건]",
+    "preferred_points": "[우대 사항]",
+    "benefits": "[혜택 및 복지]",
+}
+DETAIL_COLUMNS = (
+    "id, title, career, address, due_date, is_closed, url, description, company_tags, "
+    "raw->job->detail, company(name), jobtech(techstack(name))"
+)
+
+
+def _clip(text: str, limit: int) -> str:
+    text = (text or "").strip()
+    return text if len(text) <= limit else text[:limit].rstrip() + " …(이하 생략)"
+
+
+def _split_description(description: str) -> dict:
+    """원본 구간이 없을 때 description을 머리글로 나눈다. 회사가 소개 글에 "[주요 업무]"를 직접 쓴 경우가 있어서
+    (1,000건 중 6건) 머리글은 순서대로, 앞 머리글 뒤에서만 찾는다 — 그래도 어긋날 수 있어 대체용으로만 쓴다."""
+    found, cursor = [], 0
+    for key, header in _DESCRIPTION_HEADERS.items():
+        pos = description.find(header, cursor)
+        if pos >= 0:
+            found.append((key, pos, pos + len(header)))
+            cursor = pos + len(header)
+    sections = {"intro": description[: found[0][1]] if found else description}
+    for i, (key, _start, body_start) in enumerate(found):
+        end = found[i + 1][1] if i + 1 < len(found) else len(description)
+        sections[key] = description[body_start:end]
+    return sections
+
+
+def job_sections(row: dict) -> dict:
+    """공고 한 건 → {"주요 업무": "...", ...}. 원티드 원본 구간(raw.job.detail)을 우선 쓴다."""
+    detail = row.get("detail")
+    if isinstance(detail, dict) and any(detail.get(key) for key, _label, _limit in _DETAIL_SECTIONS):
+        source = detail
+    else:
+        source = _split_description(row.get("description") or "")
+    return {
+        label: _clip(source[key], limit)
+        for key, label, limit in _DETAIL_SECTIONS
+        if isinstance(source.get(key), str) and source[key].strip()
+    }
+
+
+def get_job_detail(job_id: int) -> dict:
+    """채용공고 한 건의 상세 내용(주요 업무, 자격 요건, 우대 사항, 혜택 및 복지, 회사·포지션 소개)을 가져온다.
+
+    Args:
+        job_id: 공고 id. search_jobs 결과의 id, 또는 [화면에 보여준 공고 카드] 목록에 적힌 id.
+
+    Returns:
+        found(공고를 찾았는지)와 공고 정보(company, title, career, location, due_date, is_closed, skills,
+        matchedSkills=내 보유 기술과 겹치는 요구 기술, sections=구간 이름별 본문).
+    """
+    try:
+        job_id = int(job_id)
+    except (TypeError, ValueError):
+        return {"found": False, "reason": "공고 id가 숫자가 아니에요."}
+
+    # 화면에 보여준(또는 이번에 search_jobs로 찾은) 공고만 — 카드가 없는데 "두 번째 공고"를 job_id=2로 불러서
+    # 무관한 공고를 가져온 일이 있었다(2026-10-28 실제 대화 테스트). chat()이 세팅하지 않은 경우(직접 호출)는 제한 없음.
+    shown_ids = _request_ctx.get().get("shownJobIds")
+    if shown_ids is not None and job_id not in shown_ids:
+        return {
+            "found": False,
+            "reason": "화면에 보여준 공고가 아니에요. 순서 번호를 id로 쓰지 말고, 어떤 공고인지 사용자에게 "
+            "되묻거나 search_jobs로 먼저 찾으세요.",
+        }
+
+    rows = _db().table("job").select(DETAIL_COLUMNS).eq("id", job_id).limit(1).execute().data or []
+    if not rows:
+        return {"found": False, "reason": f"id {job_id} 공고가 없어요."}
+    row = rows[0]
+
+    my_tech_names = _request_ctx.get().get("userTechNames", set())
+    skill_names = [jt["techstack"]["name"] for jt in (row.get("jobtech") or []) if jt.get("techstack")]
+    return {
+        "found": True,
+        "id": row["id"],
+        "company": (row.get("company") or {}).get("name"),
+        "title": row["title"],
+        "career": row["career"],
+        "location": row["address"],
+        "due_date": row["due_date"] or "상시채용",
+        "is_closed": bool(row.get("is_closed")),
+        "skills": skill_names,
+        "matchedSkills": [s for s in skill_names if s in my_tech_names],
+        "companyTags": row.get("company_tags") or [],
+        "sections": job_sections(row),
+    }
 
 
 # ---------------------------------------------------------------------------
@@ -416,7 +580,8 @@ def chat(
 ) -> tuple[str, list]:
     """사용자 질문 하나에 대한 답변을 만든다.
 
-    history: 이전 대화 [{"role": "user" | "ai", "text": "..."}] (오래된 것부터)
+    history: 이전 대화 [{"role": "user" | "ai", "text": "...", "jobs": [{"id", "company", "title"}]}] (오래된 것부터).
+        jobs는 그 AI 답변과 함께 화면에 보여준 공고 카드(선택) — "두 번째 공고"가 어느 공고인지 알려주는 용도.
     uid: 로그인한 사용자 id — 있으면 프로필(기술/프로젝트/자격증/경력)을 조회해 답변에 반영한다.
     trace: RAGAS 평가 스크립트(eval/ragas_chatbot.py)용. 딕셔너리를 넘기면 Gemini가 실제로 본 근거
         (profile_text, search_jobs 호출 인자 tool_calls / 반환값 tool_results)를 채워준다.
@@ -432,7 +597,15 @@ def chat(
 
     # search_jobs가 이번 요청 중에 이 값들을 읽어가도록 세팅. 매 요청마다 새로 세팅/초기화해서
     # 이전 요청의 흔적이 남지 않게 한다.
-    _request_ctx.set({"userTechNames": user_tech_names})
+    _request_ctx.set(
+        {
+            "userTechNames": user_tech_names,
+            # get_job_detail이 볼 수 있는 공고 = 이전에 화면에 보여준 카드 + 이번에 search_jobs가 찾은 공고
+            "shownJobIds": {
+                job["id"] for turn in history if turn.get("role") == "ai" for job in (turn.get("jobs") or [])
+            },
+        }
+    )
     _last_jobs.set([])
 
     contents = [
@@ -450,8 +623,8 @@ def chat(
         model=MODEL,
         contents=contents,
         config=types.GenerateContentConfig(
-            system_instruction=build_system_prompt(profile_text),
-            tools=[search_jobs],
+            system_instruction=build_system_prompt(profile_text, shown_cards_note(history)),
+            tools=[search_jobs, get_job_detail],
             automatic_function_calling=types.AutomaticFunctionCallingConfig(maximum_remote_calls=3),
         ),
     )
@@ -486,9 +659,16 @@ def _config_error(_request: Request, exc: RuntimeError) -> JSONResponse:
     return JSONResponse(status_code=500, content={"detail": f"서버 설정 오류: {exc}"})
 
 
+class ShownJob(BaseModel):
+    id: int
+    company: Optional[str] = None
+    title: Optional[str] = None
+
+
 class ChatTurn(BaseModel):
     role: Literal["user", "ai"]
     text: str
+    jobs: list[ShownJob] = []  # 이 AI 답변과 함께 보여준 공고 카드 — 없으면 빈 목록(예전 프론트와 호환)
 
 
 class ChatRequest(BaseModel):
@@ -561,7 +741,7 @@ def _run_cli() -> None:
         print(f"\n챗봇: {answer}")
         if jobs:
             print(f"(공고 {len(jobs)}건: " + ", ".join(j["title"] for j in jobs) + ")")
-        history += [{"role": "user", "text": message}, {"role": "ai", "text": answer}]
+        history += [{"role": "user", "text": message}, {"role": "ai", "text": answer, "jobs": jobs}]
 
 
 if __name__ == "__main__":
