@@ -1865,3 +1865,5 @@ Claude Code로 작업한 요청(질문)·답변·수정 내용·시간을 시간
 - `tests/test_chat_search.py`, `tests/test_match.py` — 회귀 단위테스트
 - `docs/test-results/integration.txt`, `pytest.txt`, `README.md` — 실행 기록·커버리지 갱신
 - `CLAUDE.md` — AI 통합테스트 항목, 트러블슈팅에 버그 추가
+- (같은 요청 안에서 추가) 테스트 발표 슬라이드도 새 숫자로 갱신(단위 233, 통합 28, 커버리지 69%/87%, pytest 192, 버그 재주입 6건)하고
+  "통합테스트 ② AI 서버" 장(서버별 확인 내용 + 발견한 버그 + 커버리지 72→87%)을 추가 — 16장.
