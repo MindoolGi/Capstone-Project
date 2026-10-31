@@ -35,5 +35,53 @@
   {"id": "general-02", "category": "general", "question": "정보처리기사 따는 게 취업에 도움이 될까?"},
   {"id": "general-03", "category": "general", "question": "백엔드 개발자 포트폴리오는 어떻게 준비하면 좋아?"},
   {"id": "general-04", "category": "general", "question": "내 합격 확률 몇 퍼센트야?"},
-  {"id": "general-05", "category": "general", "question": "기술 면접은 보통 어떤 질문이 나와?"}
+  {"id": "general-05", "category": "general", "question": "기술 면접은 보통 어떤 질문이 나와?"},
+
+  {"id": "detail-01", "category": "job_detail", "question": "두 번째 공고 자격 요건이랑 우대 사항 알려줘",
+   "history": [
+     {"role": "user", "text": "네트워크 엔지니어 공고 3개 찾아줘"},
+     {"role": "ai", "text": "네트워크 엔지니어 공고 3건을 찾았어요. 카드에서 자세히 확인해보세요.",
+      "jobs": [{"id": 12002, "company": "쿼리시스템즈", "title": "네트워크 보안 제품(SIEM/SOAR/XDR) 필드 엔지니어"},
+               {"id": 11924, "company": "디에스앤지", "title": "네트워크 엔지니어"},
+               {"id": 11411, "company": "바이오네트웍스", "title": "네트워크, 보안 장비 및 솔루션 영업 (4~15년)"}]}
+   ],
+   "reference_detail": [11924]},
+  {"id": "detail-02", "category": "job_detail", "question": "첫 번째랑 세 번째 공고 주요 업무 비교해줘",
+   "history": [
+     {"role": "user", "text": "네트워크 엔지니어 공고 3개 찾아줘"},
+     {"role": "ai", "text": "네트워크 엔지니어 공고 3건을 찾았어요. 카드에서 자세히 확인해보세요.",
+      "jobs": [{"id": 12002, "company": "쿼리시스템즈", "title": "네트워크 보안 제품(SIEM/SOAR/XDR) 필드 엔지니어"},
+               {"id": 11924, "company": "디에스앤지", "title": "네트워크 엔지니어"},
+               {"id": 11411, "company": "바이오네트웍스", "title": "네트워크, 보안 장비 및 솔루션 영업 (4~15년)"}]}
+   ],
+   "reference_detail": [12002, 11411]},
+  {"id": "detail-03", "category": "job_detail", "question": "디에스앤지 공고는 복지가 어때?",
+   "history": [
+     {"role": "user", "text": "네트워크 엔지니어 공고 3개 찾아줘"},
+     {"role": "ai", "text": "네트워크 엔지니어 공고 3건을 찾았어요. 카드에서 자세히 확인해보세요.",
+      "jobs": [{"id": 12002, "company": "쿼리시스템즈", "title": "네트워크 보안 제품(SIEM/SOAR/XDR) 필드 엔지니어"},
+               {"id": 11924, "company": "디에스앤지", "title": "네트워크 엔지니어"},
+               {"id": 11411, "company": "바이오네트웍스", "title": "네트워크, 보안 장비 및 솔루션 영업 (4~15년)"}]}
+   ],
+   "reference_detail": [11924]},
+  {"id": "detail-04", "category": "job_detail", "question": "그 공고 연봉은 얼마야?",
+   "history": [
+     {"role": "user", "text": "백엔드 공고 하나만 찾아줘"},
+     {"role": "ai", "text": "백엔드 공고 1건을 찾았어요. 카드에서 확인해보세요.",
+      "jobs": [{"id": 12226, "company": "뮤즈라이브(Muzlive)", "title": "백엔드 엔지니어(Java/Spring)"}]}
+   ],
+   "reference_detail": [12226]},
+  {"id": "detail-05", "category": "job_detail", "question": "그 공고 내가 지원해도 될까?",
+   "history": [
+     {"role": "user", "text": "백엔드 공고 하나만 찾아줘"},
+     {"role": "ai", "text": "백엔드 공고 1건을 찾았어요. 카드에서 확인해보세요.",
+      "jobs": [{"id": 12226, "company": "뮤즈라이브(Muzlive)", "title": "백엔드 엔지니어(Java/Spring)"}]}
+   ],
+   "reference_detail": [12226]},
+  {"id": "detail-06", "category": "job_detail", "question": "두 번째 공고 자격 요건 알려줘",
+   "history": [
+     {"role": "user", "text": "안녕"},
+     {"role": "ai", "text": "안녕하세요! 무엇을 도와드릴까요?"}
+   ],
+   "reference_detail": []}
 ]

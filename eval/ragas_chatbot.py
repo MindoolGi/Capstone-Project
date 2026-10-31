@@ -10,12 +10,14 @@ Vercel에 배포되는 코드가 아니다. ragas는 무거워서 frontend/requi
     아래 지표로 채점 → eval/results/에 질문별 결과(JSON/CSV)를 저장하고 유형별 평균을 출력.
 
 지표 (질문 유형마다 의미 있는 것만 적용):
-    faithfulness       답변이 근거(프로필/공고)에 없는 내용을 지어냈는지      job_search, profile
+    faithfulness       답변이 근거(프로필/공고/공고 본문)에 없는 내용을 지어냈는지  job_search, profile, job_detail
     answer_relevancy   답변이 질문에 맞는 내용인지                           전체
     context_relevance  search_jobs가 찾아온 공고가 질문과 관련 있는지        job_search(결과 1건 이상)
     tool_call_accuracy search_jobs를 불러야 할 때만 불렀는지 + career/location  전체 (LLM 안 씀)
                        인자를 사용자가 말한 대로 넣었는지. keywords는 표현이 매번
-                       달라 정답 비교에서 뺀다.
+                       달라 정답 비교에서 뺀다. get_job_detail은 어느 공고(job_id)를
+                       봤는지 비교한다(reference_detail, 2026-10-28 RAG 1단계).
+    job_detail 문항의 history에 적힌 공고 id는 실제 DB 공고라, 재크롤링으로 공고가 바뀌면 다시 골라야 한다.
     일반 상담(general)은 근거 없이 상식으로 답하는 게 정상이라 faithfulness를 안 본다.
 
 준비:
@@ -55,6 +57,7 @@ METRICS_BY_CATEGORY = {
     "job_search": {"faithfulness", "answer_relevancy", "context_relevance", "tool_call_accuracy"},
     "profile": {"faithfulness", "answer_relevancy", "tool_call_accuracy"},
     "general": {"answer_relevancy", "tool_call_accuracy"},
+    "job_detail": {"faithfulness", "answer_relevancy", "tool_call_accuracy"},
 }
 GEMINI_OPENAI_BASE_URL = "https://generativelanguage.googleapis.com/v1beta/openai/"
 
@@ -122,6 +125,36 @@ def _retrieved_jobs(trace: dict) -> list[dict]:
     return jobs
 
 
+def _detail_contexts(trace: dict) -> list[str]:
+    # get_job_detail이 돌려준 공고 본문(구간별) — search_jobs 결과와 달리 "jobs" 대신 "sections"가 있다
+    contexts, seen = [], set()
+    for result in trace.get("tool_results", []):
+        payload = result.get("result", result) if isinstance(result, dict) else {}
+        if not isinstance(payload, dict) or not payload.get("found") or payload.get("id") in seen:
+            continue
+        seen.add(payload.get("id"))
+        body = "\n".join(f"[{name}]\n{text}" for name, text in (payload.get("sections") or {}).items())
+        contexts.append(
+            f"[공고 상세] {payload.get('title')} | 회사: {payload.get('company')} | 경력: {payload.get('career')} | "
+            f"지역: {payload.get('location')} | 마감: {payload.get('due_date')} | "
+            f"기술: {', '.join(payload.get('skills') or []) or '없음'}\n{body}"
+        )
+    return contexts
+
+
+def _detail_calls(job_ids) -> list:
+    from ragas.messages import ToolCall
+
+    ids = set()
+    for job_id in job_ids:
+        try:
+            ids.add(int(job_id))  # 함수 호출 인자는 JSON이라 42.0으로 올 수 있다
+        except (TypeError, ValueError):
+            ids.add(-1)  # 숫자가 아닌 id(틀린 호출)도 예측에 남겨서 감점되게
+    # 여러 공고를 볼 땐 부르는 순서가 매번 달라서 id 순으로 비교
+    return [ToolCall(name="get_job_detail", args={"job_id": i}) for i in sorted(ids)]
+
+
 def _normalize_location(location: str) -> str:
     # "서울,경기" / "서울, 경기권" 처럼 표기만 다른 걸 같은 값으로 — search_jobs가 실제로 쓰는 분해 결과로 비교
     return ", ".join(sorted(chatbot._split_locations(location or "")))
@@ -142,6 +175,9 @@ def _tool_call_inputs(case: dict, answer: str, trace: dict):
             },
         )
     ] if search_calls else []
+    predicted += _detail_calls(
+        c["args"].get("job_id") for c in trace.get("tool_calls", []) if c["name"] == "get_job_detail"
+    )
 
     ref = case.get("reference_search")
     reference = [
@@ -150,6 +186,7 @@ def _tool_call_inputs(case: dict, answer: str, trace: dict):
             args={"career": ref.get("career", ""), "location": _normalize_location(ref.get("location", ""))},
         )
     ] if ref is not None else []  # 공고 검색 질문이 아니면 "부르지 않는 것"이 정답
+    reference += _detail_calls(case.get("reference_detail", []))  # 공고 상세 질문이 아니면 안 부르는 게 정답
 
     messages = [HumanMessage(content=case["question"]), AIMessage(content=answer, tool_calls=predicted)]
     return messages, reference
@@ -164,6 +201,7 @@ async def evaluate_case(case: dict, uid: Optional[str], metrics: dict) -> dict:
     jobs = _retrieved_jobs(trace)
     profile_context = "[사용자 프로필]\n" + (trace.get("profile_text") or "등록된 정보 없음")
     job_contexts = [_job_context(j) for j in jobs]
+    detail_contexts = _detail_contexts(trace)
     # 사용자 화면엔 답변 말풍선 + 공고 카드가 같이 보인다. 답변 텍스트는 "카드에서 확인해보세요"
     # 수준으로 짧게 쓰라고 시켜놨으니, 질문 관련성은 카드 제목까지 붙인 "보이는 응답" 기준으로 본다.
     # (faithfulness는 모델이 직접 쓴 답변 텍스트만 본다 — 카드는 DB 원본이라 지어낼 수 없음)
@@ -180,6 +218,7 @@ async def evaluate_case(case: dict, uid: Optional[str], metrics: dict) -> dict:
         "answer": answer,
         "tool_calls": trace.get("tool_calls", []),
         "job_count": len(jobs),
+        "detail_count": len(detail_contexts),
         "job_titles": [j.get("title") for j in jobs],
         "profile_text": trace.get("profile_text", ""),
         "chat_seconds": elapsed,
@@ -193,10 +232,12 @@ async def evaluate_case(case: dict, uid: Optional[str], metrics: dict) -> dict:
             continue
         try:
             if name == "faithfulness":
+                if case["category"] == "job_detail" and not detail_contexts:
+                    continue  # 공고를 안 본 경우(예: 어느 공고인지 되물음) — 채점할 근거가 없다
                 result = await metric.ascore(
                     user_input=case["question"],
                     response=answer,
-                    retrieved_contexts=[profile_context, *job_contexts],
+                    retrieved_contexts=[profile_context, *job_contexts, *detail_contexts],
                 )
             elif name == "answer_relevancy":
                 result = await metric.ascore(user_input=case["question"], response=visible_response)

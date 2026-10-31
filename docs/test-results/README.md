@@ -12,7 +12,7 @@
 | `e2e.txt` | E2E 4개(실제 브라우저 + 실제 DB) 통과 원본 출력 + 버그 재주입 확인 메모 |
 | `integration.txt` | 통합테스트 15개 전부 통과(24번 SQL 적용 후) 원본 출력 |
 | `integration-before-sql24.txt` | 통합테스트 15개(실제 Supabase, 임시 계정 2개) 첫 실행 — 이력서 권한 구멍을 찾아 1개 실패한 원본 출력 |
-| `pytest.txt` | Python 단위테스트 169개, 테스트 이름마다 PASSED가 찍힌 원본 출력 + 파일별 커버리지 |
+| `pytest.txt` | Python 단위테스트 190개(+통합 15개 skip), 테스트 이름마다 PASSED가 찍힌 원본 출력 + 파일별 커버리지 |
 | `vitest.txt` | 프론트 단위테스트 41개 원본 출력 |
 | `bug-injection.md` | 고쳤던 버그를 복사본 코드에 일부러 다시 넣었을 때 테스트가 실패하는지 확인한 기록 |
 

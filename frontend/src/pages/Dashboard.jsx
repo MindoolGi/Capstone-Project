@@ -321,7 +321,15 @@ export default function Dashboard({ onChangePassword, view, onViewChange }) {
     const text = question.trim()
     if (!text || sending || !profile?.id) return
 
-    const history = messages.filter((m) => !m.error).map(({ role, text }) => ({ role, text }))
+    // 공고 카드는 id·회사·제목만 같이 보낸다 — 다음 질문에서 "두 번째 공고 자격요건 알려줘"처럼 말하면
+    // 챗봇이 어느 공고인지 알고 그 공고 본문을 찾아볼 수 있게(chat.py의 get_job_detail).
+    const history = messages
+      .filter((m) => !m.error)
+      .map(({ role, text, jobs }) => ({
+        role,
+        text,
+        jobs: (jobs ?? []).map(({ id, company, title }) => ({ id, company, title })),
+      }))
     setQuestion('')
     setMessages((prev) => [...prev, { role: 'user', text }])
     setSending(true)

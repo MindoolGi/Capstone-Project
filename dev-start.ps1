@@ -1,4 +1,6 @@
-# 로컬 개발용 서버 6개를 각각 새 PowerShell 창으로 띄운다.
+﻿# 로컬 개발용 서버 6개를 각각 새 PowerShell 창으로 띄운다.
+# ⚠️ 이 파일은 "UTF-8 with BOM"으로 저장해야 한다 — Windows PowerShell 5.1은 BOM이 없으면 한글을
+#    깨뜨려 읽어서 "The string is missing the terminator" 파싱 에러가 난다(2026-10-28 실제 발생).
 #   - frontend/api/chat.py       (8000) — AI 챗봇
 #   - frontend/api/roadmap.py    (8001) — 취업 로드맵 생성
 #   - frontend/api/parse-pdf.py  (8002) — 이력서 PDF 분석
@@ -11,12 +13,24 @@
 #
 # 사용법: 프로젝트 루트에서
 #   .\dev-start.ps1
+#   conda 가상환경을 쓰려면 먼저 켜고 실행: conda activate py310; .\dev-start.ps1
+#   (또는 경로를 직접 지정: $env:FD_PYTHON = "C:\...\envs\py310\python.exe"; .\dev-start.ps1)
+#
+# Python은 이 창에서 한 번 찾은 절대 경로를 새 창에 넘긴다 — 새 창에서 "python"을 다시 찾으면 PowerShell
+# 프로필의 conda 자동 실행이 base 환경을 켜서 다른 Python이 잡힐 수 있기 때문(2026-10-28).
 #
 # 각 서버는 독립된 창에서 뜨니까, 끄고 싶은 서버만 그 창을 닫으면 된다.
 # (.env에 GEMINI_API_KEY/SUPABASE_URL/SUPABASE_SERVICE_KEY가 미리 채워져 있어야 함 —
 #  .env.example 참고. 패키지 안 깔려있으면 먼저 `pip install -r frontend/requirements.txt`)
 
 $root = $PSScriptRoot
+
+$python = if ($env:FD_PYTHON) { $env:FD_PYTHON } else { (Get-Command python -ErrorAction SilentlyContinue).Source }
+if (-not $python -or -not (Test-Path $python)) {
+    Write-Host "Python을 찾지 못했어 — conda activate py310 으로 환경을 켜거나 `$env:FD_PYTHON 에 python.exe 경로를 넣어줘."
+    exit 1
+}
+Write-Host "사용할 Python: $python"
 
 function Start-DevWindow($title, $workDir, $command) {
     Start-Process powershell -ArgumentList @(
@@ -26,11 +40,11 @@ function Start-DevWindow($title, $workDir, $command) {
     )
 }
 
-Start-DevWindow "chat.py (8000)"      $root               "python frontend/api/chat.py"
-Start-DevWindow "roadmap.py (8001)"   $root               "python frontend/api/roadmap.py"
-Start-DevWindow "parse-pdf.py (8002)" $root               "python frontend/api/parse-pdf.py"
-Start-DevWindow "match.py (8003)"     $root               "python frontend/api/match.py"
-Start-DevWindow "core.py (8004)"      $root               "python frontend/api/core.py"
+Start-DevWindow "chat.py (8000)"      $root               "& '$python' frontend/api/chat.py"
+Start-DevWindow "roadmap.py (8001)"   $root               "& '$python' frontend/api/roadmap.py"
+Start-DevWindow "parse-pdf.py (8002)" $root               "& '$python' frontend/api/parse-pdf.py"
+Start-DevWindow "match.py (8003)"     $root               "& '$python' frontend/api/match.py"
+Start-DevWindow "core.py (8004)"      $root               "& '$python' frontend/api/core.py"
 # spring-boot:run은 프로젝트 경로에 한글(캡스톤디자인_프로젝트)이 있으면 Java에 넘기는 클래스
 # 경로가 깨져서 "기본 클래스 BackendApplication을 찾거나 로드할 수 없습니다"로 실패한다
 # (2026-10 실제 발생). jar로 묶은 뒤 java -jar로 바로 실행하면 이 문제가 없다.

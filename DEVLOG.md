@@ -1589,6 +1589,118 @@ Claude Code로 작업한 요청(질문)·답변·수정 내용·시간을 시간
 **수정 내용**
 - 없음
 
+## 2026-10-28 16:17 — npm run dev만 켰을 때 챗봇 무응답 원인
+
+**질문**
+> 이거 지금 npm run dev로 locathost 들어갔는데, 챗봇이 응답이 없어. 왜이런거야?
+
+**답변 요약**
+- 원인: `npm run dev`는 화면(vite, 5173)만 띄운다. 챗봇은 vite가 `/api/chat`을 `127.0.0.1:8000`(`frontend/api/chat.py`)으로 프록시하는 구조라
+  그 Python 서버가 따로 떠 있어야 한다. 포트 확인 결과 5173만 열려 있고 8000~8004는 전부 꺼져 있었음(비교분석·추천학습·PDF·추천공고·core API도 같은 이유로 안 됨).
+- 해결: 프로젝트 루트에서 `.\dev-start.ps1`(서버 6개를 각 창으로 띄움). 이미 켠 vite 창과 겹치면 포트가 5174로 밀리니 기존 vite는 끄고 실행하거나, 챗봇만 필요하면 `python frontend/api/chat.py`만 추가로 실행.
+- 검증: 포트 리스닝 상태만 확인함. 서버를 켠 뒤 챗봇 응답은 직접 확인 못 함.
+
+**수정 내용**
+- 없음
+
+## 2026-10-28 16:24 — chat.py를 켰는데도 챗봇 무응답 (core.py 미실행)
+
+**질문**
+> 이거 왜 안될까 (.env 파일을 연 상태)
+
+**답변 요약**
+- .env 문제 아님: Supabase 연결, Gemini 기본·대체 모델 모두 정상. 임시 계정(확인 후 삭제)으로 /api/chat을 직접·vite 프록시 경유 둘 다 보내 200 + 공고 카드 3개 정상 응답 확인.
+- 진짜 원인: 켜져 있는 서버가 vite(5173)와 chat.py(8000)뿐이고 core.py(8004)가 꺼져 있음. Dashboard가 프로필을 `springFetch('/user/me')`(= core.py)로 불러오는데,
+  이게 실패하면 profile이 null이고 `handleSend`가 `!profile?.id`일 때 에러 없이 그냥 return → 전송을 눌러도 아무 반응이 없어 보임.
+- 해결: `python frontend/api/core.py`(또는 `.\dev-start.ps1`로 전부) 실행 후 브라우저 새로고침(프로필은 화면 진입 시 한 번만 불러옴).
+- 남은 주의점: 프로필 로딩 실패 시 조용히 무시하는 동작은 그대로(안내 메시지를 띄우도록 고칠지 사용자에게 제안).
+- 검증: 서버 API 응답만 확인, 브라우저 화면에서 직접 확인은 못 함.
+
+**수정 내용**
+- 없음
+
+## 2026-10-28 16:26 — dev-start.ps1 실행 시 "The string is missing the terminator" 파싱 에러
+
+**질문**
+> .\dev-start.ps1을 실행하면, (40번째 줄 "The string is missing the terminator: "." ParserError, 한글이 깨진 채로 표시된 에러 붙여넣음) 이런 오류가나
+
+**답변 요약**
+- 원인: `dev-start.ps1`이 BOM 없는 UTF-8로 저장돼 있었음(첫 바이트 `23 20 EB`). Windows PowerShell 5.1은 BOM 없는 스크립트를 시스템 기본 인코딩으로 읽어서
+  40번 줄 `Write-Host "...한글..."`의 한글 바이트가 깨지고 닫는 따옴표가 문자열 끝으로 인식되지 않음. 코드 자체는 문제없음.
+- 해결: 내용은 그대로 두고 UTF-8 with BOM으로 다시 저장(`EF BB BF`). 다시 BOM이 빠지지 않게 파일 맨 위에 주의 주석 추가.
+- 검증: PowerShell 5.1 파서로 파싱 에러 0개 확인. 실제로 서버 6개 창이 뜨는지는 사용자가 실행해서 확인해야 함.
+
+**수정 내용**
+- `dev-start.ps1` — UTF-8 with BOM으로 재저장, 인코딩 주의 주석 2줄 추가
+
+## 2026-10-28 16:31 — 챗봇 RAG 도입 방법 상의
+
+**질문**
+> 이 프로젝트 챗봇에서 RAG를 도입하고 싶어. 어떻게 하는 것이 좋을까?
+
+**답변 요약**
+- 현재 챗봇은 이미 "도구 호출형 RAG"에 가까움(검색 = `search_jobs`의 공고 제목 키워드 검색 + 프로필을 시스템 프롬프트에 넣음). 빠진 건 의미 기반 검색과
+  공고 본문 근거, 일반 상담(직무·자격증)의 근거 문서.
+- 추천: LangChain 같은 프레임워크 없이 이미 있는 것(Supabase pgvector, `gemini-embedding-001` 1024차원, 자동 함수 호출)으로 도구를 추가하는 방식.
+  ① `get_job_detail(job_id)` — 공고 업무·자격·우대 구간을 근거로 답하기(벡터 없이 가능, 가장 쉬움) ② `job.embedding` + HNSW 인덱스 + `match_jobs` RPC로
+  의미 검색(임베딩은 업무·자격·우대 구간만, 10/24 DB 정리 교훈) — 키워드 결과와 합치되 유사도 하한선 필수(10/14 "적더라도 관련 공고만" 결정과 충돌 주의)
+  ③ (선택) acceptedprofile 회사 가치 분석 재사용 ④ (선택) 직무·자격증 지식 문서 — 출처·저작권 정리가 먼저.
+- 평가: 이미 있는 RAGAS(`eval/`)로 도입 전후 비교, 제목에 안 걸리는 의미 질문 케이스 추가.
+- 주의: 12,000건 임베딩은 무료 한도(429) 때문에 이어서 돌릴 수 있는 백필 스크립트 필요, 크롤러에도 임베딩 추가, 질문 임베딩 실패 시 키워드 검색만으로 대체.
+- 검증: 해당 없음(설계 상의, 코드 수정 없음).
+
+**수정 내용**
+- 없음
+
+## 2026-10-28 17:07 — 챗봇 RAG 1단계: 공고 상세 질문(get_job_detail)
+
+**질문**
+> 1단계부터 진행해줘.
+
+**답변 요약**
+- `get_job_detail(job_id)` 도구 추가: 공고 본문을 원티드 원본 `raw.job.detail`(1,000건 표본 전부 있음)의 소개·업무·자격·우대·복지 구간으로
+  돌려주고(구간별 글자 수 상한), 원본이 없으면 description을 머리글로 나눔. Gemini는 그것만 근거로 답하도록 프롬프트에 [공고 상세 질문] 규칙 추가.
+- 다음 턴에서 "두 번째 공고"를 알 수 있게 프론트가 AI 턴마다 카드 id·회사·제목을 history에 같이 보내고, 서버가 최근 3개 목록을
+  시스템 프롬프트 "[화면에 보여준 공고 카드]"로 넣음(줄바꿈 제거·길이 제한). 예전 형식 요청도 그대로 받음.
+- 실제 대화 테스트 1차에서 문제 3개 발견 → 수정: ① search_jobs career/location이 필수라 Gemini가 빼면 호출 실패 → 카드 0장(기존 약점) → 기본값
+  ② 카드가 없는데 "두 번째 공고"를 job_id=2로 불러 무관한 공고 조회 → 보여준 카드 + 이번 턴 검색 결과만 조회 가능하게 코드로 제한
+  ③ 도구 없이 이전 답변으로 지어냄 → "매번 다시 조회" 명시. 2차에선 연봉 질문을 조회 없이 "없다"고 답함 → 본문에 연봉이 적힌 공고가
+  1,000건 중 10건 있어서 "넘겨짚지 말고 조회" 명시.
+- RAGAS 평가: 테스트셋에 job_detail 6문항(reference_detail = 봐야 할 job_id), faithfulness 근거에 공고 본문 추가, tool_call_accuracy에 get_job_detail 비교.
+- 검증: pytest 190개 통과(신규 19개 포함), Vitest 41개, vite build 통과. 실제 Gemini로 상세 6문항×2회 12/12 맞는 공고 조회(카드 없을 땐 되물음),
+  기존 검색·일반 16문항 중 15개 조건 동일(1개는 프로필 없이 돌려서 생긴 차이, 회귀 아님). RAGAS LLM 채점은 못 돌림(이 PC 보안 정책이 임시 폴더
+  가상환경의 pandas DLL 차단, 전역 Python엔 ragas 미설치, .env에 EVAL_USER_ID 없음). 브라우저 화면에서는 확인 못 함.
+- 남은 점: 같은 공고 후속 질문은 가끔 다시 조회 안 하고 이전 답변으로 답함. 테스트셋 공고 id는 재크롤링 후 다시 골라야 함. 상세 질문은 Gemini 왕복이 늘어 3~9초.
+
+**수정 내용**
+- `frontend/api/chat.py` — `get_job_detail`, `job_sections`, `shown_cards_note`, 프롬프트 규칙, search_jobs 인자 기본값 + 찾은 공고 등록, `ChatTurn.jobs`
+- `frontend/src/pages/Dashboard.jsx` — history에 카드 id·회사·제목 포함
+- `tests/test_chat_detail.py` — 신규(19개)
+- `eval/ragas_chatbot.py`, `eval/chatbot_testset.json` — job_detail 유형·지표
+- `docs/api-spec.md`(요청 형식), `docs/test-results/pytest.txt`·`README.md`(재실행 출력), `CLAUDE.md`(챗봇 항목·트러블슈팅·테스트 수)
+
+## 2026-10-28 17:56 — 전역 Python 대신 Anaconda py310 환경 사용 + RAGAS 채점 실행
+
+**질문**
+> 전역 python 말고, anaconda 가상환경에서 py310을 쓰고싶은데.
+
+**답변 요약**
+- `C:\Users\minve\anaconda3\envs\py310`(Python 3.10.21) 확인. 프로젝트 패키지는 pandas 말고 없어서 eval/requirements.txt(서버 의존성 포함) +
+  tests/requirements.txt 설치. 코드에 3.11 이상 전용 문법 없음 확인.
+- RAGAS 첫 실행에서 pip로 받은 `jiter`(openai가 씀) DLL을 Windows Application Control이 차단 → 그 패키지만 `conda install jiter`로 교체하니 해결
+  (pandas는 원래 conda로 깔려 있어서 됨).
+- `dev-start.ps1`: 새 창마다 `python`을 다시 찾으면 PowerShell 프로필의 conda 자동 실행이 base를 켤 수 있어서, 실행한 창에서 찾은 Python 절대 경로
+  (또는 `$env:FD_PYTHON`)를 새 창에 넘기도록 변경. 조원 PC는 지금처럼 PATH의 python 사용. UTF-8 BOM 유지.
+- 지난번에 못 한 RAGAS 채점(job_detail 6문항): tool_call_accuracy 1.000, faithfulness 0.900, answer_relevancy 0.511. relevancy 0점 2개는
+  "어느 공고인지 되물음"(정상)과 "프로필 없음"(EVAL_USER_ID 미설정) — 지표가 되묻는 답에 0점을 주는 특성.
+- 검증: py310에서 pytest 190개 통과, 서버 5개 import 확인, dev-start.ps1 PowerShell 5.1 파싱 에러 0개 + FD_PYTHON 경로 선택 확인.
+  실제로 서버 창 6개를 띄워 보지는 않음.
+
+**수정 내용**
+- `dev-start.ps1` — Python 경로를 한 번 정해 새 창에 전달, conda 사용법 주석
+- `CLAUDE.md` — py310 사용·DLL 차단 대처, RAGAS 결과
+- py310 환경에 패키지 설치(저장소 밖), eval/results/ 결과 파일(gitignore)
+
 ## 2026-10-31 15:20 — E2E 테스트(Playwright) 4개 추가
 
 **질문**
@@ -1611,3 +1723,5 @@ Claude Code로 작업한 요청(질문)·답변·수정 내용·시간을 시간
 - `tests/live_helpers.py`(신규), `tests/integration/conftest.py`, `tests/conftest.py` — 임시 계정 도우미 공용화
 - `docs/test-results/e2e.txt`(신규), `README.md` — 실행 기록
 - `CLAUDE.md` — E2E 항목
+- (같은 요청 안에서 추가) 푸시하려니 조원 커밋(10/28 "RAG 도입 및 RAGAS 평가지표 수정중")이 먼저 올라가 있어 병합: DEVLOG만 충돌 → 날짜순으로
+  양쪽 항목 모두 보존. 병합 후 단위 190개(조원 테스트 19개 포함) 통과·19 skip, 통합 15 + E2E 4 통과, Vitest 41, 빌드 통과 확인. pytest.txt 재저장.

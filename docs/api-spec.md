@@ -185,8 +185,12 @@ AI 챗봇 — 취업 컨설턴트 역할. 채용공고 질문이면 Gemini가 `s
 프론트가 `history`로 넘긴다. 채팅 기록 저장(`chat_session`/`chat_message`)은 이 API가 아니라
 **프론트가 Supabase에 직접** 한다.
 
-요청: `{ "message": "...", "history": [{ "role": "user" | "ai", "text": "..." }] }`
+요청: `{ "message": "...", "history": [{ "role": "user" | "ai", "text": "...", "jobs": [{ id, company, title }] }] }`
 응답: `{ "answer": "...", "jobs": [JobCard, ...] }`
+- `history[].jobs`(선택, 2026-10-28): 그 AI 답변과 함께 보여준 공고 카드. "두 번째 공고 자격 요건 알려줘"처럼
+  공고 내용을 물으면 Gemini가 `get_job_detail(job_id)`로 그 공고 본문(업무·자격·우대·복지, 원티드 원본
+  `raw.job.detail`)을 가져와 그것만 근거로 답한다. 조회할 수 있는 공고는 여기 적힌 카드 + 이번 요청에서
+  `search_jobs`가 찾은 공고뿐(순서 번호를 id로 착각해 무관한 공고를 가져오는 것 방지). 없으면 빈 목록(예전 형식 호환).
 - `answer`는 1~2문장 소개 멘트만(공고 목록을 텍스트로 나열하지 않음 — 그건 `jobs`로 카드 렌더링).
 - `JobCard`: `{ id, company, title, career, location, due_date, skills, matchedSkills, companyTags, url }`.
   `matchedSkills`는 그 공고의 요구 기술과 로그인한 사용자의 `usertech`가 겹치는 실제 기술명
