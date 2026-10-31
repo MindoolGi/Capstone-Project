@@ -794,7 +794,14 @@ Supabase/Gemini는 절대 안 부르고 monkeypatch로 가짜를 끼운다(인�
   봐서 B가 A의 이력서 id로 행을 저장할 수 있었음(A 화면엔 안 보이지만 기본키 때문에 A가 그 기술을 못 넣게 될 수도) → core.py·Spring Boot
   저장 API가 먼저 이력서 소유를 확인(404) + DB 정책 강화(docs/supabase_schema.sql 24번, 2026-10-25 실제 DB에 적용 완료) → 15개 전부 통과
   (`docs/test-results/integration.txt`).
-- 아직 안 한 것: E2E.
+- **E2E (2026-10-31)**: `tests/e2e/`(4개) — Playwright(Chromium)로 실제 화면을 눌러 보고 화면·DB 둘 다 확인: 로그인 후 내 이름·빈 상태 안내,
+  사이드바 "오늘 할 학습" 체크 → `learning_todo` 저장, 캘린더 칸은 과목명 칩 하나·아래 목록엔 전체 제목, 비교분석에서 목표기업 삭제 → 새로고침
+  없이 사이드바·오늘 할 학습에서 사라지고 DB 할 일·일정도 삭제. 사용자의 개발 서버와 안 부딪히게 **전용 포트**(화면 4199 = 방금 `vite build`한
+  dist 정적 서빙, core.py 18004)를 쓰고 브라우저의 `/api/core/*`만 그쪽으로 돌림(Gemini API는 빈 응답으로 막음 — 생성 결과 행을 직접 넣음).
+  테스트마다 임시 계정을 만들고 지움. `RUN_E2E=1`일 때만 실행(평소·CI skip). 실행: `$env:RUN_E2E=1; python -m pytest tests/e2e -v`
+  (처음 한 번 `pip install -r tests/requirements-e2e.txt; python -m playwright install chromium`, 화면 보려면 `$env:E2E_HEADED=1`).
+  사이드바 갱신 이벤트 한 줄을 지우면 삭제 테스트가 실패하는 것 확인(`docs/test-results/e2e.txt`). 임시 계정 도우미는 `tests/live_helpers.py`
+  (통합테스트와 공용). → 단위(171) → 통합(15) → E2E(4) 테스트 피라미드 완성.
 
 ## 9. 알려진 문서 간 불일치 (정리 필요)
 

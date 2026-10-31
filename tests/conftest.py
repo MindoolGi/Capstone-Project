@@ -17,6 +17,7 @@ import pytest
 
 API_DIR = Path(__file__).resolve().parents[1] / "frontend" / "api"
 sys.path.insert(0, str(API_DIR))
+sys.path.insert(0, str(Path(__file__).resolve().parent))  # live_helpers.py(실제 DB 테스트 공용)
 
 
 @pytest.fixture(scope="session")

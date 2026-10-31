@@ -1,0 +1,25 @@
+# 실행 시각: 2026-10-31 15:19:50 (로컬, 실제 Supabase + Chromium headless)
+# 명령: RUN_E2E=1 python -m pytest tests/e2e -v
+# 버그 재주입 확인: Compare.jsx의 사이드바 갱신 이벤트(TARGETS_CHANGED) 한 줄을 지우면 '목표기업 삭제' 테스트가
+#   'locator(.sidebar-block 🎯 목표 기업).get_by_text(아직 설정한 목표 기업이 없어요)' 대기 15초 초과로 실패 → 복구 후 4개 통과
+
+============================= test session starts =============================
+platform win32 -- Python 3.14.7, pytest-9.1.1, pluggy-1.7.0 -- C:\Python314\python.exe
+rootdir: C:\Users\User\Desktop\캡스톤디자인_프로젝트\Capstone-Project_v01
+plugins: anyio-4.15.1, cov-7.1.0
+collecting ... collected 4 items
+
+tests/e2e/test_flows.py::test_로그인하면_메인화면에_내_이름과_빈_상태_안내가_보인다 PASSED [ 25%]
+tests/e2e/test_flows.py::test_사이드바에서_오늘_할_학습을_체크하면_DB에_저장된다 PASSED [ 50%]
+tests/e2e/test_flows.py::test_캘린더_칸에는_과목명만_한_번_보이고_아래_목록엔_전체_제목 PASSED [ 75%]
+tests/e2e/test_flows.py::test_목표기업을_삭제하면_새로고침_없이_사이드바와_오늘_할_학습에서_사라지고_DB_일정도_지워진다 PASSED [100%]
+
+============================== warnings summary ===============================
+tests/e2e/test_flows.py::test_로그인하면_메인화면에_내_이름과_빈_상태_안내가_보인다
+  C:\Users\User\AppData\Roaming\Python\Python314\site-packages\supabase\_sync\client.py:309: DeprecationWarning: The 'timeout' parameter is deprecated. Please configure it in the http client instead.
+
+tests/e2e/test_flows.py::test_로그인하면_메인화면에_내_이름과_빈_상태_안내가_보인다
+  C:\Users\User\AppData\Roaming\Python\Python314\site-packages\supabase\_sync\client.py:309: DeprecationWarning: The 'verify' parameter is deprecated. Please configure it in the http client instead.
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+======================= 4 passed, 2 warnings in 19.18s ========================
