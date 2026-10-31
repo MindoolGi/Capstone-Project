@@ -1827,3 +1827,20 @@ Claude Code로 작업한 요청(질문)·답변·수정 내용·시간을 시간
 
 **수정 내용**
 - 없음
+
+## 2026-10-31 22:18 — 통합테스트 후에도 남은 커버리지 30%의 정체
+
+**질문**
+> 통합에서 근데 DB하는거 아닌가? 나머지 ai 부분이라 그래?
+
+**답변 요약**
+- 통합테스트는 일반 API 서버(core.py)만 실제 DB로 돌림 → core.py만 59%→94%. AI 서버 4개(roadmap/chat/match/parse-pdf)는 Gemini가 필요해서
+  통합테스트에서 아예 호출하지 않았고(결과 행을 직접 넣음), 그래서 그 파일들은 단위테스트 수치 그대로.
+- 남은 줄을 함수별로 집계해 보니 "AI 호출"만이 아님: ① AI 서버 안의 DB 조회 함수(_gap_analysis, _user_narrative, _load_saved_roadmap,
+  user_profile_summary, _query_jobs, candidate_job_ids 등) ② API 입구·로그인 확인(*_endpoint, _verify_user) ③ 실제 Gemini 호출이 섞인 것
+  (_get_or_create_accepted_profile, 자격증 제안, 임베딩) ④ 개발용 CLI·설정 에러.
+- 개선 방안: AI 서버도 "실제 DB + 가짜 Gemini"로 통합테스트를 추가하면 ①②를 덮을 수 있음(제안만, 미착수).
+- 검증: 커버리지 JSON의 실행 안 된 줄을 함수 단위로 집계(단위+통합 205개 기준).
+
+**수정 내용**
+- 없음
