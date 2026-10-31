@@ -293,7 +293,9 @@ def compute_matches(uid: str, token: str, filters: dict, limit: int) -> list[dic
         .execute()
         .data
     )
-    career_entries = (resume_row[0]["parsed_data"].get("career") if resume_row else None) or []
+    # 새로 만든 이력서는 저장하기 전까지 parsed_data가 null — 예전엔 여기서 터져서 추천 공고 계산 전체가
+    # 실패했다(2026-10-31 AI 통합테스트에서 발견).
+    career_entries = ((resume_row[0].get("parsed_data") or {}).get("career") if resume_row else None) or []
     my_years = user_career_years(career_entries)
 
     query = (

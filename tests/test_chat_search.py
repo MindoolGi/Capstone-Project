@@ -130,3 +130,19 @@ def test_기본_공고_개수는_5개():
     assert "말하지 않았으면 5를 넣으세요" in chat.BASE_SYSTEM_PROMPT
     assert "않았으면 5." in chat.search_jobs.__doc__
 
+
+
+def test_새_이력서처럼_parsed_data가_비어도_내_스펙은_읽음(monkeypatch):
+    # 새로 만든 이력서는 저장 전까지 parsed_data가 null — 예전엔 여기서 터져서 챗봇이 내 스펙을 통째로 몰랐다
+    # (2026-10-31 AI 통합테스트에서 발견, 실제 이력서 5개 중 2개가 이 상태였음)
+    from test_roadmap_speed import FakeDB
+
+    db = FakeDB({
+        "usertech": [{"techstack": {"name": "Java"}}],
+        "project": [{"title": "캡스톤"}],
+        "usercertificate": [],
+        "resume": [{"parsed_data": None}],
+    })
+    monkeypatch.setattr(chat, "_db", lambda: db)
+    text, names = chat.user_profile_summary("u")
+    assert names == {"Java"} and "보유 기술: Java" in text and "프로젝트: 캡스톤" in text

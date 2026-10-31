@@ -262,7 +262,9 @@ def user_profile_summary(uid: Optional[str]) -> tuple[str, set]:
         .execute()
         .data
     )
-    career_entries = (resume_rows[0]["parsed_data"].get("career") if resume_rows else None) or []
+    # 새로 만든 이력서는 저장하기 전까지 parsed_data가 null — 예전엔 여기서 터져서 챗봇이 내 스펙 전체를 모른 채
+    # 답했다(2026-10-31 AI 통합테스트에서 발견, 당시 실제 이력서 5개 중 2개가 이 상태).
+    career_entries = ((resume_rows[0].get("parsed_data") or {}).get("career") if resume_rows else None) or []
     career_lines = [
         f"{e.get('title', '')} ({e.get('period', '')}~{e.get('periodSub') or '현재'})"
         for e in career_entries

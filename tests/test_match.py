@@ -166,3 +166,25 @@ def test_embed_many_한도초과_429면_에러없이_빈값(monkeypatch):
 
     monkeypatch.setattr(match, "_gemini", lambda: type("C", (), {"models": FakeModels()})())
     assert match.embed_many(["공고A", "공고B"]) == [[], []]
+
+
+def test_새_이력서처럼_parsed_data가_비어도_추천_계산은_됨(monkeypatch):
+    # 새로 만든 이력서는 저장 전까지 parsed_data가 null — 예전엔 여기서 터져서 추천 공고 계산 전체가 실패했다
+    # (2026-10-31 AI 통합테스트에서 발견)
+    from test_roadmap_speed import FakeDB
+
+    db = FakeDB({
+        "usertech": [{"techstack_id": 1, "techstack": {"name": "Java"}}],
+        "project": [],
+        "resume": [{"parsed_data": None}],
+        "job": [{"id": 10, "title": "백엔드", "career": "0~3년", "url": "u", "description": "Java 서버",
+                 "company": {"name": "A사"}, "jobtech": [{"techstack": {"name": "Java"}}]}],
+    })
+    monkeypatch.setattr(match, "_db", lambda: db)
+    monkeypatch.setattr(match, "candidate_job_ids", lambda _db, ids, size: [10])
+    monkeypatch.setattr(match, "embed_many", lambda texts, max_chars=1000: [[1.0] for _ in texts])
+
+    results = match.compute_matches("u", "token", {}, 5)
+
+    assert [r["job_id"] for r in results] == [10]
+    assert results[0]["matchedTechNames"] == ["Java"]

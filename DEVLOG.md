@@ -1844,3 +1844,24 @@ Claude Code로 작업한 요청(질문)·답변·수정 내용·시간을 시간
 
 **수정 내용**
 - 없음
+
+## 2026-10-31 22:25 — AI 서버 통합테스트 13개 추가 + 새 이력서 parsed_data null 버그 발견·수정
+
+**질문**
+> 응 AI 쪽이 메인인데 AI도 테스트해야지
+
+**답변 요약**
+- `tests/integration/test_ai_integration.py`(13개): 실제 DB + 가짜 Gemini로 AI 서버 4개(roadmap/chat/match/parse-pdf)를 엔드포인트부터 끝까지 검사.
+  가짜 Gemini는 프롬프트 종류(비교분석/학습 계획/자격증 제안)별로 정해진 답을 주고 호출 횟수를 기록 — "같은 입력이면 AI 재호출 없음"도 검증 가능.
+  회사 가치 분석이 캐시된 공고를 골라서 공유 테이블(acceptedprofile)에 가짜 내용을 쓰지 않음. 임시 계정 2개, 끝나면 삭제 + 7개 테이블 잔여 0 확인.
+- 처음 실행 3개 실패: ① 가짜 토큰에 한글을 넣어 HTTP 헤더 오류(테스트 실수) ②③ **실제 버그** — 새로 만든 이력서는 저장 전까지 parsed_data가 null인데
+  chat.py는 프로필 조회에서 터져 챗봇이 내 스펙 없이 답하고(예외를 삼켜서 티가 안 남), match.py는 추천 계산 전체가 실패. 실제 DB 이력서 5개 중 2개가
+  이 상태. 두 파일 수정 + 단위 회귀 테스트 2개(수정 전엔 실패, 수정 후 통과 확인).
+- 결과: 통합 28개(일반 15 + AI 13) 전부 통과, 단위 192개 통과. 커버리지 단위만 66→69%, 단위+통합 72→87%(roadmap 83, chat 85, match 86, parse-pdf 89%).
+
+**수정 내용**
+- `tests/integration/test_ai_integration.py`(신규) — AI 서버 통합테스트
+- `frontend/api/chat.py`, `frontend/api/match.py` — parsed_data가 null이어도 처리
+- `tests/test_chat_search.py`, `tests/test_match.py` — 회귀 단위테스트
+- `docs/test-results/integration.txt`, `pytest.txt`, `README.md` — 실행 기록·커버리지 갱신
+- `CLAUDE.md` — AI 통합테스트 항목, 트러블슈팅에 버그 추가
