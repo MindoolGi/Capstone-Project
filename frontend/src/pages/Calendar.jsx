@@ -3,6 +3,9 @@ import { supabase } from '../supabaseClient'
 import { getHoliday } from '../data/koreanHolidays.js'
 import { calendarChips } from '../learningSchedule.js'
 import { LEARNING_CAUGHT_UP, lastCatchUpResult, runLearningCatchUp } from '../learningCatchUp.js'
+import { addTask, deleteTask, isMissingTaskTable, loadTasks, setTaskDone, sortTasks } from '../calendarTasks.js'
+import { TaskItem, TaskQuickAdd } from './CalendarTaskItem.jsx'
+import { todoJobId } from '../learningAgenda.js'
 import './Calendar.css'
 
 // "TO-DO LIST → 캘린더" 화면. 공휴일 + 내 일정(calendar_event 테이블, docs/supabase_schema.sql
@@ -12,6 +15,9 @@ import './Calendar.css'
 // 할 일과 연결돼 있어서(docs/supabase_schema.sql 22번) 체크박스가 붙고, 체크하면 추천학습 할 일도 완료가 된다.
 // 현재 목표기업(2026-10-24): 학습 일정은 공고마다 따로라, 사이드바에서 고른 현재 목표기업(jobId) 것만 보여준다.
 // 직접 넣은 일반 일정은 항상 보인다. jobId가 없으면(목표기업이 하나도 없음) 학습 일정도 전부 보여준다.
+// 챗봇 "직무 준비" 공부 계획(2026-11-04)의 학습 일정·시험 일정은 특정 기업 것이 아니라 항상 보인다.
+// 할 일(2026-11-04, 구글 캘린더 Tasks 같은 것): 시간이 정해진 일정과 별개로 날짜에 붙는 체크리스트(calendar_task, 28번).
+// 날짜 상세에서 제목만 적어 바로 추가하거나, 하루 보기의 "+ 할 일"에서 시간·메모까지. 목표기업과 무관하게 항상 보인다.
 
 const WEEKDAYS = ['일', '월', '화', '수', '목', '금', '토']
 const HOURS = Array.from({ length: 24 }, (_, h) => h)
@@ -69,6 +75,8 @@ export default function Calendar({ profile, jobId = null, targetLabel = '', onBa
   const [selected, setSelected] = useState(today)
   const [modalDate, setModalDate] = useState(null) // 하루 타임라인 모달을 띄운 날짜 키, null = 닫힘
   const [events, setEvents] = useState([])
+  const [tasks, setTasks] = useState([])
+  const [tasksMissing, setTasksMissing] = useState(false) // 28번 테이블이 없는 DB — 할 일 칸만 숨긴다
   const [loadError, setLoadError] = useState('')
   const [reloadTick, setReloadTick] = useState(0)
   // 밀린 학습을 자동으로 미뤘으면 안내(이번 접속에서 미룬 결과) — 닫으면 사라짐
@@ -99,9 +107,10 @@ export default function Calendar({ profile, jobId = null, targetLabel = '', onBa
           .gte('event_date', rangeStart)
           .lte('event_date', rangeEnd)
           .order('start_time')
-      let { data, error } = await query(
-        'id, event_date, start_time, end_time, title, summary, learning_todo_id, learning_todo(is_completed, job_id)'
-      )
+      const base = 'id, event_date, start_time, end_time, title, summary, learning_todo_id'
+      // 비교분석에서 세운 공부 계획(29번)은 공고가 할 일이 아니라 계획(study_plan.job_id)에 있다
+      let { data, error } = await query(`${base}, learning_todo(is_completed, job_id, study_plan(job_id))`)
+      if (error && error.message.includes('study_plan')) ({ data, error } = await query(`${base}, learning_todo(is_completed, job_id)`))
       // 연결 칸(22번)이 아직 없는 DB에서도 일반 일정은 보이게
       if (error && error.message.includes('learning_todo')) {
         ;({ data, error } = await query('id, event_date, start_time, end_time, title, summary'))
@@ -123,12 +132,32 @@ export default function Calendar({ profile, jobId = null, targetLabel = '', onBa
           summary: row.summary ?? '',
           todoId: row.learning_todo_id ?? null, // 추천학습 할 일에서 온 일정이면 그 할 일 id
           done: Boolean(row.learning_todo?.is_completed),
-          jobId: row.learning_todo?.job_id ?? null,
+          jobId: todoJobId(row.learning_todo),
         }))
       )
     }
 
     load()
+    return () => {
+      cancelled = true
+    }
+  }, [profile?.id, rangeStart, rangeEnd, reloadTick])
+
+  // 할 일은 따로 불러온다 — 할 일 조회가 실패해도 일정은 보이게
+  useEffect(() => {
+    if (!profile?.id) return
+    let cancelled = false
+    loadTasks(profile.id, rangeStart, rangeEnd)
+      .then((list) => {
+        if (cancelled) return
+        setTasks(list)
+        setTasksMissing(false)
+      })
+      .catch((error) => {
+        if (cancelled) return
+        if (isMissingTaskTable(error)) setTasksMissing(true)
+        else setLoadError(`할 일을 불러오지 못했어요: ${error.message}`)
+      })
     return () => {
       cancelled = true
     }
@@ -143,12 +172,45 @@ export default function Calendar({ profile, jobId = null, targetLabel = '', onBa
   const eventsByDate = useMemo(() => {
     const map = {}
     for (const ev of events) {
-      if (jobId != null && ev.todoId && ev.jobId !== jobId) continue // 다른 목표기업의 학습 일정
+      // 다른 목표기업의 학습 일정 — 챗봇 "직무 준비" 계획(목표기업 없음, jobId null)은 항상 보인다
+      if (jobId != null && ev.todoId && ev.jobId != null && ev.jobId !== jobId) continue
       ;(map[ev.date] ??= []).push(ev)
     }
     for (const list of Object.values(map)) list.sort((a, b) => a.start.localeCompare(b.start))
     return map
   }, [events, jobId])
+
+  const tasksByDate = useMemo(() => {
+    const map = {}
+    for (const task of tasks) (map[task.date] ??= []).push(task)
+    for (const key of Object.keys(map)) map[key] = sortTasks(map[key])
+    return map
+  }, [tasks])
+
+  // 할 일 체크 — 바로 화면에 반영하고, 실패하면 되돌린다
+  const toggleTask = async (task) => {
+    const flip = (done) => setTasks((prev) => prev.map((t) => (t.id === task.id ? { ...t, done } : t)))
+    flip(!task.done)
+    try {
+      await setTaskDone(task.id, !task.done)
+    } catch (error) {
+      flip(task.done)
+      setLoadError(`할 일 완료 표시를 저장하지 못했어요: ${error.message}`)
+    }
+  }
+
+  const removeTask = async (task) => {
+    try {
+      await deleteTask(task.id)
+    } catch (error) {
+      window.alert(`삭제 실패: ${error.message}`)
+    }
+  }
+
+  const addTaskOn = (dateKey) => (fields) => {
+    if (!profile?.id) return Promise.reject(new Error('로그인 정보를 확인할 수 없어요.'))
+    return addTask(profile.id, { date: dateKey, ...fields })
+  }
 
   const moveMonth = (delta) =>
     setCursor(({ year, month }) => {
@@ -187,6 +249,7 @@ export default function Calendar({ profile, jobId = null, targetLabel = '', onBa
 
   const selHoliday = getHoliday(selected)
   const selEvents = eventsByDate[selected] ?? []
+  const selTasks = tasksByDate[selected] ?? []
 
   return (
     <section className="panel cream calendar">
@@ -236,6 +299,7 @@ export default function Calendar({ profile, jobId = null, targetLabel = '', onBa
         {cells.map((cell) => {
           const holiday = getHoliday(cell.key)
           const dayEvents = eventsByDate[cell.key] ?? []
+          const dayTasks = tasksByDate[cell.key] ?? []
           const classes = ['calendar-cell']
           if (!cell.inMonth) classes.push('outside')
           if (holiday || cell.weekday === 0) classes.push('red')
@@ -257,6 +321,15 @@ export default function Calendar({ profile, jobId = null, targetLabel = '', onBa
                   {chip.label}
                 </span>
               ))}
+              {dayTasks.map((task) => (
+                <span
+                  key={`t${task.id}`}
+                  className={`calendar-event task${task.done ? ' done' : ''}`}
+                  title={[task.time, task.title].filter(Boolean).join(' ')}
+                >
+                  {task.done ? '✓' : '○'} {task.title}
+                </span>
+              ))}
             </button>
           )
         })}
@@ -267,11 +340,11 @@ export default function Calendar({ profile, jobId = null, targetLabel = '', onBa
           {dateLabel(selected)}
           {selHoliday && <span className="calendar-detail-holiday">{selHoliday}</span>}
           <button type="button" className="calendar-detail-open" onClick={() => setModalDate(selected)}>
-            24시간 보기 · 일정 추가
+            24시간 보기 · 일정/할 일 추가
           </button>
         </h3>
         {selEvents.length === 0 ? (
-          <p className="calendar-empty">등록된 일정이 없어요.</p>
+          selTasks.length === 0 && <p className="calendar-empty">등록된 일정이 없어요.</p>
         ) : (
           <ul className="calendar-detail-list">
             {selEvents.map((ev) => (
@@ -297,15 +370,33 @@ export default function Calendar({ profile, jobId = null, targetLabel = '', onBa
             ))}
           </ul>
         )}
+
+        {!tasksMissing && (
+          <div className="calendar-tasks">
+            <p className="calendar-tasks-title">✅ 할 일</p>
+            {selTasks.length > 0 && (
+              <ul className="task-list">
+                {selTasks.map((task) => (
+                  <TaskItem key={task.id} task={task} onToggle={toggleTask} onDelete={removeTask} />
+                ))}
+              </ul>
+            )}
+            <TaskQuickAdd onAdd={(title) => addTaskOn(selected)({ title })} />
+          </div>
+        )}
       </div>
 
       {modalDate && (
         <DayModal
           dateKey={modalDate}
           events={eventsByDate[modalDate] ?? []}
+          tasks={tasksMissing ? null : tasksByDate[modalDate] ?? []}
           profile={profile}
           isToday={modalDate === today}
           onToggleLearning={toggleLearning}
+          onToggleTask={toggleTask}
+          onDeleteTask={removeTask}
+          onAddTask={addTaskOn(modalDate)}
           onClose={() => setModalDate(null)}
         />
       )}
@@ -313,22 +404,44 @@ export default function Calendar({ profile, jobId = null, targetLabel = '', onBa
   )
 }
 
-const EMPTY_FORM = { start: '09:00', end: '10:00', title: '', summary: '' }
+// kind: 'event'(시간이 정해진 일정) | 'task'(할 일 — 시간은 선택, taskTime)
+const EMPTY_FORM = { kind: 'event', start: '09:00', end: '10:00', taskTime: '', title: '', summary: '' }
 
 // 하루를 00시~23시 한 시간 단위 행으로 나열하고, 각 일정은 시작 시각이 속한 시간 행에 보여준다.
-function DayModal({ dateKey, events, profile, isToday, onToggleLearning, onClose }) {
+// 할 일은 시간이 있으면 그 시간 행에, 없으면 타임라인 위 "할 일" 줄에 보여준다(구글 캘린더의 종일 칸처럼).
+// tasks가 null이면 할 일 테이블(28번)이 없는 DB라 할 일 기능을 숨긴다.
+function DayModal({
+  dateKey,
+  events,
+  tasks,
+  profile,
+  isToday,
+  onToggleLearning,
+  onToggleTask,
+  onDeleteTask,
+  onAddTask,
+  onClose,
+}) {
   const [form, setForm] = useState(null) // null = 추가 폼 닫힘
   const [formError, setFormError] = useState('')
   const [saving, setSaving] = useState(false)
   const [deletingId, setDeletingId] = useState(null)
   const timelineRef = useRef(null)
   const rowRefs = useRef([])
+  const tasksEnabled = tasks !== null
 
   const byHour = useMemo(() => {
     const map = HOURS.map(() => [])
     for (const ev of events) map[Number(ev.start.slice(0, 2))].push(ev)
     return map
   }, [events])
+
+  const taskByHour = useMemo(() => {
+    const map = HOURS.map(() => [])
+    for (const task of tasks ?? []) if (task.time) map[Number(task.time.slice(0, 2))].push(task)
+    return map
+  }, [tasks])
+  const allDayTasks = (tasks ?? []).filter((t) => !t.time)
 
   // 모달을 열면 첫 일정(없으면 오늘은 지금 시각, 다른 날은 오전 8시) 근처로 스크롤해둔다
   useEffect(() => {
@@ -346,12 +459,18 @@ function DayModal({ dateKey, events, profile, isToday, onToggleLearning, onClose
     return () => window.removeEventListener('keydown', onKey)
   }, [onClose])
 
-  const openForm = (hour) => {
+  const openForm = (hour, kind = 'event') => {
     setFormError('')
     setForm(
       hour === undefined
-        ? EMPTY_FORM
-        : { ...EMPTY_FORM, start: `${pad(hour)}:00`, end: hour < 23 ? `${pad(hour + 1)}:00` : '23:59' }
+        ? { ...EMPTY_FORM, kind }
+        : {
+            ...EMPTY_FORM,
+            kind,
+            start: `${pad(hour)}:00`,
+            end: hour < 23 ? `${pad(hour + 1)}:00` : '23:59',
+            taskTime: `${pad(hour)}:00`,
+          }
     )
   }
 
@@ -360,6 +479,20 @@ function DayModal({ dateKey, events, profile, isToday, onToggleLearning, onClose
   const handleAdd = async (e) => {
     e.preventDefault()
     const title = form.title.trim()
+    if (form.kind === 'task') {
+      if (!title) return setFormError('할 일을 입력해주세요.')
+      setSaving(true)
+      setFormError('')
+      try {
+        await onAddTask({ title, time: form.taskTime || null, details: form.summary })
+        setForm(null)
+      } catch (error) {
+        setFormError(`저장 실패: ${error.message}`)
+      } finally {
+        setSaving(false)
+      }
+      return
+    }
     if (!title) return setFormError('일정 이름을 입력해주세요.')
     if (!form.start) return setFormError('시작 시간을 정해주세요.')
     if (form.end && form.end <= form.start) return setFormError('종료 시간은 시작 시간보다 뒤여야 해요.')
@@ -414,9 +547,16 @@ function DayModal({ dateKey, events, profile, isToday, onToggleLearning, onClose
           </h3>
           <div className="calendar-modal-head-actions">
             {!form && (
-              <button type="button" className="calendar-modal-add" onClick={() => openForm()}>
-                + 일정 추가
-              </button>
+              <>
+                <button type="button" className="calendar-modal-add" onClick={() => openForm()}>
+                  + 일정 추가
+                </button>
+                {tasksEnabled && (
+                  <button type="button" className="calendar-modal-add task" onClick={() => openForm(undefined, 'task')}>
+                    + 할 일
+                  </button>
+                )}
+              </>
             )}
             <button type="button" className="calendar-modal-close" onClick={onClose} aria-label="닫기">
               ×
@@ -426,26 +566,55 @@ function DayModal({ dateKey, events, profile, isToday, onToggleLearning, onClose
 
         {form && (
           <form className="calendar-form" onSubmit={handleAdd}>
-            <div className="calendar-form-times">
-              <label>
-                시작
-                <input
-                  type="time"
-                  value={form.start}
-                  onChange={(e) => updateForm('start', e.target.value)}
-                  required
-                />
-              </label>
-              <span className="calendar-form-tilde">~</span>
-              <label>
-                종료 <span className="calendar-form-optional">(선택)</span>
-                <input type="time" value={form.end} onChange={(e) => updateForm('end', e.target.value)} />
-              </label>
-            </div>
+            {/* 구글 캘린더처럼 같은 창에서 일정/할 일을 바꿔 만든다 */}
+            {tasksEnabled && (
+              <div className="calendar-form-kind" role="tablist">
+                {[
+                  ['event', '일정'],
+                  ['task', '할 일'],
+                ].map(([kind, label]) => (
+                  <button
+                    key={kind}
+                    type="button"
+                    role="tab"
+                    aria-selected={form.kind === kind}
+                    className={form.kind === kind ? 'active' : undefined}
+                    onClick={() => updateForm('kind', kind)}
+                  >
+                    {label}
+                  </button>
+                ))}
+              </div>
+            )}
+            {form.kind === 'task' ? (
+              <div className="calendar-form-times">
+                <label>
+                  시간 <span className="calendar-form-optional">(선택 — 비우면 하루 할 일)</span>
+                  <input type="time" value={form.taskTime} onChange={(e) => updateForm('taskTime', e.target.value)} />
+                </label>
+              </div>
+            ) : (
+              <div className="calendar-form-times">
+                <label>
+                  시작
+                  <input
+                    type="time"
+                    value={form.start}
+                    onChange={(e) => updateForm('start', e.target.value)}
+                    required
+                  />
+                </label>
+                <span className="calendar-form-tilde">~</span>
+                <label>
+                  종료 <span className="calendar-form-optional">(선택)</span>
+                  <input type="time" value={form.end} onChange={(e) => updateForm('end', e.target.value)} />
+                </label>
+              </div>
+            )}
             <input
               type="text"
               className="calendar-form-input"
-              placeholder="일정 이름 (예: 정보처리기사 필기 공부)"
+              placeholder={form.kind === 'task' ? '할 일 (예: 자기소개서 첫 문단 고치기)' : '일정 이름 (예: 정보처리기사 필기 공부)'}
               value={form.title}
               onChange={(e) => updateForm('title', e.target.value)}
               maxLength={60}
@@ -453,7 +622,7 @@ function DayModal({ dateKey, events, profile, isToday, onToggleLearning, onClose
             />
             <textarea
               className="calendar-form-input"
-              placeholder="간단한 요약 (선택)"
+              placeholder={form.kind === 'task' ? '메모 (선택)' : '간단한 요약 (선택)'}
               value={form.summary}
               onChange={(e) => updateForm('summary', e.target.value)}
               rows={2}
@@ -469,6 +638,17 @@ function DayModal({ dateKey, events, profile, isToday, onToggleLearning, onClose
               </button>
             </div>
           </form>
+        )}
+
+        {tasksEnabled && allDayTasks.length > 0 && (
+          <div className="calendar-modal-tasks">
+            <p className="calendar-tasks-title">✅ 할 일</p>
+            <ul className="task-list">
+              {allDayTasks.map((task) => (
+                <TaskItem key={task.id} task={task} onToggle={onToggleTask} onDelete={onDeleteTask} />
+              ))}
+            </ul>
+          </div>
         )}
 
         <ol className="calendar-timeline" ref={timelineRef}>
@@ -509,6 +689,13 @@ function DayModal({ dateKey, events, profile, isToday, onToggleLearning, onClose
                     </button>
                   </div>
                 ))}
+                {taskByHour[h].length > 0 && (
+                  <ul className="task-list">
+                    {taskByHour[h].map((task) => (
+                      <TaskItem key={task.id} task={task} onToggle={onToggleTask} onDelete={onDeleteTask} />
+                    ))}
+                  </ul>
+                )}
                 {/* 빈 시간칸을 누르면 그 시각으로 미리 채운 추가 폼을 연다 */}
                 <button
                   type="button"

@@ -699,3 +699,104 @@ $$;
 
 revoke execute on function match_jobs(vector, int, text, text[]) from public, anon, authenticated;
 grant execute on function match_jobs(vector, int, text, text[]) to service_role;
+
+-- =============================================================
+-- 27. 챗봇 "직무 준비" 공부 계획 + 자격증 시험 일정 — 2026-11-04 추가
+-- =============================================================
+-- 챗봇에 "백엔드 개발자가 되고 싶은데 뭘 해야 해?"라고 물으면 그 직무 공고들이 공통으로 요구하는 기술·자격증을 집계해
+-- 버튼으로 보여주고, 고른 항목으로 공부 계획(learning_todo)을 만들어 캘린더에 넣는다. 자격증은 사용자가 입력한 시험 접수·시험일도 캘린더에 넣고
+-- 그 전에 공부가 끝나게 배치한다(frontend/api/chat.py, frontend/src/studySchedule.js).
+-- 목표기업(공고) 없이 만드는 계획이라 learning_todo.job_id를 비울 수 있게 하고, 계획 단위(study_plan)로 묶는다.
+
+-- ① 공부 계획 — 공부할 요일·공휴일 제외 여부는 밀린 학습 자동 미루기(learningCatchUp.js)가 같은 규칙으로 다시 배치하려고 저장한다.
+create table if not exists study_plan (
+  id            bigint generated always as identity primary key,
+  user_id       uuid not null references "user"(id) on delete cascade,
+  goal          text not null,                              -- 목표 직무 (예: "백엔드 개발자")
+  weekdays      smallint[] not null default '{1,2,3,4,5}',  -- 공부하는 요일, 0 = 일요일 ~ 6 = 토요일
+  skip_holidays boolean not null default true,
+  created_at    timestamptz not null default now()
+);
+
+alter table study_plan enable row level security;
+
+drop policy if exists "study_plan_all_own" on study_plan;
+create policy "study_plan_all_own" on study_plan
+  for all using (auth.uid() = user_id) with check (auth.uid() = user_id);
+
+-- ② 할 일은 목표기업(job_id) 또는 공부 계획(study_plan_id) 중 하나에 속한다. 계획을 지우면 할 일·캘린더 일정이 같이 지워진다.
+alter table learning_todo alter column job_id drop not null;
+alter table learning_todo add column if not exists study_plan_id bigint references study_plan(id) on delete cascade;
+do $$ begin
+  alter table learning_todo add constraint learning_todo_has_owner check (job_id is not null or study_plan_id is not null);
+exception when duplicate_object then null; end $$;
+create index if not exists learning_todo_study_plan_idx on learning_todo (study_plan_id);
+
+-- ③ 시험 접수·시험일 일정은 할 일이 아니라서(learning_todo_id 없음) 계획에 직접 연결한다 — 계획을 지우면 같이 지워진다.
+alter table calendar_event add column if not exists study_plan_id bigint references study_plan(id) on delete cascade;
+create index if not exists calendar_event_study_plan_idx on calendar_event (study_plan_id);
+
+-- ④ 연결 칸이 남의 계획·할 일을 가리키지 못하게(24번에서 이력서 연결 테이블로 겪은 것과 같은 구멍) 쓰기 조건을 강화한다.
+drop policy if exists "learning_todo_all_own" on learning_todo;
+create policy "learning_todo_all_own" on learning_todo
+  for all using (auth.uid() = user_id)
+  with check (
+    auth.uid() = user_id
+    and (study_plan_id is null or exists (select 1 from study_plan p where p.id = study_plan_id and p.user_id = auth.uid()))
+  );
+
+drop policy if exists "calendar_event_all_own" on calendar_event;
+create policy "calendar_event_all_own" on calendar_event
+  for all using (auth.uid() = user_id)
+  with check (
+    auth.uid() = user_id
+    and (study_plan_id is null or exists (select 1 from study_plan p where p.id = study_plan_id and p.user_id = auth.uid()))
+    and (learning_todo_id is null or exists (select 1 from learning_todo t where t.id = learning_todo_id and t.user_id = auth.uid()))
+  );
+
+-- 자격증 시험 접수일·시험일은 별도 테이블 없이 사용자가 입력 칸에 직접 넣고(시행 기관 공지 확인), 그 날짜가 ③의 시험 일정이 된다
+-- (2026-11-04 사용자 결정 — 공식 일정 DB·Q-Net API 연동은 나중에 필요하면).
+
+-- ⑤ 챗봇 답변에 붙는 버튼/입력 칸(직무 준비 항목 선택, 공부 시간 입력, 만든 계획 요약) — 채팅 기록을 다시 열어도 보이게 저장.
+alter table chat_message add column if not exists widget jsonb;
+
+-- =============================================================
+-- 28. 캘린더 할 일(체크리스트) — 2026-11-04 추가
+-- =============================================================
+-- 구글 캘린더의 Tasks처럼, 시간이 정해진 "일정"(calendar_event)과 별개로 날짜에 붙는 "할 일"을 체크로 완료한다.
+-- 시간은 선택(비우면 그날 하루 할 일), 메모(details)도 선택. 추천학습 할 일(learning_todo)과 달리 사용자가 직접 만든 것만 담는다.
+-- 캘린더(Calendar.jsx)와 체크리스트(TodayChecklist.jsx)가 본인 것만(RLS) 직접 조회/추가/체크/삭제한다. 이 테이블이 없어도 캘린더의 다른 기능은 동작.
+create table if not exists calendar_task (
+  id           bigint generated always as identity primary key,
+  user_id      uuid not null references "user"(id) on delete cascade,
+  task_date    date not null,
+  due_time     time,
+  title        text not null,
+  details      text,
+  is_completed boolean not null default false,
+  completed_at timestamptz,
+  created_at   timestamptz not null default now()
+);
+
+create index if not exists calendar_task_user_date_idx on calendar_task (user_id, task_date);
+
+alter table calendar_task enable row level security;
+
+drop policy if exists "calendar_task_all_own" on calendar_task;
+create policy "calendar_task_all_own" on calendar_task
+  for all using (auth.uid() = user_id) with check (auth.uid() = user_id);
+
+-- =============================================================
+-- 29. 비교분석 "공부 계획 세우기" — 2026-11-04 추가
+-- =============================================================
+-- 비교분석의 "이러한 학습을 추천해요" 목록에서 부족한 기술을 누르면, 체크 대신 그 기술의 공부 계획을 세운다(챗봇 직무 준비와 같은
+-- 계획 생성기 — frontend/api/chat.py create_study_plan). 계획은 그 공고·그 기술 단위라 study_plan에 공고(job_id)와 기술 이름(item_name)을
+-- 남기고, "공부계획" 화면에 보여줄 계획 설명(overview)과 할 일별 자세한 설명(learning_todo.detail)을 저장한다.
+-- learning_todo.job_id는 비워 둔다(채우면 추천학습 재생성이 그 공고 할 일을 통째로 지울 때 같이 지워짐). 목표기업을 삭제하면
+-- core.py가 이 공고의 계획을 지우고, 할 일·캘린더 일정은 27번 cascade로 따라 지워진다. 공고 자체가 지워져도 cascade.
+alter table study_plan add column if not exists job_id bigint references job(id) on delete cascade;
+alter table study_plan add column if not exists item_name text;
+alter table study_plan add column if not exists overview text;
+create index if not exists study_plan_user_job_idx on study_plan (user_id, job_id);
+
+alter table learning_todo add column if not exists detail text;

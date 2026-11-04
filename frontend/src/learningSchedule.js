@@ -31,10 +31,14 @@ function isRestDay(date) {
 }
 
 // startKey부터 공부할 수 있는 날을 하나씩 돌려준다(includeWeekends=false면 주말·공휴일 건너뜀).
-function* studyDays(startKey, includeWeekends) {
+// weekdays([0~6])를 주면 그 요일만(챗봇 "직무 준비" 계획 — 사용자가 고른 요일), skipHolidays면 공휴일은 뺀다.
+function* studyDays(startKey, includeWeekends, weekdays = null, skipHolidays = true) {
   const date = fromDateKey(startKey)
   for (;;) {
-    if (includeWeekends || !isRestDay(date)) yield toDateKey(date)
+    const ok = weekdays?.length
+      ? weekdays.includes(date.getDay()) && !(skipHolidays && getHoliday(toDateKey(date)))
+      : includeWeekends || !isRestDay(date)
+    if (ok) yield toDateKey(date)
     date.setDate(date.getDate() + 1)
   }
 }
@@ -71,6 +75,8 @@ export function buildSchedule(todos, { startDate, startTime, endTime, includeWee
  * 밀린 학습 자동 미루기(2026-10-24, 사용자 요청: "오늘 할 일을 못하면 다음 날로 미뤄서 전체 일정이 뒤로 밀리게").
  *
  * events: [{ id, date, todoId, jobId, done }] — 추천학습에서 넣은 캘린더 일정(같은 jobId = 같은 학습 계획).
+ *   챗봇 "직무 준비" 계획(2026-11-04)은 목표기업이 없어서 planKey로 묶고, 그 계획에서 고른 요일(weekdays)·공휴일 제외
+ *   여부(skipHolidays)를 같이 넘기면 그 규칙 그대로 다시 배치한다.
  * 할 일은 여러 날짜에 걸쳐 있고 완료 체크는 할 일 단위라, "마지막 날이 지났는데도 완료 안 된 할 일"만 밀린 것으로 본다
  * (3일짜리의 1일차가 지난 건 정상 진행 중). 밀린 게 있으면 그 할 일의 마지막 날부터 뒤에 있는 미완료 일정을
  * 오늘부터 다시 이어서 배치한다 → 전체가 그만큼 뒤로 밀린다. 주말·공휴일 포함 여부는 기존 일정에서 알아낸다
@@ -82,8 +88,9 @@ export function planCatchUp(events, todayKey) {
   let overdueTodos = 0
   const byPlan = new Map()
   for (const e of events) {
-    if (!byPlan.has(e.jobId)) byPlan.set(e.jobId, [])
-    byPlan.get(e.jobId).push(e)
+    const key = e.planKey ?? e.jobId
+    if (!byPlan.has(key)) byPlan.set(key, [])
+    byPlan.get(key).push(e)
   }
   for (const plan of byPlan.values()) {
     const lastDateByTodo = new Map()
@@ -96,7 +103,7 @@ export function planCatchUp(events, todayKey) {
     overdueTodos += overdue.length
     const pivot = overdue.sort()[0]
     const includeWeekends = plan.some((e) => isRestDay(fromDateKey(e.date)))
-    const days = studyDays(todayKey, includeWeekends)
+    const days = studyDays(todayKey, includeWeekends, plan[0].weekdays, plan[0].skipHolidays ?? true)
     const movable = plan
       .filter((e) => !e.done && e.date >= pivot)
       .sort((a, b) => (a.date === b.date ? a.id - b.id : a.date < b.date ? -1 : 1))

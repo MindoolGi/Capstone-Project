@@ -1,0 +1,142 @@
+/* 캘린더 "할 일"(CalendarTaskItem.jsx, 2026-11-04) — 캘린더와 체크리스트 화면이 같이 쓴다.
+   일정(청록 막대)과 구분되게 둥근 체크 + 보라 계열 강조색(--menu-active-text)을 쓴다. */
+.task-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.task-item {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 8px 10px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--surface-raised);
+}
+
+.task-item input[type='checkbox'] {
+  flex: none;
+  width: 17px;
+  height: 17px;
+  margin: 2px 0 0;
+  accent-color: var(--menu-active-text);
+  cursor: pointer;
+}
+
+.task-item-body {
+  flex: 1;
+  min-width: 0;
+}
+
+.task-item-title {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--text-strong);
+  overflow-wrap: anywhere;
+}
+
+.task-item-meta {
+  margin: 2px 0 0;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  color: var(--text-muted);
+}
+
+.task-item.overdue .task-item-meta {
+  color: #d3455b;
+}
+
+.task-item-details {
+  margin: 4px 0 0;
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--text-soft);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.task-item.done .task-item-title {
+  text-decoration: line-through;
+  opacity: 0.55;
+}
+
+.task-item-delete {
+  flex: none;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: none;
+  border-radius: 50%;
+  background: none;
+  font-size: 15px;
+  line-height: 1;
+  color: var(--text-faint);
+  cursor: pointer;
+}
+
+.task-item-delete:hover {
+  background: #d92b2b;
+  color: #fff;
+}
+
+/* 빠른 추가 칸 — 제목만 적고 Enter */
+.task-quick-add {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 10px;
+  border: 1px dashed var(--border-dashed);
+  border-radius: 10px;
+}
+
+.task-quick-add-icon {
+  font-size: 16px;
+  color: var(--menu-active-text);
+}
+
+.task-quick-add input {
+  flex: 1;
+  min-width: 0;
+  padding: 4px 0;
+  border: none;
+  background: none;
+  font-family: inherit;
+  font-size: 14px;
+  color: var(--text-strong);
+}
+
+.task-quick-add input:focus {
+  outline: none;
+}
+
+.task-quick-add button {
+  padding: 5px 12px;
+  border: none;
+  border-radius: 8px;
+  background: var(--text-strong);
+  font-family: inherit;
+  font-size: 12.5px;
+  color: var(--text-inverse);
+  cursor: pointer;
+}
+
+.task-quick-add-error {
+  flex-basis: 100%;
+  margin: 0;
+  font-size: 12.5px;
+  color: #d3455b;
+}
+
+@media (max-width: 768px) {
+  /* 16px 미만이면 iOS Safari가 포커스할 때 화면을 확대해버린다 */
+  .task-quick-add input {
+    font-size: 16px;
+  }
+}

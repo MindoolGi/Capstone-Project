@@ -67,4 +67,34 @@ describe('buildAgenda', () => {
     expect(todayTotal).toBe(1)
     expect(upcoming).toEqual([])
   })
+
+  it('챗봇 직무 준비 계획은 목표 직무로 묶고, 목표기업을 골라도 보인다', () => {
+    const planRow = {
+      ...row(8, '2026-10-24', 30, null),
+      learning_todo: { is_completed: false, job_id: null, job: null, study_plan_id: 5, study_plan: { goal: '백엔드 개발자' } },
+    }
+    const { today, todayTotal } = buildAgenda([...rows, planRow], '2026-10-24', 8)
+    expect(today.map((g) => [g.key, g.label])).toEqual([
+      [8, '회사8 · 공고8'],
+      ['plan5', '🧭 직무 준비 · 백엔드 개발자'],
+    ])
+    expect(todayTotal).toBe(2)
+  })
+
+  it('비교분석에서 세운 공부 계획은 계획의 공고(study_plan.job_id)로 묶고, 다른 목표기업을 고르면 안 보인다', () => {
+    const planRow = (id, jobId) => ({
+      ...row(id, '2026-10-24', 40 + id, null),
+      learning_todo: {
+        is_completed: false,
+        job_id: null,
+        job: null,
+        study_plan_id: 6,
+        study_plan: { goal: `회사${jobId} · 공고${jobId}`, job_id: jobId },
+      },
+    })
+    const mine = buildAgenda([...rows, planRow(20, 8)], '2026-10-24', 8)
+    expect(mine.today.map((g) => [g.key, g.items.length])).toEqual([[8, 2]]) // 그 공고의 추천학습과 한 묶음
+    expect(buildAgenda([planRow(20, 9)], '2026-10-24', 8).todayTotal).toBe(0)
+    expect(buildAgenda([planRow(20, 9)], '2026-10-24').today[0]).toMatchObject({ key: 9, label: '회사9 · 공고9' })
+  })
 })

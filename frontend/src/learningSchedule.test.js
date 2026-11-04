@@ -124,6 +124,19 @@ describe('planCatchUp — 밀린 학습 자동 미루기', () => {
     const { updates } = planCatchUp([...plan(), ...other], '2026-10-28')
     expect(updates.find((u) => u.id === 99)).toBeUndefined()
   })
+
+  it('챗봇 직무 준비 계획은 계획마다 묶고, 고른 요일로만 다시 배치한다', () => {
+    // 월·수만 공부하는 계획(목표기업 없음). 10/26(월) 할 일을 못 끝냄 → 오늘 10/27(화): 10/28(수), 11/2(월)로
+    const studyPlan = [
+      { id: 1, date: '2026-10-26', todoId: 1 },
+      { id: 2, date: '2026-10-28', todoId: 2 },
+    ].map((e) => ({ ...e, jobId: null, planKey: 'plan5', weekdays: [1, 3], skipHolidays: true, done: false }))
+    const otherPlan = [{ id: 3, date: '2026-10-30', todoId: 9, jobId: null, planKey: 'plan6', weekdays: [5], done: false }]
+    expect(planCatchUp([...studyPlan, ...otherPlan], '2026-10-27').updates).toEqual([
+      { id: 1, date: '2026-10-28' },
+      { id: 2, date: '2026-11-02' },
+    ])
+  })
 })
 
 describe('calendarChips', () => {

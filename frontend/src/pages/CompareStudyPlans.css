@@ -1,0 +1,289 @@
+/* 비교분석의 기술별 공부 계획(CompareStudyPlans.jsx, 2026-11-04). 입력 칸 자체는 ChatStudyWidgets.css의 .study-widget을 그대로 쓴다. */
+
+/* 부족한 기술 한 줄 — 체크박스 대신 "공부 계획 세우기"/"계획 보기" 버튼 */
+.roadmap-step.plan {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 14px;
+  color: var(--text);
+}
+
+.roadmap-step.plan.done {
+  opacity: 1;
+}
+
+.roadmap-plan-name {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.roadmap-step.plan.done .roadmap-plan-name {
+  text-decoration: line-through;
+  color: var(--text-muted);
+}
+
+.roadmap-plan-badge {
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: var(--accent-soft);
+  font-size: 11.5px;
+  color: var(--text-soft);
+  white-space: nowrap;
+}
+
+.roadmap-plan-button {
+  flex: none;
+  padding: 5px 11px;
+  border: 1px solid var(--menu-active-text);
+  border-radius: 8px;
+  background: none;
+  font-family: inherit;
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--menu-active-text);
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.roadmap-plan-button.filled {
+  border-color: transparent;
+  background: var(--menu-hover-bg);
+  color: var(--menu-hover-text);
+}
+
+.roadmap-plan-button:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+/* "공부계획" 버튼(다시 분석하기·삭제 옆) — 지금 보고 있는 쪽을 강조 */
+.roadmap-detail-actions button.active {
+  border-color: transparent;
+  background: var(--menu-hover-bg);
+  color: var(--menu-hover-text);
+  font-weight: 600;
+}
+
+/* 계획 세우기 창 */
+.study-plan-modal-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 100;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+  background: rgba(0, 0, 0, 0.4);
+}
+
+.study-plan-modal {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  width: min(520px, 100%);
+  max-height: min(760px, 100%);
+  padding: 18px 20px;
+  border-radius: 18px;
+  background: var(--panel-bg);
+  box-shadow: var(--shadow-panel);
+  color: var(--text);
+  overflow-y: auto;
+}
+
+.study-plan-modal-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.study-plan-modal-head h3 {
+  margin: 0;
+  font-size: 17px;
+  color: var(--text-strong);
+}
+
+.study-plan-modal-close {
+  width: 34px;
+  height: 34px;
+  padding: 0;
+  border: none;
+  border-radius: 50%;
+  background: var(--surface-muted);
+  font-size: 20px;
+  line-height: 1;
+  color: var(--text-muted);
+  cursor: pointer;
+}
+
+.study-plan-modal-hint {
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--text-muted);
+}
+
+.study-plan-error {
+  margin: 0;
+  font-size: 13px;
+  color: #d3455b;
+}
+
+/* 공부계획 목록 */
+.study-plan-list {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.study-plan-card {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 16px 18px;
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  background: var(--surface-raised);
+  scroll-margin-top: 12px;
+}
+
+.study-plan-card.complete {
+  border-color: var(--accent-check);
+}
+
+.study-plan-card-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.study-plan-card-head h3 {
+  margin: 0;
+  font-size: 16px;
+  color: var(--text-strong);
+}
+
+.study-plan-status {
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--text-soft);
+  white-space: nowrap;
+}
+
+.study-plan-meta {
+  margin: 0;
+  font-size: 12.5px;
+  color: var(--text-muted);
+}
+
+.study-plan-overview {
+  margin: 0;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: var(--accent-soft);
+  font-size: 13.5px;
+  line-height: 1.6;
+  color: var(--text-strong);
+}
+
+.study-plan-stage h4 {
+  margin: 4px 0 6px;
+  font-size: 13.5px;
+  color: var(--text-strong);
+}
+
+.study-plan-stage ul {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.study-plan-stage li {
+  padding: 8px 10px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+}
+
+.study-plan-stage label {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  font-size: 14px;
+  color: var(--text);
+  cursor: pointer;
+}
+
+.study-plan-stage input[type='checkbox'] {
+  flex: none;
+  width: 16px;
+  height: 16px;
+  margin-top: 2px;
+  accent-color: var(--accent-check);
+}
+
+.study-plan-todo {
+  flex: 1;
+  min-width: 0;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.study-plan-stage li.done .study-plan-todo {
+  text-decoration: line-through;
+  opacity: 0.6;
+}
+
+.study-plan-todo-date {
+  flex: none;
+  font-size: 12px;
+  color: var(--text-faint);
+  white-space: nowrap;
+}
+
+.study-plan-todo-detail {
+  margin: 4px 0 0 24px;
+  font-size: 13px;
+  line-height: 1.55;
+  color: var(--text-soft);
+}
+
+.study-plan-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.study-plan-actions button {
+  padding: 7px 14px;
+  border: 1px solid var(--border);
+  border-radius: 9px;
+  background: var(--surface-raised);
+  font-family: inherit;
+  font-size: 13px;
+  color: var(--text-soft);
+  cursor: pointer;
+}
+
+@media (max-width: 768px) {
+  .study-plan-modal-backdrop {
+    align-items: flex-end;
+    padding: 0;
+  }
+
+  .study-plan-modal {
+    width: 100%;
+    max-height: 88dvh;
+    border-radius: 20px 20px 0 0;
+    padding-bottom: calc(18px + env(safe-area-inset-bottom));
+  }
+
+  .study-plan-todo-detail {
+    margin-left: 0;
+  }
+}

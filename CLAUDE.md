@@ -115,6 +115,22 @@ Claude Code로 이 저장소에서 작업할 때는 **사용자의 요청(질문
   `start_time`/`end_time`(time, 종료는 선택), `title`, `summary`(간단한 요약, 선택). `Calendar.jsx`가 본인 것만
   (RLS all) 직접 조회/추가/삭제. **추천학습 연동(2026-10-24)**: `learning_todo_id`(nullable, `on delete cascade`,
   docs/supabase_schema.sql 22번) 컬럼으로 추천학습 할 일과 연결 — 학습 계획을 다시 생성하면 그 일정도 같이 지워진다.
+- `study_plan` — 챗봇 "직무 준비" 공부 계획(2026-11-04, docs/supabase_schema.sql 27번). 목표기업(공고) 없이 목표 직무(`goal`)로
+  만드는 계획이라, `learning_todo.job_id`를 nullable로 바꾸고 `learning_todo.study_plan_id`로 묶는다(둘 중 하나는 있어야 함 — check
+  제약). 공부 요일(`weekdays`, 0=일)·`skip_holidays`는 밀린 학습 자동 미루기가 같은 규칙으로 다시 배치하려고 저장. 시험 접수·시험일
+  일정은 할 일이 아니라 `calendar_event.study_plan_id`로 직접 연결. 계획을 지우면 할 일·일정이 cascade로 같이 지워진다.
+  같은 번호에서 `learning_todo`/`calendar_event` 쓰기 정책을 "연결한 계획·할 일도 내 것"까지 확인하게 강화(24번과 같은 구멍 예방).
+  **29번(2026-11-04)**: 비교분석에서 기술 하나로 세우는 계획용으로 `study_plan.job_id`(공고, cascade)·`item_name`(기술 이름)·`overview`(계획 설명),
+  `learning_todo.detail`(할 일 설명) 추가. 이 계획의 할 일은 `learning_todo.job_id`가 비어 있고 공고는 계획(`study_plan.job_id`)에 있다 —
+  공고 기준으로 거를 땐 `learningAgenda.js`의 `todoJobId`(할 일 job_id → 없으면 계획 job_id)를 쓸 것.
+- 자격증 시험 일정용 테이블은 **없다** — 사용자가 공부 계획 입력 칸에 원서접수 시작/마감·시험일·합격 발표를 직접 넣고(시행 기관 공지 확인),
+  그게 `calendar_event`(`study_plan_id`)가 된다(2026-11-04 사용자 결정). 공식 일정 DB(`cert_exam_schedule`)·Q-Net 공공데이터 API 연동은 한 번
+  만들었다가 이 결정으로 뺐다 — 나중에 필요하면 공공데이터포털 "한국산업인력공단_국가자격 시험일정 조회 서비스"(data.go.kr 15074408) 참고.
+- `chat_message.widget`(jsonb, 27번) — 챗봇 답변에 붙는 버튼/입력 칸(직무 준비 항목 선택·공부 시간 입력·계획 요약) 저장.
+- `calendar_task` — 캘린더 "할 일"(구글 캘린더 Tasks 같은 체크리스트, 2026-11-04, docs/supabase_schema.sql 28번). `task_date`(date),
+  `due_time`(time, 선택 — 비우면 하루 할 일), `title`, `details`(메모, 선택), `is_completed`/`completed_at`. 사용자가 직접 만든 것만 담고
+  (추천학습 할 일 `learning_todo`와 별개), 목표기업과 무관. `Calendar.jsx`·`TodayChecklist.jsx`가 본인 것만(RLS all) 직접 조회/추가/체크/삭제
+  (`frontend/src/calendarTasks.js`). 테이블이 없는 DB에선 할 일 칸만 숨기고 나머지는 그대로.
 
 **관계 요약**:
 - 1:N — University→User, Company→Job, User→Resume/Project, Job→AcceptedProfile, User/Job→MatchResult, User/Job/TechStack→RoadMap
@@ -359,7 +375,7 @@ Capstone-Project/
 │   ├── api/chat.py      # AI 챗봇 API(FastAPI + Gemini 자동 함수호출, Vercel Python 함수). POST /api/chat —
 │   │                    #   취업 컨설턴트 역할, 공고 질문이면 search_jobs로 job 테이블을 조회해 최대 10개 나열
 │   ├── requirements.txt # api/chat.py 의존성 (Vercel이 이걸 보고 설치)
-│   ├── vercel.json      # /api/roadmap/*, /api/match/* 하위 경로를 각 함수로 rewrite — Vercel은 api/x.py를
+│   ├── vercel.json      # /api/chat/*, /api/roadmap/*, /api/match/* 하위 경로를 각 함수로 rewrite — Vercel은 api/x.py를
 │   │                    #   /api/x 하나에만 연결해서, 없으면 /api/roadmap/learning 등이 배포에서만 404(2026-10-14)
 │   └── src/
 │       ├── supabaseClient.js   # Supabase 클라이언트 초기화 (.env 필요, frontend/.env.example 참고)
@@ -489,6 +505,23 @@ backfill_jobtech.py`로 jobtech가 0건인 공고만 골라 description을 techs
   배포 시 주의: Vercel 챗봇도 질문마다 임베딩 1회(유료 크레딧 차감), 새로 크롤링한 공고는 백필을 다시 돌려야 벡터 검색에 걸림.
   RAGAS 채점 결과(py310, 2026-10-28): job_detail 6문항 tool_call_accuracy 1.000, faithfulness 0.900, answer_relevancy 0.511 — relevancy가 낮은
   2문항은 "어느 공고인지 되물음"(정상 동작)과 "프로필이 없어 비교 불가"(EVAL_USER_ID 미설정)라 지표 특성상 0점, 실제 오답은 아님.
+  **직무 준비 → 공부 계획 → 캘린더 (2026-11-04, 사용자 요청)**: "백엔드 개발자가 되고 싶은데 뭘 해야 해?"처럼 목표 직무를 말하면
+  Gemini가 `analyze_role_requirements`로 그 직무 공고(제목 키워드 100건 + 벡터 50건)의 `jobtech`와 **자격 요건·우대 사항 구간**의
+  자격증 이름(`extract_certificates` — 이름 목록 + "OO기사/관리사" 끝말 규칙, 공고에 적힌 것만)을 공고 수로 세고, 이미 가진 기술·자격증은
+  빼서 버튼(`role_options` 위젯)으로 보여준다("N건 중 M건에 적힘"은 실제 집계라 6번 원칙과 안 부딪힘). 고르고 "선택 완료" →
+  `POST /api/chat/study/setup`(Gemini·DB 없음)이 공부 시간과 자격증 시험 일정을 묻는 답 + 입력 칸(`study_setup`: 요일·시간·시작일·공휴일,
+  자격증마다 원서접수 시작/마감·시험일·합격 발표를 **사용자가 직접 입력**, 전부 선택 — 날짜 순서는 `examDateProblem`이 확인) →
+  "공부 계획 만들기" → `POST /api/chat/study/plan`이
+  Gemini로 항목별 단계 할 일(앞에 기간, 시험 있으면 공부 가능 일수 안에)을 만들어 `study_plan`+`learning_todo`에 저장 → 프론트
+  `studySchedule.js`가 시험이 빠른 항목부터 배치(모자라면 기간 축소, 그래도 모자라면 하루에 여러 개, 시험 전 공부일 0이면 경고)하고
+  시험 접수 시작/마감·시험·합격 발표를 일정으로 만들어 `calendar_event`에 넣는다(`studyPlanApi.js`, 실패하면 계획째 삭제) → 요약 카드
+  (`study_done`: 캘린더/오늘 할 학습 바로가기, 계획 삭제). 위젯은 `chat_message.widget`에 저장되고 제출하면 읽기 전용. 이 계획의 학습
+  일정은 목표기업이 없어서 "현재 목표기업"을 골라도 캘린더·오늘 할 학습에 항상 보이고("🧭 직무 준비 · 목표 직무"로 묶음), 밀린 학습
+  자동 미루기는 계획에서 고른 요일 규칙으로 다시 배치한다. 시험 날짜는 챗봇이 말하거나 지어내지 않고 사용자가 입력한 값만 쓴다.
+  실제 공고로 확인: 네트워크 엔지니어 41건 → CCNA·CCNP 6건, 네트워크관리사 4건 / 백엔드 100건 → AWS 48, Python 37, 정보처리기사 3건.
+  Gemini 계획은 CCNA "공부 가능 18일"에 할 일 기간 합 18일로 맞춰 나옴. 27번 SQL은 실제 DB에 적용됨(2026-11-04 확인 — 테이블·컬럼·
+  job_id nullable. 시험 일정 테이블을 빼기 전 버전으로 적용해서 안 쓰는 `cert_exam_schedule` 빈 테이블이 남아 있을 수 있음). **실제 화면·저장 흐름은 미확인**.
+  테스트: `tests/test_chat_study.py`(23), `frontend/src/studySchedule.test.js`(18) + catch-up/agenda 각 1개.
   카드의 "내 스펙과 일치"는 `jobtech` ∩ `usertech`(마스터 풀) 기술명 비교라, 등록한 기술이 0개면 항상
   비어 있다 — 그때는 "일치하는 기술이 없어요" 대신 "등록된 기술이 없어서 비교할 수 없어요 + 경력 수정
   바로가기"를 보여준다(Dashboard의 `careerSkills`로 판단, 2026-10-14). 자격증은 공고 쪽에 구조화된
@@ -767,6 +800,29 @@ Supabase에서 사용자 권한(RLS)으로 일정 넣기·완료 연동·자동 
 한 칸이라 캘린더·추천학습·체크리스트·사이드바가 모두 같은 상태(`calendar-events-changed` 이벤트로 서로 새로고침).
 체크리스트를 열 때도 밀린 학습 자동 미루기를 먼저 실행. DB 변경 없음, 새 API 없음(본인 것만 RLS로 직접 조회).
 
+**비교분석 "공부 계획 세우기" + "공부계획" 화면 (2026-11-04, 사용자 요청 "부족한 기술 체크를 누르면 공부 계획 세우기로, 공부계획 버튼에
+세운 항목을 세세히 설명과 함께")** — "이러한 학습을 추천해요"의 부족한 기술(roadmap 행)은 체크박스 대신 "📘 공부 계획 세우기" 버튼. 누르면
+챗봇 직무 준비와 같은 입력 칸(`ChatStudyWidgets.jsx`의 `StudySetup`: 요일·시간·시작일·공휴일)이 창으로 뜨고, `POST /api/chat/study/plan`에
+`jobId`를 넘겨 그 공고 업무에 맞춘 단계별 할 일 + 계획 설명(overview) + 할 일 설명(detail)을 만들어 캘린더에 넣는다(29번 SQL 필요). 계획이 있는
+기술은 "공부 중 2/6"·"계획 보기", 같은 기술로 다시 세우면 교체. 하단 "다시 분석하기·삭제" 옆 "📘 공부계획" 버튼이 이 공고의 계획 목록
+(`CompareStudyPlans.jsx`의 `JobStudyPlanList`: 진행률, 날짜·요일·시간, 계획 설명, n단계별 할 일 + 설명 + 캘린더 날짜, 체크, 캘린더 보기·다시
+세우기·삭제)으로 바꾼다. 체크박스가 없어진 대신 **로드맵 완료(완료율)는 계획의 할 일을 다 끝냈는지로 자동으로 맞춘다**(`jobStudyPlans.js`의
+`completionUpdates` — 계획 없는 기술은 예전 값 유지). 이 계획의 학습 일정은 오늘 할 학습·캘린더에서 그 공고의 추천학습과 같은 묶음(현재
+목표기업 필터도 같게). 목표기업 삭제 시 core.py(+ Spring Boot)가 이 공고의 계획도 지운다. 실제 Gemini로 한 번 생성해 보니(공고 "디지털엑스 ·
+Software Engineer (React Native)", Docker) 계획 설명이 공고 업무와 연결되고 할 일마다 100~150자 설명이 나옴. 28·29번은 실제 DB에 적용됨
+(2026-11-05) — 임시 계정 A·B로 확인 13/13 통과: 할 일 추가·범위 조회·체크, B는 A의 할 일 조회/체크/대리 추가 불가(RLS), 계획에 공고·기술·설명 저장,
+할 일 설명 저장 + job_id 비움, 공부계획 화면 쿼리(계획→할 일→일정), 오늘 할 학습 쿼리에서 계획의 공고, B는 A 계획 못 봄, 다시 세우면 예전 계획·일정
+교체, 목표기업 삭제 시 계획 삭제(계정은 지움). 같은 확인을 다시 돌릴 수 있게 `tests/integration/test_study_plan_integration.py`(5개, Gemini만
+가짜)로 남김 — 29번 칸 존재, 저장·화면 쿼리, 교체, 남의 계획에 할 일·일정 붙이기 차단(27번 ④), 목표기업 삭제 시 그 공고 계획만 삭제.
+**브라우저 화면 자체는 아직 미확인.**
+
+**캘린더 할 일(체크리스트) (2026-11-04, 사용자 요청 "일정추가 말고 체크리스트 추가 기능도, 구글캘린더 Tasks 같은 느낌")** — 시간이 정해진
+일정과 별개로 날짜에 붙는 할 일(`calendar_task`, 28번 SQL). 캘린더 칸엔 "○ 제목"/"✓ 제목"(완료는 줄 긋기), 날짜 상세엔 할 일 목록 + 제목만
+적고 Enter로 바로 추가, 하루 보기엔 "+ 할 일" 버튼과 일정/할 일 전환 탭(시간·메모 선택). 시간 없는 할 일은 타임라인 위 "✅ 할 일" 줄에, 시간 있는
+건 그 시간 행에. 정렬은 안 한 것 → 시간 없는 것 → 시간순(완료는 아래로). 체크리스트 화면(제목 "오늘 할 일"로 바꿈) 맨 위 "✅ 내 할 일"에 오늘 것 +
+지난 날짜인데 안 한 것("11/3 · 지남", 자동으로 옮기진 않음) + 빠른 추가, "다가오는 일정"에도 섞어 보여줌. 사이드바 "📋 오늘 할 학습" 요약은
+그대로(학습만). 공용 조각: `calendarTasks.js`(조회/추가/체크/삭제 + 순수 함수, Vitest), `pages/CalendarTaskItem.jsx`(한 줄·빠른 추가). 새 API 없음.
+
 **현재 목표기업 (2026-10-24, 사용자 요청 "공고마다 일정 todolist가 다르니 목표기업으로 관리하자")** — 사이드바
 "🎯 목표 기업" 선택 바를 "현재 목표기업" 선택으로 바꿈: 고르면 화면 이동 없이 그 아래 "📋 오늘 할 학습"·체크리스트·
 캘린더의 **학습 일정이 그 기업 것만** 보인다(직접 넣은 일반 일정은 캘린더에 항상 보임). 비교분석은 옆 "비교분석 →"
@@ -810,6 +866,10 @@ Supabase/Gemini는 절대 안 부르고 monkeypatch로 가짜를 끼운다(인�
   전부 설치돼 있고, `conda activate py310` 후 `python ...` / `.\dev-start.ps1`(활성 환경의 python 경로를 새 창에 넘김, `$env:FD_PYTHON`로
   직접 지정도 가능). **주의**: 이 PC는 Windows Application Control이 pip로 받은 일부 DLL을 막는다(임시 폴더 venv의 pandas, py310에 pip로 받은
   `jiter`) — 그러면 그 패키지만 `conda install -n py310 <패키지>`로 바꿔 깔면 된다(jiter는 그렇게 해결). 코드엔 3.11 이상 전용 문법이 없음(확인함).
+  **두 번째 PC(`Desktop\GitHub Project\Capstone-Project`, 2026-11-04)**는 환경 이름이 `z310`(Python 3.10)이고 서버·테스트 의존성만 설치함
+  (RAGAS용 `eval/` 의존성은 아직 없음). PATH의 `python`은 Microsoft Store 바로가기라 `conda activate z310` 또는
+  `$env:FD_PYTHON = "$env:USERPROFILE\anaconda3\envs\z310\python.exe"`로 지정해야 하고, PowerShell 실행 정책이 기본(Restricted)이면
+  `npm`(npm.ps1)·`dev-start.ps1`이 막혀서 `Set-ExecutionPolicy -Scope CurrentUser RemoteSigned`가 필요하다. Git은 미설치.
 - 프론트: `frontend/src/techAliases.test.js`(Vitest 6개, "자바"→"Java" 회귀) — `cd frontend; npm test`.
 - 다수가 실제 겪은 버그의 **회귀 테스트**라 10번 트러블슈팅 항목과 짝을 이룬다.
 - **"했다는 증거" (2026-10-24, 사용자 지적: "그냥 했다고만 하면 한지 안한지 어케알아")**:
@@ -845,7 +905,7 @@ Supabase/Gemini는 절대 안 부르고 monkeypatch로 가짜를 끼운다(인�
   테스트마다 임시 계정을 만들고 지움. `RUN_E2E=1`일 때만 실행(평소·CI skip). 실행: `$env:RUN_E2E=1; python -m pytest tests/e2e -v`
   (처음 한 번 `pip install -r tests/requirements-e2e.txt; python -m playwright install chromium`, 화면 보려면 `$env:E2E_HEADED=1`).
   사이드바 갱신 이벤트 한 줄을 지우면 삭제 테스트가 실패하는 것 확인(`docs/test-results/e2e.txt`). 임시 계정 도우미는 `tests/live_helpers.py`
-  (통합테스트와 공용). → 단위(192) → 통합(28) → E2E(4) 테스트 피라미드 완성.
+  (통합테스트와 공용). → 단위(192) → 통합(28) → E2E(4) 테스트 피라미드 완성. (2026-11-05 기준 단위+통합 277개 전부 통과 — 통합에 공부 계획 5개 추가)
 
 ## 9. 알려진 문서 간 불일치 (정리 필요)
 

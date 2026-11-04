@@ -91,6 +91,13 @@ public class RoadmapController {
     // 추천학습 할 일도 같이(캘린더 학습 일정은 cascade로 따라 지워짐) — core.py와 같은 동작 유지
     supabase.delete(
         "/learning_todo?job_id=eq." + jobId + "&user_id=eq." + jwt.getSubject(), jwt.getTokenValue());
+    // 비교분석에서 세운 기술별 공부 계획(29번)도 — 29번이 없는 DB에선 실패하지만 지울 것도 없어서 넘긴다(core.py와 같음)
+    try {
+      supabase.delete(
+          "/study_plan?job_id=eq." + jobId + "&user_id=eq." + jwt.getSubject(), jwt.getTokenValue());
+    } catch (RuntimeException ignored) {
+      // 29번 미적용
+    }
     supabase.delete(
         "/roadmap?job_id=eq." + jobId + "&user_id=eq." + jwt.getSubject(), jwt.getTokenValue());
   }
