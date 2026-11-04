@@ -602,3 +602,100 @@ drop policy if exists "resume_usercertificate_all_own" on resume_usercertificate
 create policy "resume_usercertificate_all_own" on resume_usercertificate
   for all using (auth.uid() = user_id)
   with check (auth.uid() = user_id and exists (select 1 from resume r where r.id = resume_id and r.user_id = auth.uid()));
+
+-- =============================================================
+-- 25. 챗봇 RAG 2단계 — 공고 벡터 검색 — 2026-11-03 추가
+-- =============================================================
+-- 챗봇의 search_jobs가 제목 키워드(ilike)로만 찾아서, "데이터로 서비스 개선하는 일"처럼 제목에 없는 표현으로
+-- 물으면 못 찾았다. 공고마다 "제목 + 주요 업무 + 자격 요건 + 우대 사항"을 gemini-embedding-001(1024차원)로
+-- 임베딩해 두고(Claude Code Files/backfill_job_embedding.py), 질문 임베딩과 가까운 공고를 찾는다.
+-- 회사 소개·복지는 넣지 않는다 — jobtech 보정 때 그 구간 문구 때문에 22%가 오매칭됐다(docs/db-audit.md).
+-- 이 컬럼/함수가 없어도 챗봇은 예전처럼 키워드 검색만으로 동작한다.
+alter table job add column if not exists embedding vector(1024);
+
+-- 질문 벡터와 가까운 공고 id를 돌려준다. 신입/경력·지역 조건은 chat.py의 키워드 검색과 같은 규칙.
+-- 인덱스(HNSW)는 일부러 안 만든다: HNSW는 가까운 후보 몇십 개를 먼저 뽑고 나서 where 조건을 걸어서, "부산"처럼
+-- 조건이 좁으면 결과가 0건이 될 수 있다. 공고 1.2만 건이면 전부 비교하는 정확한 검색도 충분히 빠르다
+-- (공고가 수십만 건으로 늘면 그때 인덱스 + pgvector iterative scan을 검토).
+create or replace function match_jobs(
+  query_embedding vector(1024),
+  match_count int default 10,
+  career_filter text default '',
+  location_terms text[] default '{}'
+)
+returns table (id bigint, similarity float)
+language sql stable
+as $$
+  select j.id, 1 - (j.embedding <=> query_embedding) as similarity
+  from job j
+  where j.embedding is not null
+    and not j.is_closed
+    and (
+      career_filter = ''
+      or (career_filter = '신입' and j.career like '0%')
+      or (career_filter = '경력' and j.career not like '0%')
+    )
+    and (
+      cardinality(location_terms) = 0
+      or exists (select 1 from unnest(location_terms) t where j.address ilike '%' || t || '%')
+    )
+  order by j.embedding <=> query_embedding
+  limit least(greatest(match_count, 1), 50);
+$$;
+
+-- 챗봇 서버(service_role)만 부른다 — 로그인 안 한 사람이 PostgREST로 직접 부르지 못하게.
+revoke execute on function match_jobs(vector, int, text, text[]) from public, anon, authenticated;
+grant execute on function match_jobs(vector, int, text, text[]) to service_role;
+
+-- =============================================================
+-- 26. 공고 벡터 검색 인덱스 — 2026-11-04 추가 (25번 보완)
+-- =============================================================
+-- 25번에서 "1.2만 건이면 인덱스 없이 전부 비교해도 빠르다"고 봤는데 틀렸다: 백필 후 실제로 재 보니 캐시가 비어 있을 때
+-- 4.8초, 한 번은 statement timeout으로 실패(데워진 뒤엔 0.2~0.7초). 챗봇은 가끔 쓰여서 매번 "처음"에 가깝다 — 매번
+-- 벡터 1.2만 개(약 50MB)를 디스크에서 다 읽는 게 원인.
+-- 25번에서 HNSW를 뺀 이유(가까운 후보를 먼저 뽑고 조건을 거르니 "부산"처럼 좁으면 0건)는 pgvector 0.8의 iterative scan
+-- (조건에 맞는 결과가 limit만큼 모일 때까지 인덱스를 더 탐색)으로 해결한다. relaxed_order는 순서가 살짝 어긋날 수 있어서
+-- 바깥에서 다시 정렬한다. 인덱스는 무료 플랜 용량(500MB)을 아끼려고 halfvec(절반 정밀도)으로 — 검색 결과 차이는 거의 없다.
+--
+-- ① 먼저 버전 확인: 0.8.0 이상이어야 아래 함수의 hnsw.iterative_scan 설정이 동작한다.
+select extversion from pg_extension where extname = 'vector';
+
+-- ② 인덱스 (1.2만 건 기준 1분 안팎 걸릴 수 있음)
+set maintenance_work_mem = '128MB';
+create index if not exists job_embedding_hnsw_idx
+  on job using hnsw ((embedding::halfvec(1024)) halfvec_cosine_ops);
+
+-- ③ 함수를 인덱스를 타는 형태로 다시 만든다(인자·반환·권한은 25번과 같음). 인덱스 식과 똑같이 halfvec로 바꿔 비교해야 인덱스를 쓴다.
+create or replace function match_jobs(
+  query_embedding vector(1024),
+  match_count int default 10,
+  career_filter text default '',
+  location_terms text[] default '{}'
+)
+returns table (id bigint, similarity float)
+language sql stable
+set hnsw.iterative_scan = 'relaxed_order'
+set hnsw.ef_search = '100'
+as $$
+  select id, similarity from (
+    select j.id, 1 - (j.embedding::halfvec(1024) <=> query_embedding::halfvec(1024)) as similarity
+    from job j
+    where j.embedding is not null
+      and not j.is_closed
+      and (
+        career_filter = ''
+        or (career_filter = '신입' and j.career like '0%')
+        or (career_filter = '경력' and j.career not like '0%')
+      )
+      and (
+        cardinality(location_terms) = 0
+        or exists (select 1 from unnest(location_terms) t where j.address ilike '%' || t || '%')
+      )
+    order by j.embedding::halfvec(1024) <=> query_embedding::halfvec(1024)
+    limit least(greatest(match_count, 1), 50)
+  ) found
+  order by similarity desc;
+$$;
+
+revoke execute on function match_jobs(vector, int, text, text[]) from public, anon, authenticated;
+grant execute on function match_jobs(vector, int, text, text[]) to service_role;

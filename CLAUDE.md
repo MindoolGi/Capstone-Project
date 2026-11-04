@@ -468,6 +468,25 @@ backfill_jobtech.py`로 jobtech가 0건인 공고만 골라 description을 techs
   없음(2단계 후보: `job.embedding` + pgvector RPC). RAGAS 테스트셋에 `job_detail` 6문항 추가(`reference_detail`로 조회한 job_id 비교) —
   실제 Gemini로 6문항×2회 12/12 맞는 공고 조회, 기존 검색·일반 문항 16개 중 15개 그대로(1개는 프로필 없이 돌려서 생긴 차이).
   남은 점: 같은 공고 후속 질문("신입도 돼?")은 가끔 다시 조회하지 않고 이전 답변 문장으로 답함. 문항의 공고 id는 재크롤링하면 다시 골라야 함.
+  **RAG 2단계 — 벡터 검색 (2026-11-03 착수, 진행 중)**: 제목 키워드로만 찾아서 제목에 없는 표현("데이터로 서비스 개선하는 일")은 못 찾던
+  문제. `job.embedding vector(1024)` + `match_jobs` RPC(docs/supabase_schema.sql 25번 — 신입/경력·지역 조건은 키워드 검색과 같은 규칙,
+  service_role만 실행). 처음엔 HNSW 인덱스를 안 만들었는데(필터가 좁으면 0건 우려) 백필 후 재 보니 캐시가 비면 4.8초·statement timeout
+  실패까지 나서 26번에서 HNSW(halfvec 식 인덱스) + `hnsw.iterative_scan = relaxed_order`(pgvector 0.8+)로 보완. 공고 임베딩은
+  `Claude Code Files/backfill_job_embedding.py`(제목+주요 업무+자격 요건+우대 사항만, 회사 소개·복지 제외, 최대 2000자,
+  gemini-embedding-001 RETRIEVAL_DOCUMENT, 빈 것만 채워서 이어하기 가능 — 새 크롤링 후에도 재실행). `search_jobs`에 `query`(일 내용을 풀어
+  쓴 문장) 인자를 추가해 제목 키워드 결과와 벡터 결과를 RRF로 합침(`_rrf_merge`), 컬럼/함수가 없거나 임베딩이 실패하면 키워드 결과만(예전과 동일).
+  **완료(2026-11-04)**: 25·26번 SQL 적용, 백필 12,061건 전부(선불 충전 후 `--tpm 300000`으로 약 13분), 검색 90~200ms(좁은 조건 최대 4.2초),
+  `VECTOR_MIN_SIMILARITY = 0.65`. RAGAS 전후(`docs/test-results/rag-vector-search.md`): 제목에 없는 표현 7문항 공고 찾은 문항 6/7 → 7/7,
+  기존 검색 11문항은 새로 들어온 공고가 전부 관련 공고(회귀 없음). 문항이 적고 1회씩이라 점수 평균 차이보다 실제 공고 비교가 근거.
+  한계: 맞는 공고가 거의 없는 질문엔 무관한 공고가 0.65를 넘기도 함("소 키우는 일" → "자산관리 팀장" 0.684). 아직 커밋 안 함.
+  RAGAS 전체 33문항은 `.env`의 `EVAL_USER_ID`(프로필 채운 평가용 계정)로 돌림 — 프로필 문항 answer_relevancy 0.147 → 0.768, 전체 tool_call 1.000.
+  그 실행에서 Gemini가 검색어에 "엔지니어"만 따로 넣어 무관한 "○○ 엔지니어" 공고가 섞이는 걸 발견 → `_drop_generic_keywords`(다른 검색어가 있으면 직무 접미사만 있는 검색어 제외).
+  무료 티어였을 땐 임베딩 **하루 1,000건**(묶음 안 공고 1건 = 요청 1건,
+  태평양 자정=한국 17시 초기화) + 분당 30,000토큰이라 전체는 약 12일 — 챗봇 질문 임베딩도 같은 하루 한도를 쓰므로 백필은 `--limit 900` 정도로.
+  2026-11-04엔 이 키의 프로젝트가 **402 "prepayment credits are depleted"**(선불 크레딧 소진)로 임베딩뿐 아니라 챗봇·비교분석 등 Gemini
+  호출 전부 실패 — AI Studio 결제 설정 확인 필요. 백필 스크립트는 하루 한도·402면 헛돌지 않고 안내 후 종료.
+  RAGAS 준비 완료(semantic-01~07 문항, `--no-vector`/`--id-prefix`, context_relevance 근거에 주요 업무 300자 추가 — 이전 결과와 직접 비교 불가).
+  배포 시 주의: Vercel 챗봇도 질문마다 임베딩 1회(유료 크레딧 차감), 새로 크롤링한 공고는 백필을 다시 돌려야 벡터 검색에 걸림.
   RAGAS 채점 결과(py310, 2026-10-28): job_detail 6문항 tool_call_accuracy 1.000, faithfulness 0.900, answer_relevancy 0.511 — relevancy가 낮은
   2문항은 "어느 공고인지 되물음"(정상 동작)과 "프로필이 없어 비교 불가"(EVAL_USER_ID 미설정)라 지표 특성상 0점, 실제 오답은 아님.
   카드의 "내 스펙과 일치"는 `jobtech` ∩ `usertech`(마스터 풀) 기술명 비교라, 등록한 기술이 0개면 항상

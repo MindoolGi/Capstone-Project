@@ -55,6 +55,18 @@ DEFAULT_JOBS = 5     # 사용자가 개수를 말하지 않았을 때 보여줄 
 MAX_HISTORY = 20     # Gemini에 넘길 이전 대화 수 (너무 길면 토큰 낭비)
 MAX_CARD_LISTS = 3   # 시스템 프롬프트에 알려줄 "이전에 화면에 보여준 공고 카드" 목록 수(최근 답변부터)
 
+# 공고 벡터 검색(RAG 2단계, 2026-11-03) — job.embedding은 Claude Code Files/backfill_job_embedding.py가 같은 모델·차원으로
+# 채운다(공고 쪽은 RETRIEVAL_DOCUMENT, 질문 쪽은 RETRIEVAL_QUERY). 이 값보다 덜 비슷한 공고는 버린다 — 벡터 검색은
+# 무관한 공고라도 "가장 가까운 순"으로 항상 뭔가를 돌려줘서, 기준이 없으면 "적더라도 진짜 관련 공고만"(2026-10-14
+# 사용자 결정)이 깨진다.
+EMBED_MODEL = "gemini-embedding-001"
+EMBED_DIM = 1024
+# 2026-11-04 전체 백필 후 실제 질문으로 보정: 관련 공고가 있는 질문 6개는 상위 30위까지 0.653~0.735(거의 다 맞는 공고),
+# "부산 신입 백엔드"에서 따라 나온 무관한 공고(사업기획·CS 접수)는 0.568~0.588. 점수만으로 완벽히 갈리진 않는다 —
+# "소 키우는 일"에 "자산관리 팀장"이 0.684로 1위였다(맞는 공고가 거의 없는 질문). 그런 건 키워드 결과와 합칠 때 순위로 밀린다.
+VECTOR_MIN_SIMILARITY = 0.65
+RRF_K = 60  # 키워드·벡터 두 순위를 합칠 때(Reciprocal Rank Fusion) 쓰는 표준 상수
+
 # search_jobs(keywords, career, location)는 Gemini가 함수 시그니처를 그대로 보고 호출하는
 # 함수라 uid 같은 추가 인자를 몰래 끼워 넣을 수 없다(Gemini가 그 인자까지 채우려고 시도해서
 # 스키마가 깨짐) — 그래서 "이번 요청의 uid/보유 기술"과 "방금 search_jobs가 찾은 공고 원본
@@ -182,6 +194,8 @@ IT 직무 취업을 준비하는 사용자의 질문에 친절하고 구체적�
 - keywords에는 공고 제목에 들어갈 법한 표현을 여러 개 넣으세요.
   띄어쓰기 변형과 영문 표기를 함께 넣으면 좋습니다.
   예) 네트워크엔지니어 → ["네트워크", "Network", "인프라"]
+- query에는 사용자가 원하는 일을 한 문장으로 풀어 쓰세요. 제목에 직무명이 없는 공고도 업무 내용으로 찾습니다.
+  예) "데이터로 서비스 개선하는 일 하고 싶어" → query="데이터를 분석해서 서비스 개선 방향을 제안하는 일"
 - career(신입/경력)와 location(지역)은 사용자가 대화 중에 직접 말한 경우에만 채우세요. 말하지 않은
   조건을 프로필 등으로 추측해서 넣으면 검색 범위가 좁아져 공고가 안 나옵니다.
 - "나한테 맞는 공고", "내 기술로 갈 수 있는 곳" 처럼 조건을 직접 안 알려줘도, 아래 [사용자 프로필]에
@@ -344,6 +358,19 @@ def _clean_keyword(keyword: str) -> str:
     return re.sub(r"\s+", "%", keyword)
 
 
+# 직무 접미사만 있는 검색어 — Gemini가 ["기술지원", "고객지원", "엔지니어"]처럼 끼워 넣으면 "엔지니어"가 들어간
+# 모든 제목(머신러닝 엔지니어, 백엔드 엔지니어…)이 걸려서, 다른 검색어가 있을 땐 뺀다 (2026-11-04 RAGAS에서 발견).
+_GENERIC_TITLE_WORDS = {
+    "엔지니어", "개발자", "관리자", "담당자", "매니저", "디자이너", "기획자", "운영자", "채용", "공고", "직무",
+    "engineer", "developer", "manager", "designer",
+}
+
+
+def _drop_generic_keywords(cleaned: list[str]) -> list[str]:
+    specific = [kw for kw in cleaned if kw.replace("%", " ").strip().lower() not in _GENERIC_TITLE_WORDS]
+    return specific or cleaned
+
+
 # job.address는 "서울 강남구 …"/"서울특별시 …"/"경기도 …" 말고도 "성남시 분당구 …"처럼 도 이름 없이
 # 시로만 시작하는 경우가 있어서, 넓은 지역명은 주소에 실제로 쓰이는 이름들로 펼쳐서 찾는다.
 _GYEONGGI_CITIES = [
@@ -398,10 +425,64 @@ def _query_jobs(keywords: list, career: str, locations: list, limit: int) -> lis
     return query.order("id", desc=True).limit(limit).execute().data or []
 
 
+def _embed_query(text: str) -> list[float]:
+    response = _gemini(MAIN_TIMEOUT_MS).models.embed_content(
+        model=EMBED_MODEL,
+        contents=text[:2000],
+        config=types.EmbedContentConfig(output_dimensionality=EMBED_DIM, task_type="RETRIEVAL_QUERY"),
+    )
+    return response.embeddings[0].values
+
+
+def _vector_job_ids(query: str, career: str, locations: list, limit: int) -> list:
+    """질문과 뜻이 가까운 공고 id(가까운 순). 제목에 검색어가 없어도 업무·자격 요건 내용이 비슷하면 찾는다.
+
+    job.embedding 컬럼/match_jobs 함수가 아직 없거나(docs/supabase_schema.sql 25번 미적용), 임베딩이 한도(429) 등으로
+    실패하면 []를 돌려준다 — 그러면 예전처럼 키워드 검색 결과만으로 답한다.
+    """
+    try:
+        rows = (
+            _db()
+            .rpc(
+                "match_jobs",
+                {
+                    "query_embedding": _embed_query(query),
+                    "match_count": limit,
+                    "career_filter": career if career in ("신입", "경력") else "",
+                    "location_terms": locations,
+                },
+            )
+            .execute()
+            .data
+            or []
+        )
+    except Exception as e:
+        print(f"[벡터 검색 실패 — 키워드 검색 결과만 사용] {type(e).__name__}: {e}")
+        return []
+    return [row["id"] for row in rows if row["similarity"] >= VECTOR_MIN_SIMILARITY]
+
+
+def _rrf_merge(*rankings: list) -> list:
+    """여러 순위 목록을 Reciprocal Rank Fusion으로 합친다 — 양쪽에 다 나온 공고가 위로 오고, 점수가 같으면 먼저
+    나온 목록(키워드 결과) 순서를 따른다. 키워드 결과(최신순)와 벡터 결과(유사도)는 점수 척도가 달라서 순위만 쓴다."""
+    scores: dict = {}
+    for ids in rankings:
+        for rank, job_id in enumerate(ids):
+            scores[job_id] = scores.get(job_id, 0.0) + 1 / (RRF_K + rank + 1)
+    return sorted(scores, key=lambda job_id: -scores[job_id])
+
+
+def _fetch_jobs(ids: list) -> list:
+    return _db().table("job").select(JOB_COLUMNS).in_("id", ids).execute().data or []
+
+
 # career/location/count에 기본값을 둔다 — 전부 필수 인자였을 땐 Gemini가 career/location을 빼고 부르면 함수 호출
 # 자체가 실패해서 카드 없이 "신입/경력, 지역을 알려달라"고 되묻는 일이 있었다(2026-10-28 실제 대화 테스트 중 발견).
-def search_jobs(keywords: list[str], career: str = "", location: str = "", count: int = DEFAULT_JOBS) -> dict:
-    """채용공고 DB에서 진행 중인 공고를 검색한다.
+# query는 맨 뒤에 둔다 — 기존 호출(테스트 등)이 앞의 인자들을 순서대로 넘기고 있어서.
+def search_jobs(
+    keywords: list[str], career: str = "", location: str = "", count: int = DEFAULT_JOBS, query: str = ""
+) -> dict:
+    """채용공고 DB에서 진행 중인 공고를 검색한다. 제목 키워드 검색과 내용(업무·자격 요건) 의미 검색을 함께 한다.
 
     Args:
         keywords: 공고 제목에서 찾을 검색어 목록. 하나라도 포함되면 결과에 들어간다.
@@ -412,16 +493,28 @@ def search_jobs(keywords: list[str], career: str = "", location: str = "", count
             사용자가 직접 말한 경우에만 넣고, 말하지 않았으면 빈 문자열 "".
         count: 보여줄 공고 개수(1~10). 사용자가 "3개만"처럼 개수를 말하면 그 숫자, 말하지
             않았으면 5.
+        query: 사용자가 원하는 일을 설명하는 한국어 문장 한 개. 공고의 업무·자격 요건 내용과 비교하는 데 쓴다.
+            지역·신입/경력·개수는 빼고 일의 내용만. 예: "데이터를 분석해서 서비스 개선 방향을 제안하는 일"
 
     Returns:
         count(찾은 개수)와 jobs(공고 목록: company, title, career, location, due_date, skills, url).
     """
-    cleaned = [kw for kw in (_clean_keyword(k) for k in keywords) if kw]
-    if not cleaned:
+    cleaned = _drop_generic_keywords([kw for kw in (_clean_keyword(k) for k in keywords) if kw])
+    # query를 안 넘겼으면 검색어로 대신한다(와일드카드는 공백으로)
+    query = (query or "").strip() or " ".join(kw.replace("%", " ") for kw in cleaned).strip()
+    if not cleaned and not query:
         _last_jobs.set([])
         return {"count": 0, "jobs": []}
 
-    rows = _query_jobs(cleaned, career, _split_locations(location), MAX_JOBS)
+    locations = _split_locations(location)
+    keyword_rows = _query_jobs(cleaned, career, locations, MAX_JOBS) if cleaned else []
+    vector_ids = _vector_job_ids(query, career, locations, MAX_JOBS)
+    by_id = {row["id"]: row for row in keyword_rows}
+    missing = [job_id for job_id in vector_ids if job_id not in by_id]
+    if missing:
+        by_id.update({row["id"]: row for row in _fetch_jobs(missing)})
+    order = _rrf_merge([row["id"] for row in keyword_rows], vector_ids)[:MAX_JOBS]
+    rows = [by_id[job_id] for job_id in order if job_id in by_id]
 
     my_tech_names = _request_ctx.get().get("userTechNames", set())
 

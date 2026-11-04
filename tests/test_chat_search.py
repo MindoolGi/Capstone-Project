@@ -95,6 +95,7 @@ def fake_db(monkeypatch):
         _fake_row(10, ["Python"]),
     ]
     monkeypatch.setattr(chat, "_query_jobs", lambda *a, **k: rows)
+    monkeypatch.setattr(chat, "_vector_job_ids", lambda *a, **k: [])  # 벡터 검색은 아래 별도 테스트에서
     chat._request_ctx.set({"userTechNames": {"Java", "Python"}})
 
 
@@ -121,7 +122,23 @@ def test_search_jobs_검색어가_비면_DB를_안_부름(monkeypatch):
         raise AssertionError("검색어가 없는데 DB를 조회함")
 
     monkeypatch.setattr(chat, "_query_jobs", fail)
+    monkeypatch.setattr(chat, "_vector_job_ids", fail)
     assert chat.search_jobs(["  ", "()"], "", "", 5) == {"count": 0, "jobs": []}
+
+
+def test_직무_접미사만_있는_검색어는_다른_검색어가_있으면_뺌(monkeypatch):
+    # RAGAS semantic-06: ["기술지원", "고객지원", "Technical Support", "엔지니어"]의 "엔지니어" 때문에
+    # 머신러닝·백엔드 엔지니어 공고가 섞였다
+    seen = {}
+    monkeypatch.setattr(chat, "_query_jobs", lambda kws, *a: seen.setdefault("kws", kws) and [])
+    monkeypatch.setattr(chat, "_vector_job_ids", lambda *a, **k: [])
+    chat.search_jobs(["기술지원", "Technical Support", "엔지니어", "Engineer"], "", "", 5)
+    assert seen["kws"] == ["기술지원", "Technical%Support"]
+
+
+def test_직무_접미사뿐이면_그대로_검색():
+    assert chat._drop_generic_keywords(["개발자"]) == ["개발자"]
+    assert chat._drop_generic_keywords(["네트워크%엔지니어", "엔지니어"]) == ["네트워크%엔지니어"]
 
 
 def test_기본_공고_개수는_5개():
@@ -130,6 +147,78 @@ def test_기본_공고_개수는_5개():
     assert "말하지 않았으면 5를 넣으세요" in chat.BASE_SYSTEM_PROMPT
     assert "않았으면 5." in chat.search_jobs.__doc__
 
+
+
+# ---------------------------------------------------------------------------
+# 벡터 검색(RAG 2단계, 2026-11-03) — 제목 키워드 결과와 의미 검색 결과 합치기
+# ---------------------------------------------------------------------------
+def test_rrf_양쪽에_다_나온_공고가_위로():
+    assert chat._rrf_merge([1, 2, 3], [3, 4]) == [3, 1, 2, 4]
+
+
+def test_rrf_점수가_같으면_키워드_결과_순서():
+    assert chat._rrf_merge([1, 2], [3, 4]) == [1, 3, 2, 4]
+
+
+@pytest.fixture
+def hybrid(monkeypatch):
+    """키워드 검색은 공고 1·2, 벡터 검색은 공고 2·3(제목엔 검색어가 없는 공고)을 찾는 상황."""
+    rows = {i: _fake_row(i, []) for i in (1, 2, 3)}
+    calls = {}
+    monkeypatch.setattr(chat, "_query_jobs", lambda kws, *a: [rows[1], rows[2]])
+
+    def vector(query, career, locations, limit):
+        calls["vector"] = (query, career, locations)
+        return [2, 3]
+
+    def fetch(ids):
+        calls["fetch"] = ids
+        return [rows[i] for i in ids]
+
+    monkeypatch.setattr(chat, "_vector_job_ids", vector)
+    monkeypatch.setattr(chat, "_fetch_jobs", fetch)
+    chat._request_ctx.set({"userTechNames": set()})
+    return calls
+
+
+def test_제목에_없는_공고도_벡터_검색으로_찾음(hybrid):
+    jobs = chat.search_jobs(["데이터"], "", "", 5, query="데이터로 서비스 개선하는 일")["jobs"]
+    assert [j["id"] for j in jobs] == [2, 1, 3]  # 양쪽에 다 나온 2번이 맨 위
+    assert hybrid["fetch"] == [3]  # 키워드 검색에서 이미 가져온 공고는 다시 조회하지 않음
+
+
+def test_벡터_검색도_신입_지역_조건을_같이_받음(hybrid):
+    chat.search_jobs(["데이터"], "신입", "서울, 부산", 5, query="데이터 분석")
+    assert hybrid["vector"] == ("데이터 분석", "신입", ["서울", "부산"])
+
+
+def test_query가_없으면_검색어로_의미_검색(hybrid):
+    chat.search_jobs(["네트워크엔지니어", "Network"], "", "", 5)
+    assert hybrid["vector"][0] == "네트워크 엔지니어 Network"
+
+
+def test_벡터_검색이_실패하면_키워드_결과만(monkeypatch):
+    # 25번 스키마를 적용하기 전(컬럼/함수 없음)이나 임베딩 429 — 예전과 같은 결과로 계속 답해야 함
+    monkeypatch.setattr(chat, "_query_jobs", lambda *a: [_fake_row(1, [])])
+
+    def broken(*a, **k):
+        raise RuntimeError("PGRST202 function match_jobs not found")
+
+    monkeypatch.setattr(chat, "_embed_query", lambda text: [0.1] * 4)
+    monkeypatch.setattr(chat, "_db", lambda: type("DB", (), {"rpc": broken})())
+    chat._request_ctx.set({"userTechNames": set()})
+    assert [j["id"] for j in chat.search_jobs(["데이터"], "", "", 5, query="데이터")["jobs"]] == [1]
+
+
+def test_덜_비슷한_공고는_버림(monkeypatch):
+    class FakeRPC:
+        def execute(self):
+            return type("R", (), {"data": [{"id": 1, "similarity": 0.9}, {"id": 2, "similarity": 0.1}]})()
+
+    monkeypatch.setattr(chat, "_embed_query", lambda text: [0.1] * 4)
+    monkeypatch.setattr(chat, "_db", lambda: type("DB", (), {"rpc": lambda self, name, params: FakeRPC()})())
+    monkeypatch.setattr(chat, "VECTOR_MIN_SIMILARITY", 0.5)
+    assert chat._vector_job_ids("데이터", "", [], 10) == [1]
 
 
 def test_새_이력서처럼_parsed_data가_비어도_내_스펙은_읽음(monkeypatch):
