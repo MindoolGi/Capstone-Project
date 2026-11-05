@@ -2619,3 +2619,18 @@ Claude Code로 작업한 요청(질문)·답변·수정 내용·시간을 시간
 
 **수정 내용**
 - 저장소 파일 수정 없음 (발표 자료는 저장소 밖 `Desktop\univ\캡스톤디자인`에 새 파일 2개)
+
+## 2026-11-05 14:53 — RAGAS 지표 4개의 의미 설명
+
+**질문**
+> 지금 이 ragas지표에 4가지 항목이 있잖아, 다 뭘 뜻하는거야?
+
+**답변 요약**
+- `eval/ragas_chatbot.py`의 4개 지표 설명: faithfulness(답변이 근거—프로필/공고/공고 본문—에 없는 내용을 지어냈는지, LLM 판정),
+  answer_relevancy(답변이 질문에 맞는 답인지, 답변에서 역으로 질문을 만들어 원래 질문과 임베딩 유사도 비교),
+  context_relevance(search_jobs가 가져온 공고가 질문과 관련 있는지, LLM 판정), tool_call_accuracy(불러야 할 도구를 맞는 인자로 불렀는지, LLM 없이 정답 비교).
+- 유형별 적용 범위(general은 faithfulness 제외 등)와 0점이어도 정상 동작인 경우(되묻기·프로필 없음 안내), 가장 믿을 만한 건 LLM 없이 채점하는 tool_call_accuracy라는 점도 설명.
+- 검증: 코드·`docs/test-results/rag-vector-search.md` 확인만, 평가 실행 안 함.
+
+**수정 내용**
+- 없음
