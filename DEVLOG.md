@@ -2230,6 +2230,192 @@ Claude Code로 작업한 요청(질문)·답변·수정 내용·시간을 시간
 **수정 내용**
 - 발표 덱(합친 덱) — remaining 장 삭제, toc·bridge·overview·lessons 장 (저장소 파일 수정 없음)
 
+## 2026-11-03 13:38 — 로컬 실행 방법 안내
+
+**질문**
+> 이 프로젝트 사이트를 로컬로 실행하려는데, 무엇을 하면 될까?
+
+**답변 요약**
+- `dev-start.ps1`이 Python 서버 5개(chat 8000, roadmap 8001, parse-pdf 8002, match 8003, core 8004) + vite를 새 창 6개로 띄우고, vite가 `/api/*`를 각 포트로 프록시하는 구조라고 안내.
+- 현재 PC 상태 확인: 루트 `.env`(GEMINI_API_KEY/SUPABASE_URL/SUPABASE_SERVICE_KEY), `frontend/.env`(VITE_ 2개), `frontend/node_modules` 모두 있음(값은 보지 않음).
+  PATH의 `python`은 전역 Python 3.13이라, 그대로 실행하면 의존성이 설치된 py310이 아니라 3.13이 잡힘 → `$env:FD_PYTHON`로 py310 경로 지정 또는 Anaconda Prompt에서 `conda activate py310` 후 실행하라고 안내.
+- Supabase 무료 플랜 자동 일시정지 가능성(접속 안 되면 대시보드에서 Restore)도 안내.
+- 검증: 실제로 서버를 띄워 보지는 않음.
+
+**수정 내용**
+- 없음
+
+## 2026-11-03 13:42 — 챗봇 RAG 전환: 진행 과정과 현재 구현 범위 정리
+
+**질문**
+> 이 프로젝트에서 챗봇을 RAG로 만들고싶어. 어떤 과정을 거치면 되고, 어디까지 제작되어 있을까?
+
+**답변 요약**
+- 현재(1단계, 도구 호출형 RAG) 완료: Gemini 자동 함수 호출로 search_jobs(제목 키워드 + 신입/지역 필터)·get_job_detail(원티드 원본 구간별 본문) 조회 후 그 결과만 근거로 답변, 사용자 프로필을 시스템 프롬프트에 주입, 보여준 카드만 상세 조회하도록 코드로 제한, RAGAS 평가(job_detail 6문항 tool_call_accuracy 1.000·faithfulness 0.900)와 단위/통합 테스트 있음.
+- 미구현(2단계, 벡터 검색): job 테이블에 embedding 컬럼 없음(docs/supabase_schema.sql 기준), project/acceptedprofile의 vector(1024) 컬럼은 비어 있음, 벡터 인덱스·검색 RPC 없음 → 지금은 제목에 단어가 없으면 못 찾음. pgvector 확장과 임베딩 함수(match.py embed_many, gemini-embedding-001 1024차원)는 이미 있어서 재사용 가능.
+- 제안 순서: 임베딩 대상 결정(제목+업무+자격+우대, 회사소개·복지 제외) → 컬럼+HNSW 인덱스 → 백필 스크립트(429 대비 재시도·이어하기) → match_jobs RPC(마감·신입·지역 필터 포함) → chat.py에 키워드+벡터 하이브리드 검색 → RAGAS에 의미 검색 문항 추가해 전후 비교.
+- 검증: 코드·스키마 파일만 읽음, 실제 DB 컬럼 상태는 조회하지 않음.
+
+**수정 내용**
+- 없음
+
+## 2026-11-03 13:49 — 챗봇 RAG 2단계(벡터 검색) 착수: 스키마·백필 스크립트·하이브리드 검색
+
+**질문**
+> 바로 시작해줘
+
+**답변 요약**
+- 실제 DB 확인(읽기만): 공고 12,061건 전부 is_closed=false, job.embedding 컬럼·match_jobs 함수 없음, 샘플 300건 모두 원티드 원본 구간 보유(제목+업무+자격+우대 길이 중앙값 660자, 상위 10% 1,429자) → 공고 1건 = 벡터 1개로 결정.
+- 스키마 25번: job.embedding vector(1024) + match_jobs RPC(신입/경력·지역 조건은 키워드 검색과 같은 규칙, service_role만 실행). HNSW 인덱스는 where 조건이 좁으면(예: 부산) 후보를 먼저 뽑고 거르는 방식이라 0건이 될 수 있어 일부러 안 만듦 — 1.2만 건이면 정확 검색으로 충분.
+- 백필 스크립트: 업무·자격·우대만 임베딩(회사 소개·복지 제외 — jobtech 보정 22% 오매칭과 같은 이유), RETRIEVAL_DOCUMENT, embedding이 빈 것만 채워 이어하기 가능, 429면 60초 쉬고 재시도, id가 identity라 upsert 대신 행별 PATCH.
+- chat.py: search_jobs에 query 인자(맨 뒤 — 기존 위치 인자 호출 호환) 추가, 제목 키워드 결과와 벡터 결과를 RRF로 합침. 컬럼/함수 없음·임베딩 실패 시 키워드 결과만(예전과 동일). VECTOR_MIN_SIMILARITY는 0.0(거르지 않음)으로 두고 백필 후 실제 질문으로 보정 예정.
+- 검증: py310 pytest 203개 통과(새 11개: RRF·하이브리드·실패 시 대체·유사도 기준·임베딩 글 규칙), 32개 skip(통합/E2E). 백필 --dry-run은 컬럼 없음 안내로 정상 종료. **25번 SQL은 아직 DB에 적용 안 됨(사용자가 SQL Editor에서 실행 필요), 실제 벡터 검색은 미확인.**
+
+**수정 내용**
+- `docs/supabase_schema.sql` — 25번(job.embedding, match_jobs, 실행 권한)
+- `Claude Code Files/backfill_job_embedding.py` — 신규(공고 임베딩 백필)
+- `frontend/api/chat.py` — 임베딩 상수, _embed_query/_vector_job_ids/_rrf_merge/_fetch_jobs, search_jobs query 인자·하이브리드, 시스템 프롬프트에 query 안내
+- `tests/test_chat_search.py` — 기존 fixture가 벡터 검색을 막도록 + 하이브리드 테스트 7개
+- `tests/test_job_embedding.py` — 신규(임베딩 글 규칙 4개)
+- `tests/integration/test_ai_integration.py` — 챗봇 검색 테스트에서 질문 임베딩도 가짜로(실제 Gemini 호출 방지)
+- `CLAUDE.md` — 8번 AI 챗봇에 RAG 2단계 진행 상황
+
+## 2026-11-03 14:11 — 25번 SQL 적용 후 공고 임베딩 백필 시작 (무료 한도 무한 대기 버그 수정)
+
+**질문**
+> sql 실행했어
+
+**답변 요약**
+- 적용 확인: job.embedding 컬럼 조회 정상, match_jobs RPC 200 응답.
+- 백필 첫 시도(--limit 200)가 10분 넘게 0건 — Gemini 무료 티어 임베딩 한도가 분당 30,000토큰인데 100건 묶음 하나가 그 자체로 한도를 넘어서, 60초 쉬고 같은 묶음을 다시 보내도 영원히 429였다(출력도 버퍼에 막혀 안 보였음). 실제 공고 20건 측정: 중앙값 379토큰·최대 1,068·2.29자/토큰.
+  → 묶음을 토큰 추정치(9,000)로 자르고, 최근 60초 전송량이 27,000을 넘지 않게 기다리고(Pacer), 429면 응답의 "retry in Ns"만큼 쉬고, 출력 줄 버퍼링. 목록 조회가 가끔 500이라 페이지 1000→500 + 5xx 재시도.
+- 200건 시험 188초(분당 약 64건) → 전체 약 3시간, 백그라운드로 전체 백필 시작(끊겨도 재실행하면 이어서).
+- 200건 기준 유사도: 관련 질문 상위 0.70~0.77, 맞는 공고가 없는 질문("간호") 1위 0.614 → 기준값 0.65 근처 예상, 전체 백필 후 확정.
+- 검증: tests/test_job_embedding.py 8개 통과(묶음 크기·대기·429 대기시간 회귀 테스트 4개 추가). 전체 백필 완료는 아직.
+
+**수정 내용**
+- `Claude Code Files/backfill_job_embedding.py` — 토큰 기준 묶음(make_batches)·Pacer·retry_delay·조회 재시도·줄 버퍼링
+- `tests/test_job_embedding.py` — 회귀 테스트 4개
+
+## 2026-11-03 14:11 — API 토큰을 거의 안 쓰고 공고 찾는 방법
+
+**질문**
+> api 토큰을 거의 사용하지 않고 공고를 찾는 방법은 없어?
+
+**답변 요약**
+- 지금 방식의 토큰: 공고 임베딩은 1회성 약 500만(무료 티어, 시간만 듦, 이후 새 공고만), 검색당 질문 임베딩 수십 토큰 — 챗봇 답변 자체(원래 있던 비용, 대략 수천 토큰)에 비하면 아주 작음(정밀 측정은 안 함). 임베딩 한도는 모델별이라 챗봇 답변 모델 한도와 별개(429 응답의 quota metric으로 확인), 일일 한도 여부는 미확인.
+- 토큰 0 대안: 로컬 임베딩 모델(bge-m3 등, 질문 임베딩도 같은 모델이어야 해서 Vercel 배포가 어려움), Supabase 내장 gte-small(영어 위주라 한국어 품질 우려), DB 텍스트 검색(동의어 못 찾음, 본문 검색은 2026-10-14에 무관 공고 섞여서 뺀 이력).
+- 추천: 지금 방식 유지. 결정은 사용자에게 맡김.
+
+**수정 내용**
+- 없음
+
+## 2026-11-03 14:12 — 현재 RAG 적용 상태 확인
+
+**질문**
+> 지금은 일단 RAG로 한거지?
+
+**답변 요약**
+- 검색→근거로 답변하는 RAG 구조 자체는 1단계(도구 호출로 DB 공고 조회 후 그 결과만 근거로 답변)부터 이미 동작.
+- 벡터 검색(2단계)은 코드·스키마 적용까지 완료, 아직 미완: 백필 진행 중(조회 시점 39/11,861건 + 시험 200건), 유사도 기준값 0.0(거르지 않음)이라 지금 로컬 챗봇은 채워진 일부 공고 중 무관한 것도 섞일 수 있음, RAGAS 전후 비교 안 함, 커밋 안 함(배포 사이트는 영향 없음).
+
+**수정 내용**
+- 없음
+
+## 2026-11-03 14:13 — 백필 진행 여부 확인
+
+**질문**
+> 지금 공고 임베딩 백필 하는중이야?
+
+**답변 요약**
+- 실행 중 확인(python 프로세스 14:10 시작). 진행 58/11,861건(+ 시험 200건). 시작 직후 429로 53초 쉬어서 남은 시간 추정이 일시적으로 길게 나옴 — 정상 속도(분당 약 64건)면 약 3시간.
+
+**수정 내용**
+- 없음
+
+## 2026-11-03 14:15 — 백필 일시정지 (커밋 전)
+
+**질문**
+> 지금 잠시 일시정지하고 커밋할건데, 이따가 다시 해달라고 하면 해주나?
+
+**답변 요약**
+- 백필 프로세스 중지 확인(실행 중인 프로세스 0개). 임베딩 채워진 공고 370/12,061건 — 빈 것만 채우는 구조라 재실행하면 이어서 함.
+- 주의 안내: 지금 chat.py를 푸시하면 배포 사이트에서도 벡터 검색이 켜지는데, 유사도 기준값이 0.0이고 370건만 채워져 있어 무관한 공고가 섞일 수 있음 → 커밋만 하고 푸시는 백필·기준값 보정 후 권장.
+
+**수정 내용**
+- 없음
+
+## 2026-11-03 14:16 — 백필 결과 저장 위치 설명
+
+**질문**
+> 근데 백필을 어디다 저장하는거야?
+
+**답변 요약**
+- Supabase(Postgres) `job` 테이블의 `embedding` 컬럼(vector(1024), 25번 SQL로 추가)에 공고 행마다 1개씩 저장 — 로컬 파일 없음. 스크립트가 공고별로 PATCH(`id=eq.N`)로 그 칸만 채움.
+- 용량: 1개당 약 4KB(1024 × 4바이트) → 전체 약 50MB(무료 플랜 500MB 안). 챗봇은 `match_jobs` 함수로 이 컬럼과 질문 벡터를 비교. 확인은 Table Editor의 job 테이블 embedding 칸.
+
+**수정 내용**
+- 없음
+
+## 2026-11-03 14:20 — 백필 재개 + RAGAS 전후 비교 준비
+
+**질문**
+> 다시 계속 진행해줘
+
+**답변 요약**
+- 백필 재개: 이미 채운 370건 건너뛰고 남은 11,691건 진행 중(백그라운드, 약 3시간).
+- RAGAS 준비: context_relevance 판정 근거가 제목·회사·기술 태그뿐이라, 제목엔 없지만 업무가 맞는 공고(벡터 검색의 목적)를 관련 없다고 채점할 수 있어서 주요 업무 앞 300자를 근거에 추가 — 2026-11-03 이전 결과의 context_relevance와는 직접 비교 불가(전후 비교는 같은 스크립트로 --no-vector 유무만 바꿔 실행).
+  --no-vector(벡터 검색 끄기), --id-prefix(문항 고르기) 옵션, 결과 meta에 vector_search·기준값 기록. 테스트셋에 "제목에 없는 표현" semantic 7문항(1개는 신입·서울 조건) 추가.
+- 검증: 스크립트 문법·JSON 파싱만 확인. RAGAS는 임베딩 한도를 백필과 같이 써서(answer_relevancy) 백필 후 실행 예정.
+
+**수정 내용**
+- `eval/ragas_chatbot.py` — 주요 업무 근거(_job_tasks), --no-vector, --id-prefix, meta 기록
+- `eval/chatbot_testset.json` — semantic-01~07 추가
+- `Claude Code Files/backfill_job_embedding.py` — (추가, 14:30) 저장(PATCH) 중 `RemoteDisconnected`로 스크립트 전체가 중단됨(724건 채운 시점) → 연결 오류/5xx면 1·2·4·8초 쉬고 최대 5번 재시도, 60초 timeout. 재실행해 남은 11,337건 진행 중. 단위테스트 8개 통과(재시도 자체 테스트는 없음).
+
+## 2026-11-03 14:44 — 백필이 무료 티어 하루 1,000건 한도에 막힘
+
+**질문**
+> 지금 계속 백필중이야?
+
+**답변 요약**
+- 실행은 되고 있었지만 429로 60초씩 쉬며 헛돌던 중. 실제 429 응답 확인: `EmbedContentRequestsPerDayPerUserPerProjectPerModel-FreeTier`, 값 1,000 — 묶음 안 공고 1건이 요청 1건으로 계산됨. 초기화까지 약 2시간 16분(한국 17시 무렵).
+  → 남은 11,195건은 무료로는 약 11~12일. 앞서 안내한 "약 3시간"은 분당 한도만 보고 낸 추정이라 틀렸음(일일 한도는 미확인이라고 했던 부분).
+- 챗봇 질문 임베딩도 같은 1,000건을 써서, 백필이 한도를 다 쓰면 그날 챗봇 벡터 검색도 막힘(키워드 검색으로 대체 동작).
+- 백필 중지. 하루 한도면 헛돌지 않고 안내 후 종료하도록 수정(is_daily_limit). 현재 866/12,061건 채움.
+- 참고: 공고 카테고리 상위 518(2,888건, 원티드 개발 직군으로 추정 — 확인 안 함), 523(2,205), 507(2,070).
+- 검증: tests/test_job_embedding.py 9개 통과(하루 한도 회귀 테스트 추가).
+
+**수정 내용**
+- `Claude Code Files/backfill_job_embedding.py` — is_daily_limit, 하루 한도면 SystemExit
+- `tests/test_job_embedding.py` — 하루 한도 테스트 1개
+
+## 2026-11-03 14:47 — 임베딩 백필에 출력 토큰이 필요한지
+
+**질문**
+> 이거 백필할때는 출력 토큰은 필요없는거야?
+
+**답변 요약**
+- 필요 없음. 임베딩은 글을 생성하지 않고 숫자 1,024개(벡터)를 돌려줘서 입력 토큰만 계산됨(과금도 입력 기준). 백필에서 걸리는 한도는 입력 토큰 분당 30,000과 요청 하루 1,000건(429 응답으로 확인) 두 가지. 챗봇 답변(generate_content)은 입력+출력 둘 다 들고 한도도 별도.
+
+**수정 내용**
+- 없음
+
+## 2026-11-03 14:48 — 백필 중지 확인 + 다른 컴퓨터로 옮기기 위한 푸시
+
+**질문**
+> 그러면 일단 멈춰주고, 이따가 다시 시작할게. 다른 컴퓨터에서 진행할거라 일단 푸시해도 될까?
+
+**답변 요약**
+- 백필 프로세스 0개(이미 중지) 확인. 진행 상태는 DB(job.embedding, 866/12,061건)에 있어서 다른 컴퓨터에서 재실행하면 이어서 함.
+- 푸시 주의: main에 올리면 Vercel 연동 설정에 따라 배포 사이트에서도 벡터 검색이 켜질 수 있음(기준값 0.0, 866건만, 질문 임베딩이 하루 한도 공유) → 별도 브랜치 푸시 권장, 사용자에게 선택 요청.
+- 다른 컴퓨터 준비물: .env(git에 없음), Python 의존성(frontend/requirements.txt, eval/requirements.txt), 백필 재실행 명령.
+- 참고: 이 PowerShell PATH엔 git이 없어 GitHub Desktop 내장 git 사용.
+
+**수정 내용**
+- 없음 (커밋/푸시 방식은 아래 선택 결과에 따름)
+- (결정) 사용자: 푸시하지 않고 나중에 이 컴퓨터에서 이어서 하기로 함 — 커밋/푸시 안 함, 변경은 작업 폴더에 그대로.
+
 ## 2026-11-03 19:46 — 다다음주 졸업작품 전시회 준비 상담
 
 **질문**
@@ -2511,6 +2697,180 @@ Claude Code로 작업한 요청(질문)·답변·수정 내용·시간을 시간
 - `docs/발표대본.md` — 신규
 - 발표 덱(합친 덱) — 22장 발표 노트 전부
 
+## 2026-11-04 12:11 — 백필 재개 시도 → Gemini 402(선불 크레딧 소진)로 중단
+
+**질문**
+> 백필 다시 해줘
+
+**답변 요약**
+- 하루 한도 초기화 후라 `--limit 900`으로 시작(하루 1,000건 중 100건은 챗봇 질문 임베딩 몫으로 남김).
+- 시작 직후부터 "429 — 60초 쉬고 재시도"만 반복 → 직접 호출해 보니 실제는 **402 "Your prepayment credits are depleted"**(선불 크레딧 소진). 응답에 RESOURCE_EXHAUSTED가 들어 있어서 스크립트가 429로 착각하고 헛돌았음. 어제(429 무료 티어 한도)와 달리 이 키의 프로젝트가 선불 결제 방식으로 바뀐 것으로 보임 — 원인(누가/언제 바꿨는지)은 확인 못 함.
+- **챗봇 모델(gemini-3.1-flash-lite, gemini-3-flash-preview)도 같은 402** → 지금 이 키로는 챗봇·비교분석·추천학습·PDF 분석 등 Gemini 기능 전부 실패. 결제 설정(AI Studio)은 사용자 쪽에서 확인 필요.
+- 백필 스크립트: 402면 안내 후 바로 종료(is_billing_error). 채워진 공고는 그대로 866건(이번엔 0건 추가).
+- 검증: pytest 209개 통과(402 회귀 테스트 추가), 32개 skip.
+
+**수정 내용**
+- `Claude Code Files/backfill_job_embedding.py` — is_billing_error, 402면 SystemExit
+- `tests/test_job_embedding.py` — 402 테스트 1개
+- `CLAUDE.md` — 8번 RAG 2단계 진행 상황(하루 한도, 402, 남은 일)
+
+## 2026-11-04 12:14 — 선불 충전 후 백필 재개(유료 속도)
+
+**질문**
+> 지금 8000원 충전해놨어. 다시해줘
+
+**답변 요약**
+- 충전 직후 첫 호출은 여전히 402, 바로 다음 호출부터 정상(반영에 몇 초). 어제 무료 티어에선 분당 한도에 막히던 100건 묶음이 2초에 통과 → 유료 등급 한도.
+- 무료 기준 속도 조절(분당 27,000토큰)을 `--tpm` 옵션으로 올릴 수 있게 하고 `--tpm 300000`으로 남은 11,195건 실행 — 41초에 543건, 예상 약 13분.
+- 비용: 남은 글이 약 470만 토큰(공고당 중앙값 379토큰 측정 기준 추정). 정확한 금액은 AI Studio 사용량에서 확인 필요(가격표 직접 확인 안 함). 이제 챗봇 등 다른 Gemini 호출도 충전금에서 차감됨.
+
+**수정 내용**
+- `Claude Code Files/backfill_job_embedding.py` — `--tpm` 옵션(Pacer 분당 토큰 제한)
+- (추가, 12:30~) 백필 완료: 12,061건 전부 채움(빈 공고 0건, 도중 429·500 5번은 자동 재시도).
+- 기준값 보정용으로 match_jobs를 불러 보니 **statement timeout 실패** → 재측정: 캐시 빈 첫 호출 4.8초, 이후 0.2~0.7초. 25번에서 "1.2만 건이면 인덱스 없이 정확 검색으로 충분"이라고 본 판단이 틀림(매번 벡터 약 50MB를 읽음).
+  → 26번 SQL 작성: HNSW 인덱스(halfvec 식 인덱스로 용량 절반) + 함수에 `hnsw.iterative_scan = relaxed_order`(pgvector 0.8+, 좁은 조건에서 0건 되는 문제 해결) + 바깥 재정렬. **아직 DB 적용 안 함 — 사용자가 SQL Editor에서 실행 필요**, 버전 확인 쿼리 포함.
+- `docs/supabase_schema.sql` — 26번 추가 / `CLAUDE.md` — 8번 진행 상황·인덱스 보완 반영
+
+## 2026-11-04 13:43 — 26번 인덱스 확인 → 유사도 기준값 0.65 → RAGAS 전후 비교 (RAG 2단계 완료)
+
+**질문**
+> 다 했어
+
+**답변 요약**
+- 26번 적용 확인: 서로 다른 질문으로 재서 84ms~1.9초(대부분 90~200ms), 좁은 조건 "부산+신입"만 4.2초. 좁은 조건도 10건 다 나오고 전부 조건 일치, 유사도 순 정렬 확인(iterative scan 동작). timeout 실패 없음.
+- 기준값: 관련 질문 6개 상위 30위 0.653~0.735, 부산 신입 백엔드의 무관 공고 0.568~0.588 → `VECTOR_MIN_SIMILARITY = 0.65`. 한계: "소 키우는 일"에 "자산관리 팀장" 0.684로 1위처럼 점수만으로 완벽히 안 갈림.
+- RAGAS(--no-vector / 켬, 1회씩): semantic 7문항 공고 찾은 문항 6/7 → 7/7(semantic-03 0 → 5건, 단 맞는 건 2건·3건은 연구소 실험 자동화 — 판정 모델이 1.0으로 후하게 줌), faithfulness 0.714 → 0.929, answer_relevancy 0.736 → 0.881. 기존 search 11문항: 새로 들어온 공고 전부 관련 공고(회귀 없음), 부산 신입은 기준값이 무관 후보를 걸러 둘 다 1건. search-05는 EVAL_USER_ID 없어 둘 다 0건(벡터 무관).
+- 문항 수가 적고 1회씩이라 점수 평균 차이는 참고만, 실제 공고 비교를 근거로 문서화.
+- 검증: pytest 209개 통과, AI 통합테스트 챗봇 3개 통과(RUN_INTEGRATION=1, 실제 DB). 커밋은 안 함.
+
+**수정 내용**
+- `frontend/api/chat.py` — VECTOR_MIN_SIMILARITY 0.0 → 0.65(측정 근거 주석)
+- `docs/test-results/rag-vector-search.md` — 신규(전후 비교·속도·기준값 근거)
+- `CLAUDE.md` — 8번 RAG 2단계 완료 상태·한계·배포 주의
+
+## 2026-11-04 13:46 — RAGAS 평가지표 계산 방식 설명
+
+**질문**
+> RAGAS 평가지표를 어떻게 만들어?
+
+**답변 요약**
+- 설치된 ragas 0.4.3 소스(metrics/collections/*/metric.py)를 직접 확인해 설명: faithfulness = 답변을 원자 문장으로 쪼갠 뒤 근거로 뒷받침되는 문장 비율(LLM 2회), answer_relevancy = 답변으로부터 질문 3개(strictness=3)를 역생성해 원래 질문과 임베딩 코사인 유사도 평균, 회피성 답변(noncommittal)이면 0, context_relevance = 판정 LLM 2개 프롬프트가 0/1/2로 매긴 점수를 /2 해서 평균, tool_call_accuracy = LLM 없이 호출 순서 일치(strict_order) × 인자 완전 일치 비율, 둘 다 호출 없음이면 1·한쪽만 없으면 0.
+- 우리 스크립트가 넣는 입력(근거=프로필+공고 카드+주요 업무 300자+상세 본문, 정답 호출=career/location·job_id만, keywords/query는 표현이 매번 달라 제외)과 지표별 해석 주의점(되물음·프로필 없음이면 0점 등) 설명.
+- 직접 지표 만들기: ragas 0.4.3에 DiscreteMetric/NumericMetric(프롬프트+허용 값) 있음 확인. context_relevance가 후하다는 이번 관찰(semantic-03 연구소 자동화 3건도 1.0)을 보완할 "공고별 관련/무관 판정 → 비율" 지표를 제안.
+
+**수정 내용**
+- 없음
+
+## 2026-11-04 13:59 — RAGAS 전체 33문항 실행
+
+**질문**
+> RAGAS 계산해줘 (중단 후) RAGAS 해줘
+
+**답변 요약**
+- 전체 33문항, 벡터 검색 켬, EVAL_USER_ID 없음(프로필 문항·search-05는 프로필 없이). 결과 `eval/results/chatbot_20261104_135738`.
+- 전체: faithfulness 0.617(n=26), answer_relevancy 0.734, context_relevance 1.000(n=17), tool_call_accuracy 0.970. 유형별: job_search 18문항 0.595/0.898/1.000/0.944, job_detail 0.917/0.612/—/1.000, profile 0.416/0.147/—/1.000, general —/0.758/—/1.000.
+- 낮은 점수 직접 확인: job_search faithfulness는 "카드에서 확인해보세요" 같은 안내 문장이 근거로 안 세어져 낮음(건수는 카드 수와 일치, 지어낸 내용 아님) — 같은 semantic 7문항이 1시간 전 0.929 → 이번 0.548로 흔들림. answer_relevancy 0점 4문항은 전부 의도한 동작(프로필 없음 안내, 합격 확률 거절, 되물음). detail-03은 판정 출력 잘림으로 채점 실패.
+- 개선 제안: 프로필 있는 테스트 계정으로 EVAL_USER_ID 설정, 공고별 관련/무관 직접 지표 추가.
+
+**수정 내용**
+- `docs/test-results/rag-vector-search.md` — 4절(전체 33문항 결과·해석) 추가
+
+## 2026-11-04 15:02 — "테스트 계정"(EVAL_USER_ID) 설명
+
+**질문**
+> 테스트 계정이 뭔소리야?
+
+**답변 요약**
+- RAGAS 평가 스크립트(`eval/ragas_chatbot.py`)는 `.env`의 `EVAL_USER_ID`(사이트 회원 1명의 user id, uuid)가 있으면 그 사람으로 로그인한 것처럼 챗봇을 돌린다 — 챗봇이 그 계정의 기술·프로젝트·자격증·경력을 프롬프트에 넣음.
+- 지금은 이 값이 없어 "프로필이 빈 사람"으로 채점돼 profile 4문항("내 기술 요약해줘" 등)과 search-05("나한테 맞는 공고")가 "등록된 정보 없음" 안내만 하고 낮은 점수를 받음.
+- 방법: 사이트에 평가용 계정을 하나 만들어 경력 수정에서 기술·프로젝트 등을 채우고, Supabase Authentication > Users에서 그 계정의 User UID를 `.env`의 `EVAL_USER_ID=`에 넣으면 됨(본인 계정 써도 되지만 평가 결과 파일에 프로필 내용이 남음).
+
+**수정 내용**
+- 없음
+
+## 2026-11-04 15:10 — EVAL_USER_ID 설정 확인
+
+**질문**
+> 넣었어
+
+**답변 요약**
+- `.env`에 EVAL_USER_ID가 uuid 형식으로 들어간 것과 해당 회원 행이 있는 것까지 확인(값은 출력·기록 안 함).
+- 그런데 그 계정의 프로필이 비어 있음: 이름만 있고 기술(usertech)·프로젝트·자격증·이력서·자기소개·전공·경력 0건 — 이대로 돌리면 이전 실행과 똑같이 "등록된 정보 없음"으로 채점돼서 평가를 돌리지 않음. 사용자에게 경력 수정에서 기술·프로젝트 등을 채워 달라고 안내.
+- 검증: DB 건수만 조회(내용은 안 봄).
+
+**수정 내용**
+- 없음
+
+## 2026-11-04 16:12 — 프로필 있는 계정으로 RAGAS 재실행 + 검색어 "엔지니어" 문제 수정
+
+**질문**
+> 일단 정보들을 조금 채워넣었어.
+
+**답변 요약**
+- 평가용 계정 프로필 확인(기술 11·프로젝트 2·자격증 4·이력서 1, 건수만 조회) 후 33문항 전체 실행(`eval/results/chatbot_20261104_160550`).
+- 전체: faithfulness 0.847(n=26), answer_relevancy 0.772, context_relevance 1.000(n=18), tool_call_accuracy 1.000. profile 4문항 0.416/0.147 → 0.858/0.768, search-05 "나한테 맞는 공고" 0건 → 5건(보유 스펙대로 네트워크·인프라). 프로필 답변은 등록 내용과 대조해 지어낸 항목 없음. answer_relevancy 0점은 합격 확률 거절·되물음 2개만(의도한 동작).
+- 발견: semantic-06 "고객 기술 문제 해결하는 일"에 머신러닝·백엔드 엔지니어 공고가 섞임 — Gemini가 검색어에 "엔지니어"만 따로 넣어 그 단어가 든 모든 제목이 걸렸고, 프로필이 생기며 내 기술과 겹치는 공고를 앞에 두는 정렬로 상위 5개에 들어옴. 다른 검색어가 있으면 직무 접미사만 있는 검색어를 빼도록 수정(그것뿐이면 그대로).
+- 검증: pytest 211 passed / 32 skipped. job_search 18문항 재실행(`chatbot_20261104_161209`) faithfulness 0.833, answer_relevancy 0.852, tool_call 1.000, semantic-06은 기술지원·CS 공고만, search-05의 "엔지니어"가 실제로 빠짐. 커밋은 안 함.
+
+**수정 내용**
+- `frontend/api/chat.py` — `_GENERIC_TITLE_WORDS`, `_drop_generic_keywords` 추가, `search_jobs`에서 적용
+- `tests/test_chat_search.py` — 테스트 2개 추가
+- `docs/test-results/rag-vector-search.md` — 5절(프로필 계정 결과·발견 문제·수정 후 재실행) 추가, 기준값 근거는 6절로
+- `CLAUDE.md` — 8번 RAG 2단계 문단에 EVAL_USER_ID 실행 결과·수정 내용 추가
+
+## 2026-11-04 16:28 — VS Code 종료 후 남은 개발 서버 정리(파일 복사 불가)
+
+**질문**
+> 실수로 ai랑 npm run dev 안끄고 vscode를 꺼서 파일 복사가 안돼. 어떻게 해?
+
+**답변 요약**
+- VS Code를 닫아도 터미널에서 띄운 프로세스가 백그라운드에 남아 파일을 잡고 있었음: Python 서버 5개(chat 8000, roadmap 8001, parse-pdf 8002, match 8003, core 8004)와 `npm run dev`(npm + vite 5173).
+- 해당 프로세스 7개를 `Stop-Process`로 종료하고, 이 프로젝트 관련 python/node 프로세스가 더 없는 것 확인.
+- 검증: 파일 복사 자체는 사용자가 다시 시도해야 함(여기선 확인 못 함). 다음에 서버를 다시 켜려면 `.\dev-start.ps1`.
+
+**수정 내용**
+- 없음
+
+## 2026-11-04 16:31 — 남은 개발 서버를 직접 끄는 방법 안내
+
+**질문**
+> 다음에 또 그렇게 되면 내가 끌 수 있는 방법이 있어?
+
+**답변 요약**
+- 방법 3가지 안내: ① 작업 관리자(Ctrl+Shift+Esc → 세부 정보 → python.exe/node.exe 작업 끝내기) ② PowerShell 한 줄(명령줄에 `frontend/api/`·`vite`·`run dev`가 들어간 프로세스만 종료 — 다른 Python/Node 프로그램은 안 건드림) ③ 포트(5173, 8000~8004, 8080) 기준 종료.
+- 주의: 명령줄 문자열만으로 거르면 그 명령을 실행 중인 powershell.exe 자신(명령줄에 같은 글자가 들어감)까지 걸려서, 프로세스 이름을 python.exe/node.exe로 한정함.
+- 검증: 거르는 조건이 돌고, 지금은 걸리는 프로세스가 0개인 것만 확인(서버가 꺼져 있어 실제 종료는 테스트 못 함).
+
+**수정 내용**
+- 없음
+
+## 2026-11-04 19:48 — 프로젝트 전체 파악
+
+**질문**
+> 일단 이 프로젝트를 전부 이해해줘.
+
+**답변 요약**
+- CLAUDE.md·DEVLOG 최근 기록·`docs/api-spec.md`와 실제 코드(`frontend/api/*.py` 5개 서버의 함수/엔드포인트 목록, `chat.py` 전체, `App.jsx`, `Dashboard.jsx` 화면 전환, `dev-start.ps1`)를 대조해 구조·기능·현재 상태를 요약해 줌.
+- 이 작업 폴더의 환경 상태 확인: 새 경로(`Desktop\GitHub Project\Capstone-Project`)에 GitHub에서 clone 후 오늘 pull한 복사본. `.env` 없음, `frontend/node_modules` 없음, PowerShell에서 `git` 명령을 못 찾음 → 이대로는 서버·테스트 실행 불가(설정 필요).
+- 검증: 코드 읽기만 함, 실행·테스트는 안 함.
+
+**수정 내용**
+- 없음
+
+## 2026-11-04 19:51 — .env에 넣어야 할 값 안내
+
+**질문**
+> .env 파일에 넣어야 할 것들 알려줘
+
+**답변 요약**
+- 코드 전체의 환경 변수 사용처(`os.getenv`/`_require_env`/`import.meta.env`)와 `.env.example` 4개를 대조해 정리.
+- 필요한 파일은 2개: 루트 `.env`(GEMINI_API_KEY, SUPABASE_URL, SUPABASE_SERVICE_KEY + 선택: EVAL_USER_ID, GEMINI_MODEL, GEMINI_FALLBACK_MODEL, EVAL_JUDGE_MODEL)와 `frontend/.env`(VITE_SUPABASE_URL, VITE_SUPABASE_PUBLISHABLE_KEY — vite가 frontend 폴더에서만 읽고, core.py도 이 publishable 키를 frontend/.env에서 읽음).
+- `Claude Code Files/` 스크립트는 `load_dotenv()`가 상위 폴더까지 찾아서 루트 `.env`로 충분. `backend/.env.example`은 안 쓰는 Spring Boot용이라 불필요. 키 값은 기록하지 않음.
+- 검증: 파일 읽기만 함.
+
+**수정 내용**
+- 없음
+
 ## 2026-11-04 19:54 — 사용자가 발표 대본 직접 수정 예정
 
 **질문**
@@ -2519,6 +2879,20 @@ Claude Code로 작업한 요청(질문)·답변·수정 내용·시간을 시간
 **답변 요약**
 - 수정 위치 안내: `docs/발표대본.md` 또는 덱 발표 노트 중 한 곳만 고치면, 알려줄 때 다른 쪽을 맞춰 동기화
 - 덱 노트를 고칠 경우 다음 게시 전에 게시본을 먼저 읽어 덮어쓰지 않도록 주의
+
+**수정 내용**
+- 없음
+
+## 2026-11-04 19:54 — EVAL_USER_ID에 넣을 값 안내
+
+**질문**
+> RAGAS 평가용 계정의 uuid는 뭘 넣어야되는거야?
+
+**답변 요약**
+- 사이트 회원 1명의 Supabase user id(uuid). `eval/ragas_chatbot.py`가 그 계정으로 로그인한 것처럼 챗봇을 돌려 기술·프로젝트·자격증·경력을 프롬프트에 넣는다.
+- 오늘 15:10에 예전 PC `.env`에 이미 넣고 프로필(기술 11·프로젝트 2·자격증 4·이력서 1)까지 채운 계정이 있으니 그 값을 그대로 복사하는 게 가장 쉬움. 못 가져오면 Supabase 대시보드 Authentication → Users에서 그 계정의 User UID를 복사.
+- 프로필이 빈 계정이면 넣어도 효과 없음. 본인 계정도 되지만 결과 파일(eval/results/, gitignore)에 프로필 내용이 남음. 값은 기록하지 않음.
+- 검증: 없음(설명만, .env 내용은 열어보지 않음).
 
 **수정 내용**
 - 없음
@@ -2550,6 +2924,20 @@ Claude Code로 작업한 요청(질문)·답변·수정 내용·시간을 시간
 **수정 내용**
 - `docs/발표대본.md` — 3장 대본·시간
 - 발표 덱(합친 덱) — pyramid 장 발표 노트
+
+## 2026-11-04 19:58 — npm install 실패 원인 (이 PC에 Node.js 미설치)
+
+**질문**
+> npm install이 안돼
+
+**답변 요약**
+- 원인: 이 PC에 Node.js가 아예 설치돼 있지 않음 — PATH에 node/npm 없음, Program Files·AppData·nvm·scoop 등 흔한 설치 위치에도 없음. 코드/package.json 문제 아님.
+- 같이 확인한 것: Git도 미설치(`C:\Program Files\Git` 없음). PATH의 `python`은 Microsoft Store 바로가기(WindowsApps)라 실제 Python이 아님. Anaconda는 있지만 환경 이름이 `py310`이 아니라 `z310`/`z314` — CLAUDE.md의 `conda activate py310`은 이 PC에선 그대로 안 됨.
+- 해결 안내: `winget install OpenJS.NodeJS.LTS`(+ `Git.Git`) 또는 nodejs.org LTS 설치 → VS Code 완전히 재시작(PATH 반영) → `cd frontend; npm install`. 설치는 사용자 확인 전이라 실행 안 함.
+- 검증: 설치 위치·PATH 조회만 함.
+
+**수정 내용**
+- 없음
 
 ## 2026-11-04 19:59 — 대본 3장(피라미드) 이유 문장도 삭제
 
@@ -2623,6 +3011,21 @@ Claude Code로 작업한 요청(질문)·답변·수정 내용·시간을 시간
 **수정 내용**
 - 없음
 
+## 2026-11-04 20:05 — npm 인식 안 됨 → Node.js 설치 확인 + frontend npm install
+
+**질문**
+> (터미널 출력 붙여넣기) `npm install` → "The term 'npm' is not recognized as the name of a cmdlet..."
+
+**답변 요약**
+- `winget install OpenJS.NodeJS.LTS` 실행 → "이미 설치됨" 응답. 실제로 `C:\Program Files\nodejs`에 Node v26.13.0/npm 11.20.0이 있고 시스템 PATH에도 등록돼 있었음(폴더 시각상 방금 설치된 것으로 보임). 열려 있던 터미널/VS Code가 설치 전 PATH를 쓰고 있어서 npm을 못 찾은 것.
+- 이 세션에만 PATH를 추가해 `frontend`에서 `npm install` 실행 → 102개 설치 성공. `npm audit` 경고 7개(3 moderate, 2 high, 2 critical)는 그대로 둠(`audit fix --force`는 주요 버전이 바뀔 수 있어 확인 없이 안 함).
+- 사용자가 루트에서 `npm install`을 쳤는데, 화면 의존성은 `frontend` 폴더에서 설치해야 함을 안내.
+- 남은 주의: VS Code를 완전히 재시작해야 터미널에서 `npm`이 잡힘. 실행 정책이 Restricted면 `npm.ps1`이 막힐 수 있어 그때 `Set-ExecutionPolicy -Scope CurrentUser RemoteSigned` 또는 `npm.cmd` 사용. Git은 여전히 미설치.
+- 검증: `npx vitest run` 5개 파일 41개 테스트 전부 통과. 화면(`npm run dev`)은 안 띄워 봄.
+
+**수정 내용**
+- 없음 (`frontend/node_modules` 설치만, gitignore 대상)
+
 ## 2026-11-04 20:06 — 3장 제목에서 "피라미드" 삭제
 
 **질문**
@@ -2636,6 +3039,19 @@ Claude Code로 작업한 요청(질문)·답변·수정 내용·시간을 시간
 **수정 내용**
 - `docs/발표대본.md` — 3장 제목
 - 발표 덱(합친 덱) — pyramid 장 제목
+
+## 2026-11-04 20:07 — npm run dev도 npm 인식 안 됨 (터미널 PATH가 옛날 값)
+
+**질문**
+> (터미널 출력 붙여넣기) frontend에서 `npm run dev` → "The term 'npm' is not recognized..."
+
+**답변 요약**
+- Node는 설치·시스템 PATH 등록까지 확인된 상태라, 원인은 그 터미널이 설치 전 PATH를 그대로 쓰는 것. VS Code는 창을 하나만 닫으면 프로세스가 남고, 터미널 세션 복원 기능이 옛 환경 변수를 되살리기도 함.
+- 바로 해결: 그 터미널에서 시스템/사용자 PATH를 다시 읽는 한 줄(`$env:Path = [Environment]::GetEnvironmentVariable('Path','Machine') + ';' + [Environment]::GetEnvironmentVariable('Path','User')`) 실행 후 `npm run dev`. 영구 해결: VS Code 창 전부 닫고(작업 관리자에 Code.exe 없는지) 다시 열기, 터미널은 휴지통 아이콘으로 지우고 새로 열기.
+- 검증: 없음(사용자 터미널은 직접 확인 불가). 개발 서버도 띄우지 않음.
+
+**수정 내용**
+- 없음
 
 ## 2026-11-04 20:08 — 테스트 파일 하나에 테스트가 43개인 이유 설명
 
@@ -2658,6 +3074,19 @@ Claude Code로 작업한 요청(질문)·답변·수정 내용·시간을 시간
 **답변 요약**
 - 아님. 비교분석 전체를 43번 돌리는 게 아니라, 비교분석·추천학습이 안에서 쓰는 작은 함수들(기술명 맞추기, 경력 연차 계산, AI 답에서 지어낸 줄 지우기 등)을 입력 경우별로 43번 검사. AI·DB 없이 함수만 불러서 3초 안에 끝남
 - 4장 설명 "기술명 비교, 경력 계산…"이 "비교분석"으로 오해될 수 있어 문구를 "비교분석 안의 작은 기능: 기술명 맞추기·경력 계산·지어낸 줄 지우기"처럼 바꾸는 안 제시 — 사용자 결정 대기
+
+**수정 내용**
+- 없음
+
+## 2026-11-04 20:12 — npm 계속 실행 안 됨: 실행 정책(Restricted)이 npm.ps1을 막음
+
+**질문**
+> 이거 실행 왜 계속 안되는거야
+
+**답변 요약**
+- 확인: Node는 시스템 PATH에 있고 `.env`/`frontend/.env` 키도 전부 값 있음(값은 안 봄). 실행 정책이 CurrentUser·LocalMachine 모두 Undefined → 일반 터미널은 기본값 `Restricted`. 일반 터미널과 같은 조건으로 재현하니 `npm`이 `npm.ps1`로 잡혀 "running scripts is disabled on this system"으로 막힘 — PATH 문제 다음의 두 번째 원인. 이 정책은 `.\dev-start.ps1`(그리고 그 안의 `npm run dev`)도 막음.
+- `Set-ExecutionPolicy -Scope CurrentUser RemoteSigned`를 대신 실행하려 했으나 보안 설정 변경이라 Claude Code 권한에서 거부됨 → 사용자가 직접 실행하도록 안내(되돌리기: `Set-ExecutionPolicy -Scope CurrentUser Undefined`). 당장은 `npm.cmd run dev`로 우회 가능.
+- 검증: `npm.cmd run dev`로 5199 포트에 잠깐 띄워 HTTP 200·제목 "FUTURE DRIVE" 확인 후 종료(남은 프로세스 0개). Python 서버(dev-start.ps1)는 아직 확인 안 함.
 
 **수정 내용**
 - 없음
@@ -2743,6 +3172,20 @@ Claude Code로 작업한 요청(질문)·답변·수정 내용·시간을 시간
 - `docs/발표대본.md` — 4장 대본
 - 발표 덱(합친 덱) — unit-py 장 발표 노트
 
+## 2026-11-04 20:21 — Python 서버가 안 뜸: 패키지가 설치된 Python 환경이 없음 → z310에 설치
+
+**질문**
+> 이거 서버가 안되는데
+
+**답변 요약**
+- 원인: 이 PC의 Python 4개(WindowsApps 바로가기, Python 설치 관리자 3.15, Anaconda base 3.14, conda z310 3.10 / z314 3.14) 어디에도 fastapi·supabase·pymupdf 등 서버 패키지가 없었음. 게다가 `dev-start.ps1`은 PATH에서 먼저 잡히는 `python`(Microsoft Store 바로가기)을 쓰게 돼 있음.
+- 예전 PC의 py310과 같은 버전인 conda `z310`에 `frontend/requirements.txt` + `tests/requirements.txt` 설치. 예전 PC에서 있었던 Application Control DLL 차단은 이번엔 없었음(pydantic_core·pymupdf import 정상).
+- 실행 방법 안내: 실행 정책 변경 후 `conda activate z310; .\dev-start.ps1` (또는 `$env:FD_PYTHON`에 z310 python 경로 지정). dev-start가 새 창에서 `npm run dev`도 띄우므로 실행 정책 변경은 여전히 필요.
+- 검증: 서버 5개 import OK, pytest 211 passed / 32 skipped. 5개 서버를 실제로 띄워 chat·roadmap·parse-pdf·match는 토큰 없이 401(정상), core ping 200 확인 후 전부 종료(남은 프로세스 0). 로그인 후 실제 화면에서 AI 기능을 써 보진 않음. RAGAS(`eval/`) 의존성은 설치 안 함.
+
+**수정 내용**
+- `CLAUDE.md` — 8번 단위테스트 항목에 두 번째 PC 환경(z310, Store 바로가기 python, 실행 정책, Git 미설치) 메모 추가
+
 ## 2026-11-04 20:22 — 덱 숫자 최신화는 이번 발표 이후로
 
 **질문**
@@ -2781,6 +3224,20 @@ Claude Code로 작업한 요청(질문)·답변·수정 내용·시간을 시간
 **수정 내용**
 - `docs/발표대본.md` — 5장 대본
 - 발표 덱(합친 덱) — integ 장 발표 노트
+
+## 2026-11-04 20:24 — z314 설치 요청 → 중단 후 z310 사용, "fastapi·pymupdf가 없다"
+
+**질문**
+> 나 z314 가상환경 쓸거라 다시 설치해줘 → (설치 도중 중단) z310 쓸건데 fastapi랑 pymupdf가 없대
+
+**답변 요약**
+- z314 설치는 사용자가 도중에 중단 — 확인해 보니 z314엔 아무것도 설치되지 않았고 남은 pip 프로세스도 없음.
+- z310을 직접 실행하면 fastapi 0.162.0 / pymupdf 1.28.2가 정상 import됨 → "없다"는 메시지는 z310이 아닌 다른 Python에서 나온 것. 원인 후보: ① PowerShell 프로필이 없어 `conda activate z310`이 이 터미널에서 동작하지 않음(conda init 안 됨) → `python`이 Store 바로가기/3.15로 잡힘 ② VS Code 편집기(Pylance)의 선택된 인터프리터가 z310이 아님.
+- 안내: VS Code는 "Python: Select Interpreter"로 z310 선택, 터미널은 z310 python 전체 경로/`$env:FD_PYTHON` 사용 또는 `conda init powershell` 후 터미널 재시작(실행 정책 RemoteSigned 필요).
+- 검증: z310·z314 패키지 존재 여부만 확인. 사용자 화면의 메시지 출처는 직접 확인 못 함.
+
+**수정 내용**
+- 없음
 
 ## 2026-11-04 20:25 — 대본 5장: A·B 표현으로 되돌림
 
@@ -2823,6 +3280,23 @@ Claude Code로 작업한 요청(질문)·답변·수정 내용·시간을 시간
 **수정 내용**
 - `docs/발표대본.md` — 머리말 글자 수(본문은 사용자 수정 유지)
 - 발표 덱(합친 덱) — unit-py·integ 장 발표 노트
+
+## 2026-11-04 20:31 — 챗봇 공고 추천이 RAG인지 + RAGAS 지표 확인(트러블슈팅용)
+
+**질문**
+> 1. 이 프로젝트에서, 챗봇에게 공고를 맞춤추천 해달라 하면 공고들이 나오잖아. 이거 RAG로 지금 구현된거지?
+> 2. 이것은 트러블슈팅으로 쓸 거니까 잘 기억해둬. 원래는 없이 그냥 했다가 공고가 잘 안나왔고, 이번엔 RAG를 쓰니까 잘 되고, RAGAS 지표까지 활용해서 트러블슈팅으로 쓸거야. 아마 이 프로젝트에 RAGAS 지표가 있을텐데, 확인했어?
+
+**답변 요약**
+- 맞음: `chat.py`의 `search_jobs`가 제목 키워드 검색 + 벡터 검색(`match_jobs`, 유사도 0.65 이상)을 RRF로 합쳐 공고를 가져오고, Gemini가 그 결과만 근거로 답함(RAG 2단계, 코드 확인).
+- 트러블슈팅 서술 주의: "예전엔 RAG 없음"이 아니라 "예전엔 제목 키워드 검색만이라 제목에 없는 표현은 못 찾음"이 정확함(1단계 도구 호출형 검색·공고 상세 조회는 10-28부터 있었음).
+- RAGAS 결과 `docs/test-results/rag-vector-search.md` 확인: semantic 7문항 공고 찾은 문항 6/7→7/7(semantic-03 0건→5건, 단 맞는 건 2건), faithfulness 0.714→0.929, answer_relevancy 0.736→0.881, 기존 search 11문항 회귀 없음, 프로필 계정 전체 33문항 tool_call 1.000. 주의점: 문항 적고 1회씩, faithfulness가 같은 답에도 흔들림, 판정이 후함 → 실제 나온 공고 비교를 같이 제시 권장.
+- `docs/troubleshooting.md`(88건)엔 이 사례가 아직 없음. 원본 결과(`eval/results/`)는 gitignore라 예전 PC에만 있음.
+- Claude 메모리에 트러블슈팅 스토리·주의점 저장.
+- 검증: 코드·결과 문서 읽기만 함. RAGAS 재실행 안 함.
+
+**수정 내용**
+- 없음
 
 ## 2026-11-04 20:34 — 대본 6장: "저희 서비스의 핵심은 AI라서" 삭제
 
@@ -3236,6 +3710,30 @@ Claude Code로 작업한 요청(질문)·답변·수정 내용·시간을 시간
 - `docs/발표대본.md` — 13장 대본
 - 발표 덱(합친 덱) — areas 장 발표 노트
 
+## 2026-11-04 21:38 — 챗봇 "직무 준비 → 공부 계획 → 캘린더" 기능 추가
+
+**질문**
+> 챗봇한테 공고를 추천해달라하면 해주잖아, 그런데 더 원하는게 있어. 아래 내가 원하는것들을 전부 만들어줘.
+> 1. 메인 챗봇에서 사용자가 어떠한 직무를 갖고싶고, 무엇을 해야 할지 물어보면, 그 직무에서 보통 필요로 하는 것들, 공통적인 것들을 뽑아낸 후, 추천해준다. 사용자가 이미 갖고 있는 자격증 및 스펙일 경우, 제외하고 선택지를 클릭할 수 있는 버튼으로 제공하여 준다. 사용자가 그 버튼에서 여러 자격증 및 스펙을 선택한 후 제출하면 그에 맞는 공부 계획서를 짤 수 있게 도와준다. 사용자가 선택한 자격증에 해당하는 공부를 할 수 있도록 챗봇이 사용자에게 공부가 가능한 시간대를 물어본다. 그리고, 자격증이 필요할 경우 자격증시험 접수일자, 시험일자등을 전부 캘린더에 자동으로 기록해주고, 그 전에 공부를 완료할 수 있게 공부 계획서를 짜 준다.
+
+**답변 요약**
+- 흐름: 목표 직무 질문 → Gemini가 `analyze_role_requirements` 호출(그 직무 공고 제목 키워드 100건 + 벡터 50건의 jobtech, 자격 요건·우대 사항 속 자격증 이름을 공고 수로 집계, 보유 기술·자격증 제외) → 답변 아래 선택 버튼 → "선택 완료" → `POST /api/chat/study/setup`(Gemini 없음)이 시험 일정을 찾고 공부 시간을 묻는 답 + 입력 칸(요일·시간·시작일·공휴일, 자격증별 회차/직접 입력/시험 없이) → `POST /api/chat/study/plan`이 Gemini로 단계별 할 일 생성·저장 → 프론트가 시험 빠른 항목부터 시험 전날까지 배치하고 접수·시험·발표 일정과 함께 캘린더에 저장 → 요약 카드.
+- 결정: ① 시험 날짜를 AI가 지어내지 않게 `cert_exam_schedule`(공식 출처만) 신설 — Q-Net 국가기술자격은 공공데이터포털 "국가자격 시험일정 조회 서비스"로 채우는 스크립트(등급 단위 저장), 그 외 자격증·DB에 없는 시험은 사용자가 날짜 입력. ② 자격증 추출은 정규식(이름 목록 + "OO기사/관리사" 끝말) — 공고에 적힌 것만 세서 모델 환각이 끼어들 수 없음. ③ 목표기업 없는 계획이라 `study_plan` + `learning_todo.job_id` nullable로 기존 체크·캘린더·오늘 할 학습·자동 미루기를 그대로 재사용. ④ 날짜 배치는 공휴일 데이터가 있는 프론트(기존 추천학습 "캘린더에 넣기"와 같은 구조). ⑤ "N건 중 M건"은 실제 집계라 점수 비노출 원칙과 무관.
+- 같이 손본 것: 캘린더·오늘 할 학습이 "현재 목표기업"으로 거를 때 이 계획 일정은 항상 보이게, 자동 미루기가 계획별 요일 규칙으로 다시 배치, `learning_todo`/`calendar_event` 쓰기 정책을 연결 대상 소유까지 확인하게 강화(24번과 같은 구멍 예방).
+- 실제 확인: 실제 공고 DB로 집계(읽기만) — 네트워크 엔지니어 41건 → CCNA·CCNP 6, 네트워크관리사 4 / 백엔드 100건 → AWS 48, Python 37, 정보처리기사 3 / 데이터 분석가 74건은 자격증 0(2건 이상 적힌 게 없음). Gemini 계획 생성 1회: CCNA "공부 가능 18일" → 할 일 기간 합 18일, 이름 3개 모두 일치.
+- 검증: pytest 242 passed / 32 skipped(새 31개), Vitest 61 passed(새 20개), `vite build` 성공. **27번 SQL을 아직 DB에 적용 안 해서 저장·캘린더 흐름과 화면은 실제로 확인 못 함.** Q-Net API는 문서만 보고 작성(키로 호출 안 해 봄, 오퍼레이션 경로 `getQualExamSchdList`는 추정 — `QNET_SCHEDULE_URL`로 바꿀 수 있음). 2027년 Q-Net 일정은 아직 발표 전일 수 있음.
+
+**수정 내용**
+- `docs/supabase_schema.sql` — 27번(study_plan, learning_todo.study_plan_id·job_id nullable·check, calendar_event.study_plan_id, 정책 강화, cert_exam_schedule, chat_message.widget)
+- `frontend/api/chat.py` — 자격증 추출·직무 집계·`analyze_role_requirements` 도구, 시험 회차 고르기, `/api/chat/study/setup`·`/api/chat/study/plan`, 프롬프트 [직무 준비 상담], 응답 `widget`
+- `frontend/vercel.json` — `/api/chat/*` rewrite
+- `Claude Code Files/sync_cert_exam_schedule.py`(신규) — Q-Net 시험 일정 동기화
+- `frontend/src/studySchedule.js`(신규), `studyPlanApi.js`(신규), `pages/ChatStudyWidgets.jsx`·`.css`(신규) — 배치·저장·위젯
+- `frontend/src/pages/Dashboard.jsx` — 질문/버튼/입력 칸 공통 흐름(`runExchange`), 위젯 저장·복원·제출 처리
+- `frontend/src/learningSchedule.js`, `learningCatchUp.js`, `learningAgenda.js`, `pages/Calendar.jsx`, `pages/TodayChecklist.jsx` — 목표기업 없는 계획 지원
+- 테스트: `tests/test_chat_study.py`·`tests/test_cert_schedule_sync.py`(신규), `frontend/src/studySchedule.test.js`(신규), `learningSchedule.test.js`·`learningAgenda.test.js`(+1씩)
+- `docs/api-spec.md`, `CLAUDE.md`, `.env.example`(DATA_GO_KR_SERVICE_KEY) — 문서
+
 ## 2026-11-04 21:42 — 14장: 관리자 권한 테스트 계정 문제는 어떻게 해결했나
 
 **질문**
@@ -3317,6 +3815,27 @@ Claude Code로 작업한 요청(질문)·답변·수정 내용·시간을 시간
 - `docs/발표대본.md` — 17장 대본
 - 발표 덱(합친 덱) — case-db 장 발표 노트
 
+## 2026-11-04 21:59 — 자격증 시험 일정은 사용자가 직접 입력하는 방식으로 변경
+
+**질문**
+> 자격증 시험일정은 일단 직접 사용자가 추가하는걸로 하자.
+
+**답변 요약**
+- 공식 일정 DB(`cert_exam_schedule`)와 Q-Net 공공데이터 API 동기화 스크립트를 뺐다(27번 SQL을 아직 적용 전이라 DB엔 영향 없음). 나중에 다시 필요하면 data.go.kr 15074408 참고라고 CLAUDE.md에 남김.
+- 공부 시간 입력 칸에서 자격증마다 원서접수 시작/마감·시험일·합격 발표를 직접 입력(전부 선택). 시험일을 넣으면 그 전날까지 공부가 끝나게 배치하고, 넣은 날짜는 전부 캘린더 일정이 된다. 비우면 기한 없이 공부 일정만.
+- 날짜 순서 검사 추가(접수 마감 < 시작, 시험일 ≤ 공부 시작일, 접수가 시험보다 늦음, 발표 < 시험, 시험일 없이 발표만).
+- `/api/chat/study/setup`은 이제 Gemini·DB 둘 다 안 쓰고 정리한 항목 + 안내 문구만 돌려준다.
+- 검증: pytest 234 passed / 32 skipped, Vitest 61 passed, `vite build` 성공. 27번 SQL 미적용이라 실제 화면·저장은 여전히 확인 못 함.
+
+**수정 내용**
+- `frontend/api/chat.py` — 시험 회차 조회·Q-Net 등급 코드 삭제, 안내 문구 변경, setup 응답에서 `exams` 제거
+- `docs/supabase_schema.sql` — 27번에서 `cert_exam_schedule` 삭제(⑥→⑤)
+- `frontend/src/studySchedule.js` — 입력한 날짜로 시험 일정 만들기(`EMPTY_EXAM`, `buildExamEvents`, `examDeadline`), `examDateProblem` 추가, 회차 선택 함수 삭제
+- `frontend/src/studyPlanApi.js`, `pages/ChatStudyWidgets.jsx`·`.css` — 회차 선택 UI → 날짜 4칸 직접 입력
+- 삭제: `Claude Code Files/sync_cert_exam_schedule.py`, `tests/test_cert_schedule_sync.py`
+- 테스트: `tests/test_chat_study.py`(회차 테스트 → 안내 문구·setup API 테스트), `frontend/src/studySchedule.test.js`(입력 일정·순서 검사)
+- `CLAUDE.md`, `docs/api-spec.md`, `.env.example`(DATA_GO_KR_SERVICE_KEY 제거)
+
 ## 2026-11-04 22:02 — 21장 배운 것: 구호 같은 제목을 평범한 설명으로
 
 **질문**
@@ -3330,6 +3849,19 @@ Claude Code로 작업한 요청(질문)·답변·수정 내용·시간을 시간
 **수정 내용**
 - `docs/발표대본.md` — 21장 대본(19장은 사용자 수정 반영)
 - 발표 덱(합친 덱) — lessons 장 제목·발표 노트, hole 장 아래 설명 줄·발표 노트
+
+## 2026-11-04 22:02 — 예전 27번을 이미 실행했는데 새 27번을 다시 실행해야 하는지
+
+**질문**
+> 근데 지금꺼말고 아까 너가 써준 27번을 이미 실행했었는데 그냥 바로 이 27번 실행해도 돼?
+
+**답변 요약**
+- 다시 실행할 필요 없음: 새 27번은 예전 27번에서 `cert_exam_schedule` 테이블만 뺀 것이라, 필요한 건 이미 다 들어가 있음. 실행해도 전부 `if not exists`/`drop policy if exists` 형태라 문제는 없음.
+- 실제 DB 확인(service_role로 읽기만): study_plan, learning_todo.study_plan_id, calendar_event.study_plan_id, chat_message.widget 있음, learning_todo.job_id nullable. 예전 버전의 `cert_exam_schedule`도 남아 있음 — 안 쓰는 빈 테이블이라 그대로 둬도 되고, 지우려면 `drop table if exists cert_exam_schedule;`(실행은 사용자에게 맡김).
+- 검증: 테이블·컬럼 존재와 nullable만 확인. RLS 정책 내용은 REST로 볼 수 없어 확인 못 함(예전 27번에 같은 정책이 있었음).
+
+**수정 내용**
+- `CLAUDE.md` — 27번 적용됨으로 갱신, 남은 빈 테이블 메모
 
 ## 2026-11-04 22:14 — 프롬프트로만 막던 AI 문제 2건(A8·A15)을 코드로 막음
 
@@ -3367,6 +3899,144 @@ Claude Code로 작업한 요청(질문)·답변·수정 내용·시간을 시간
 - `docs/발표대본.md` — 11·12장 대본, 예상 질문
 - 발표 덱(합친 덱) — bridge·overview·lessons 장
 
+## 2026-11-04 23:43 — 캘린더에 할 일(체크리스트) 추가 — 구글 캘린더 Tasks 방식
+
+**질문**
+> 캘린더에 일정추가 말고 체크리스트 추가 기능도 있으면 좋겠어. 구글캘린더에 Tasks 같은 느낌으로
+
+**답변 요약**
+- 시간이 정해진 일정(calendar_event)과 별개로 날짜에 붙는 "할 일" 테이블 `calendar_task`를 새로 만듦(28번 SQL): 날짜, 시간(선택), 제목, 메모(선택), 완료 여부. 추천학습 할 일(learning_todo)과 섞지 않은 이유: 그쪽은 계획 재생성·자동 미루기·목표기업 필터가 붙어 있어서, 사용자가 직접 만든 할 일이 그 규칙에 휘말리면 안 됨.
+- 캘린더: 칸에 "○ 제목"/"✓ 제목", 날짜 상세에 할 일 목록 + 제목만 적고 Enter로 추가, 하루 보기에 "+ 할 일" 버튼과 일정/할 일 전환 탭(시간·메모). 시간 없는 할 일은 타임라인 위, 시간 있는 건 그 시간 행. 안 한 것 → 시간 없는 것 → 시간순(완료는 아래).
+- 체크리스트 화면(제목을 "오늘 할 일"로): 맨 위 "✅ 내 할 일"에 오늘 것 + 지난 날짜인데 안 한 것(자동으로 옮기지 않고 "지남" 표시) + 빠른 추가, 다가오는 일주일에도 섞어 표시. 사이드바 "오늘 할 학습" 요약은 그대로.
+- 할 일은 목표기업과 무관하게 항상 보임. 28번 테이블이 없는 DB에선 할 일 칸만 숨기고 나머지는 그대로 동작.
+- 검증: Vitest 68 passed(새 calendarTasks.test.js 7개), `vite build` 성공. 28번 SQL은 아직 DB에 적용 안 돼서 실제 화면에서 추가·체크·삭제는 확인 못 함.
+
+**수정 내용**
+- `docs/supabase_schema.sql` — 28번 `calendar_task` 테이블 + 인덱스 + RLS
+- `frontend/src/calendarTasks.js`(신규) — 조회/추가/체크/삭제 + 순수 함수(rowToTask, sortTasks, splitTasks, isMissingTaskTable)
+- `frontend/src/pages/CalendarTaskItem.jsx`·`CalendarTasks.css`(신규) — 할 일 한 줄, 빠른 추가 칸
+- `frontend/src/pages/Calendar.jsx`·`Calendar.css` — 칸·날짜 상세·하루 보기에 할 일
+- `frontend/src/pages/TodayChecklist.jsx` — "내 할 일" 구역, 다가오는 일정에 합치기, 제목 변경
+- `frontend/src/calendarTasks.test.js`(신규)
+- `CLAUDE.md` — 3번(테이블), 8번(기능 설명)
+
+## 2026-11-05 00:06 — 비교분석: 부족한 기술 체크 → "공부 계획 세우기", "공부계획" 버튼 추가
+
+**질문**
+> 지금 공고를 추천해달라하고, 공고가 나오면 클릭을 해. 그러면 해당 기업과 나의 비교분석 페이지가 나오잖아, 여기에서 "이러한 학습을 추천해요"가 나오고 체크를 할수있게 나오고 있는데, 이력서 및 내 스펙에 없는 기술들을 체크를 할수있게 되어있어. 이 체크를 그냥 체크 말고, 누르면 공부 계획 세우기로 바꿔줘.
+>
+> 그리고 비교분석 페이지에 추가할 것도 있어. "다시 분석하기", "삭제" 버튼 말고도 "공부계획" 버튼도 만들고, 여기에는 체크를 눌러서 공부계획을 세운 항목들을 세세히 설명과 함께 보여주는거야.
+
+**답변 요약**
+- 부족한 기술 체크박스 → "📘 공부 계획 세우기" 버튼. 누르면 챗봇 직무 준비와 같은 입력 칸(요일·시간·시작일·공휴일)이 창으로 뜨고, 그 기술 하나로 계획을 만든다. 새 생성기를 만들지 않고 챗봇의 `POST /api/chat/study/plan`에 `jobId`를 추가해 재사용 — 서버가 공고의 주요 업무·자격·우대를 프롬프트에 넣어 계획이 그 공고와 이어지게 함.
+- "세세히 설명": Gemini가 계획 설명(overview, 2~3문장)과 할 일마다 설명(detail, 무엇을 어떻게·끝나면 무엇이 남는지)을 같이 쓰게 프롬프트 변경. 챗봇 계획에도 적용, 예전 문자열 형식 답도 그대로 읽음.
+- "📘 공부계획" 버튼(다시 분석하기·삭제 옆): 이 공고의 계획 목록 — 진행률, 날짜·요일·시간, 계획 설명, 단계별 할 일 + 설명 + 캘린더 날짜, 체크, 캘린더 보기·다시 세우기·삭제. 계획을 만들면 바로 이 화면으로 이동.
+- 설계 결정: 할 일의 `learning_todo.job_id`는 비우고 공고는 `study_plan.job_id`에 둠 — job_id를 채우면 추천학습 "다시 생성하기"가 그 공고 할 일을 통째로 지울 때 같이 지워지기 때문. 대신 오늘 할 학습·캘린더가 계획의 공고로 묶고 거르게 `todoJobId` 추가, 목표기업 삭제 시 core.py·Spring Boot가 계획도 지움.
+- 체크박스가 없어져서 "로드맵 완료율"은 계획의 할 일을 다 끝냈는지로 자동으로 맞춤(계획 없는 기술은 예전 체크 값 유지). 같은 기술로 다시 세우면 예전 계획·일정 교체.
+- 검증: pytest 244 passed / 32 skipped(새 테스트 10개 + 목표기업 삭제 테스트 갱신), Vitest 77 passed(jobStudyPlans.test.js 7개 등), `vite build` 성공. 실제 공고(디지털엑스 · Software Engineer (React Native)) + Docker로 Gemini를 한 번 불러 계획 설명·할 일 설명이 공고 업무와 이어지게 나오는 것 확인(DB 저장 없이). 29번 SQL이 아직 DB에 없어서(확인함) 실제 화면에서 계획 만들기·공부계획 화면은 확인 못 함.
+
+**수정 내용**
+- `docs/supabase_schema.sql` — 29번(study_plan.job_id·item_name·overview, learning_todo.detail)
+- `frontend/api/chat.py` — 프롬프트(overview·detail), `job_plan_context`, `study_overviews`, `build_study_todos`(할 일 객체 형식), `create_study_plan`(job 모드·예전 계획 교체·detail 칸 없으면 재시도), API `jobId`·404·503
+- `frontend/api/core.py`, `backend/.../RoadmapController.java` — 목표기업 삭제 시 그 공고의 계획도 삭제
+- `frontend/src/jobStudyPlans.js`(신규), `pages/CompareStudyPlans.jsx`·`.css`(신규) — 계획 조회·정리·완료 맞추기, 계획 세우기 창·공부계획 목록
+- `frontend/src/pages/Compare.jsx` — 체크박스 → 계획 버튼, 공부계획 화면 전환, 완료율 맞추기
+- `frontend/src/pages/ChatStudyWidgets.jsx` — `StudySetup` export
+- `frontend/src/studyPlanApi.js`, `studySchedule.js` — jobId 전달, 일정 요약 출처(label)
+- `frontend/src/learningAgenda.js`, `pages/Calendar.jsx` — 계획의 공고로 묶기·거르기(`todoJobId`)
+- `frontend/src/pages/Dashboard.jsx` — 비교분석에 캘린더 바로가기 전달
+- 테스트: `tests/test_chat_study.py`, `tests/test_core.py`, `frontend/src/jobStudyPlans.test.js`(신규), `learningAgenda.test.js`, `studySchedule.test.js`
+- `CLAUDE.md`(3번 29번 설명, 8번 기능), `docs/api-spec.md`
+
+## 2026-11-05 00:07 — 답변 언어를 한국어로
+
+**질문**
+> 한국어로 말해주면 좋겠어..
+
+**답변 요약**
+- 바로 전 답변(비교분석 공부 계획 기능 설명)이 영어로 나가서, 같은 내용을 한국어로 다시 정리해 답함.
+- 앞으로도 답변·진행 안내를 한국어로 쓰도록 Claude 메모리에 저장함(저장소 파일 아님).
+- 검증: 해당 없음(코드 변경 없음).
+
+**수정 내용**
+- 없음
+
+## 2026-11-05 00:16 — 프로젝트 전체 구조 파악
+
+**질문**
+> 이 프로젝트 싹 한번 학습해놓아줘.
+
+**답변 요약**
+- CLAUDE.md를 기준으로 실제 코드를 대조하며 읽음: AI 서버 5개(`frontend/api/chat.py`·`roadmap.py`·`match.py`·`parse-pdf.py`·`core.py`),
+  프론트 라우팅(`App.jsx` → `Dashboard.jsx`의 `view` 전환), 비교분석(`Compare.jsx`), 공부 계획·캘린더 모듈, 스키마(1~29번), 로컬 실행(`dev-start.ps1`,
+  vite 프록시 8000~8004), Vercel rewrite, CI(`tests.yml`).
+- 코드와 CLAUDE.md 사이에 큰 어긋남은 없음. 안 쓰는 걸로 보이는 파일만 확인: `frontend/src/lib/supabaseClient.js`(import하는 곳 없음,
+  예전 `VITE_SUPABASE_ANON_KEY` 이름 사용), `frontend/vite-project/`(Vite 기본 템플릿), 루트 `test.py`(URL 1개용 옛 원티드 크롤러). 지우지는 않음.
+- 이 PC엔 git이 없어 커밋 기록은 못 봄.
+- 검증: 해당 없음(코드를 읽기만 함, 테스트·서버 실행 안 함).
+
+**수정 내용**
+- 없음
+
+## 2026-11-05 00:28 — 28·29번 SQL 실행 후 실제 DB 확인
+
+**질문**
+> 실행 완료했어. 확인했어?
+
+**답변 요약**
+- 실제 DB에 28번(calendar_task)과 29번(study_plan.job_id·item_name·overview, learning_todo.detail)이 모두 있는 것 확인.
+- 임시 계정 A·B를 만들어 실제 Supabase + 실제 Gemini(계획 생성 2회)로 13개 항목 확인 → 13/13 통과, 끝난 뒤 계정 삭제(남은 행 0개).
+  - 캘린더 할 일: 추가, 화면과 같은 범위 조회, 체크 / B는 A의 할 일 조회·체크·A 이름으로 추가 불가(RLS, 403)
+  - 비교분석 공부 계획: 계획에 공고·기술·설명 저장, 할 일 설명 저장 + job_id 비움, 공부계획 화면 쿼리(계획→할 일→캘린더 일정), 오늘 할 학습 쿼리에서 계획의 공고가 보임, B는 A 계획을 못 봄, 다시 세우면 예전 계획·일정 교체, 목표기업 삭제(core.py) 시 계획도 삭제
+- 검증: 위 DB·서버 흐름은 확인. 브라우저 화면에서 버튼을 직접 눌러 보는 건 아직 안 함.
+
+**수정 내용**
+- `CLAUDE.md` — 28·29번 적용됨, 확인 결과 기록
+
+## 2026-11-05 00:30 — 29번 적용 재확인 + 통합테스트로 고정
+
+**질문**
+> 적용까지 완료했어. 다시 확인해줄래?
+
+**답변 요약**
+- 29번 확인을 한 번 하고 끝내지 않고 다시 돌릴 수 있게 통합테스트 파일로 만듦(실제 Supabase, Gemini만 가짜라 비용 없음).
+  확인 항목: 29번 칸(study_plan.job_id·item_name·overview, learning_todo.detail, calendar_event.study_plan_id) 존재, `create_study_plan`(공고 모드)이
+  저장한 계획을 화면(`jobStudyPlans.js`)과 같은 쿼리로 읽으면 계획 설명·할 일 설명·캘린더 날짜가 나옴, 같은 기술로 다시 세우면 교체(예전 할 일·일정 cascade),
+  B가 A의 계획에 할 일을 넣거나 A의 할 일에 일정을 붙이려 하면 DB가 거부(27번 ④ 정책), 목표기업 삭제 시 그 공고의 계획만 지워지고 챗봇 직무 준비 계획은 남음.
+- 결과: 새 테스트 5/5 통과, 단위+통합 전체 277개 통과(E2E는 안 돌림). 임시 계정은 끝나고 삭제.
+- 같은 시각대에 다른 세션이 13개 항목을 실제 Gemini로 이미 확인해 CLAUDE.md에 적어둔 상태였음 — 그 기록은 그대로 두고 테스트 파일 내용만 덧붙임.
+- 검증: 브라우저 화면에서 직접 눌러 보는 건 여전히 안 함 — 화면 확인까지 할지 물었더니 사용자가 "여기까지면 돼"라고 해서 이번엔 하지 않음.
+
+**수정 내용**
+- `tests/integration/test_study_plan_integration.py` — 신규(5개)
+- `CLAUDE.md` — 8번 공부 계획 항목에 테스트 파일 언급, 테스트 개수 갱신
+
+## 2026-11-05 01:35 — 테스트·트러블슈팅 발표 자료 현행화 + RAG·RAGAS 추가
+
+**질문**
+> @"C:\Users\minve\Desktop\univ\캡스톤디자인\Future Drive 테스트·트러블슈팅.pdf"
+> "Future Drive 테스트·트러블슈팅.pdf" 이 파일을 읽고, 지금 프로젝트랑 맞지 않는 내용은 수정해줘. 그리고, 챗봇에 RAG 적용이랑 RAGAS에 대한 설명은 들어가지 않았을거야. 이것도 추가해줘. 프로젝트 폴더 안에 RAGAS지표 해놓은거 있지? 그걸로 추가해줘.
+
+**답변 요약**
+- 같은 폴더의 PPTX가 PDF보다 나중 버전(테스트 3단계·시스템 26개·22/22·해결 88/미해결 2)이라 PPTX를 기준으로 고치고 PDF로 다시 내보냄.
+  원본 두 파일은 그대로 두고 `Future Drive 테스트·트러블슈팅 (RAG·RAGAS 추가).pptx/.pdf`(22→26장)를 새로 만듦. PowerPoint COM으로 편집, 발표 노트도 같이 고침.
+- 현재 프로젝트와 다르던 숫자(실제로 다시 측정): 단위 233→321(pytest 192→244, Vitest 41→77 — 파일별 표도 11·8개 파일로), 통합 28→33(AI 서버 13→18, 공부 계획 5 행 추가),
+  커버리지 단위만 69→73%(통합 포함 87% 그대로), 실행 시간 39.24→45.39초(단위 3.33·통합 22.88 — 화면 흐름 19.18초는 이 PC에 Playwright가 없어 10/31 값 유지),
+  RAGAS 카드 0.900(job_detail 6문항) → 33문항 도구 호출 1.000·근거 충실도 0.847, 배포 rewrite 3개→4개 API(챗봇 추가).
+- 추가: ① "05 성능 테스트 ② 챗봇 품질 · RAGAS"(지표 4개 뜻·채점 방식, 문항 33개 구성) ② "③ RAGAS 결과"(유형별 표, 0점 문항 해석, 판정 AI 한계)
+  ③ "09 심층 사례 ⑦ AI 챗봇 · RAG"(제목에 없는 표현 → 0건, 원인·해결·검증, 6/7→7/7, 회귀 0건) ④ "⑦ RAG 구조 · 전후 비교"(검색 흐름 그림 + 벡터 끔/켬 표).
+  수치는 전부 `docs/test-results/rag-vector-search.md`·`eval/chatbot_testset.json`·`eval/ragas_chatbot.py`에서 가져옴.
+- 트러블슈팅 개수 90→94(AI 16→18, DB 15→16, 인프라 10→11, 해결 88→92): RAG 작업 중 실제 겪은 4건(제목 검색 한계, "엔지니어" 검색어로 무관한 공고 섞임,
+  임베딩 백필 무료 한도 무한 대기, 벡터 검색 첫 호출 4.8초)을 원인별로 1건씩 더함. 테스트·측정 중 찾은 버그 10→11건("엔지니어" 건, RAGAS로 발견).
+  이 4건은 사용자 덱의 90건에 없던 것으로 판단(막대 숫자 비교) — 다르게 세고 싶으면 되돌려야 함.
+- 확인 못 한 것: 시스템 테스트 26개(22 시나리오, 22/22)와 90건 집계는 저장소에 기록이 없어(`docs/troubleshooting.md`는 11-01 기준 88건) 사용자 덱 값을 그대로 둠.
+  "커밋 178개"도 집계 당시 값이라 그대로(현재 180개).
+- 제목 글꼴 Do Hyeon이 이 PC에 없어 사용자 허락 받고 Google Fonts 저장소에서 받아 이번 로그인 세션에만 임시 등록(재부팅하면 사라짐, 설정 변경 없음).
+- 검증: 26장 전부 이미지로 내보내 넘침·겹침 확인 후 수정(새 표 행 글자색, 제목 겹침, 상자 글꼴), PDF 26쪽·Do Hyeon 포함 확인. pytest 단위 244·통합 33, Vitest 77 통과.
+
+**수정 내용**
+- 저장소 파일 수정 없음 (발표 자료는 저장소 밖 `Desktop\univ\캡스톤디자인`에 새 파일 2개)
+
 ## 2026-11-06 19:39 — 발표 종료 (조원이 RAG·RAGAS 장까지 추가한 최종본) + 원격 커밋과 겹침 확인
 
 **질문**
@@ -3379,3 +4049,26 @@ Claude Code로 작업한 요청(질문)·답변·수정 내용·시간을 시간
 
 **수정 내용**
 - 없음(메모리 메모만)
+
+## 2026-11-06 19:55 — 로컬 작업 커밋 + 조원 커밋(RAG·공부 계획)과 합치기
+
+**질문**
+> 응 일단 커밋하자
+
+**답변 요약**
+- 로컬 작업을 먼저 커밋(2485b57: 시스템 테스트·버그 2건, 한도 팝업, AI 2건 코드 수정, 성능 재측정, 발표 대본 등). 커밋 제외: `.vscode/settings.json`(개인 설정), `Capstone-Project/`(저장소 사본), `c63_fetch.json`·`search_out.json`(Notion API 출력)
+- 원격의 조원 커밋 2개(5e106ce, 04db079 — RAG 벡터 검색·RAGAS, 공부 계획, 캘린더 할 일)를 merge, 충돌 5개 파일 정리
+  - `chat.py`: 양쪽 다 살림 — 조원의 위젯(_last_widget)·직무 분석 도구(analyze_role_requirements) + 내 공고 미리 조회(prefetched)
+  - `Dashboard.jsx`: import 둘 다(한도 팝업 + 공부 계획)
+  - `supabase_schema.sql`: 둘 다 25번을 써서 충돌 → 조원의 25~29번(코드에서 이미 참조, 실제 DB 적용됨)은 그대로, 내 roadmap_summary 삭제 권한을 **30번**으로 옮김. 내 참조(core.py 주석, CLAUDE.md, 결과서, README, 트러블슈팅 목록, 발표대본)도 30번으로. 원본 실행 출력(system*.txt)과 이전 DEVLOG 항목은 당시 기록이라 그대로(README에 파일명의 25는 옛 번호라고 적음)
+  - `CLAUDE.md`: 조원 RAG 2단계 문단 + 내 A15 해결·시스템 테스트 문단 둘 다, 조원의 옛 "남은 점(재조회 안 함)" 줄은 해결돼서 뺌
+  - `DEVLOG.md`: 서로 덧붙인 항목이 엇갈려 충돌 → 공통 부분 + 양쪽 새 항목(내 100개, 조원 43개)을 시각순으로 다시 합침
+- 합친 뒤 조원 테스트 1개 실패: 목표기업 삭제에서 "마지막 요청이 roadmap 삭제"라고 순서를 가정했는데 내 roadmap_summary 삭제가 뒤에 붙음 → 동작은 맞아서 테스트를 "포함 여부"로 바꿈
+- 검증: pytest 296 통과, Vitest 86 통과, 통합테스트 33 통과(실제 DB), Dashboard.jsx 문법 확인. 실행 기록 pytest.txt·vitest.txt 다시 저장
+- 푸시는 main 보호 때문에 사용자가 직접(`git push origin main`)
+
+**수정 내용**
+- `frontend/api/chat.py`, `frontend/src/pages/Dashboard.jsx`, `docs/supabase_schema.sql`, `CLAUDE.md`, `DEVLOG.md` — 충돌 정리
+- `frontend/api/core.py`, `docs/troubleshooting.md`, `docs/발표대본.md`, `docs/test-results/README.md`, `docs/test-results/시스템테스트_결과서.md` — 스키마 25 → 30번
+- `tests/test_core.py` — 조원 테스트를 순서 무관하게
+- `docs/test-results/pytest.txt`, `vitest.txt` — 다시 저장

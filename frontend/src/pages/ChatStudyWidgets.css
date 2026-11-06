@@ -1,0 +1,189 @@
+/* 챗봇 "직무 준비 → 공부 계획" 입력 칸 — 공고 카드(.chat-job-card)와 같은 테두리·배경 */
+.study-widget {
+  width: 100%;
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  padding: 14px 18px;
+  background: var(--surface-raised);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.study-widget-title {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--text-strong);
+}
+
+.study-widget-hint,
+.study-widget-note {
+  margin: 0;
+  font-size: 13px;
+  color: var(--text-soft);
+}
+
+.study-widget-note {
+  color: var(--text-faint);
+  font-size: 12px;
+}
+
+.study-widget-error {
+  margin: 0;
+  font-size: 13px;
+  color: #d3455b;
+}
+
+.study-option-group,
+.study-field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.study-option-label {
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--text-muted);
+}
+
+.study-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.study-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 12px;
+  border: 1px solid var(--border-strong);
+  border-radius: 999px;
+  background: var(--panel-bg);
+  color: var(--text);
+  font-size: 13px;
+  cursor: pointer;
+  transition: background 0.15s ease, border-color 0.15s ease;
+}
+
+.study-chip:hover:not(:disabled) {
+  border-color: var(--menu-active-text);
+}
+
+.study-chip.on {
+  border-color: var(--menu-active-text);
+  background: var(--accent);
+  color: var(--text-strong);
+  font-weight: 600;
+}
+
+.study-chip:disabled {
+  cursor: default;
+  opacity: 0.75;
+}
+
+.study-chip.day {
+  min-width: 38px;
+  justify-content: center;
+}
+
+.study-chip-count {
+  font-size: 11px;
+  color: var(--text-faint);
+  font-weight: 400;
+}
+
+.study-field-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 14px;
+}
+
+.study-times {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--text-muted);
+}
+
+.study-widget input[type='time'],
+.study-widget input[type='date'] {
+  padding: 5px 8px;
+  border: 1px solid var(--border-strong);
+  border-radius: 8px;
+  background: var(--panel-bg);
+  color: var(--text);
+  font-size: 13px;
+}
+
+.study-check {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+  color: var(--text);
+}
+
+.study-exam {
+  margin: 0;
+  padding: 10px 12px;
+  border: 1px dashed var(--border-dashed);
+  border-radius: 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.study-exam-dates {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+  gap: 8px 12px;
+}
+
+.study-exam legend {
+  padding: 0 4px;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text-strong);
+}
+
+.study-widget-submit,
+.study-widget-actions button {
+  align-self: flex-start;
+  padding: 8px 16px;
+  border: none;
+  border-radius: 10px;
+  background: var(--menu-hover-bg);
+  color: var(--menu-hover-text);
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.study-widget-submit:disabled,
+.study-widget-actions button:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.study-widget-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.study-widget-actions button {
+  background: var(--accent-soft);
+  color: var(--text-strong);
+}
+
+.study-widget-actions button:hover:not(:disabled) {
+  background: var(--accent-soft-hover);
+}
+
+.study-widget-actions .study-widget-danger {
+  background: none;
+  color: #d3455b;
+}

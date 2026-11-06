@@ -604,11 +604,210 @@ create policy "resume_usercertificate_all_own" on resume_usercertificate
   with check (auth.uid() = user_id and exists (select 1 from resume r where r.id = resume_id and r.user_id = auth.uid()));
 
 -- =============================================================
--- 25. 비교분석 코멘트(roadmap_summary) 본인 삭제 허용 — 2026-11-02 추가
--- =============================================================
 -- 시스템 테스트(tests/system)에서 발견: 목표기업을 삭제해도(core.py DELETE /api/core/roadmap/{job_id}) 체크리스트·할 일·
 -- 캘린더 일정은 지워지는데 분석 코멘트(roadmap_summary)는 남았다. 14번에 select 정책만 있어서 사용자 토큰으론 지울 수 없었다.
 -- 쓰기(upsert)는 여전히 roadmap.py(service_role)만 한다 — 여기선 본인 행 삭제만 연다.
 drop policy if exists "roadmap_summary_delete_own" on roadmap_summary;
 create policy "roadmap_summary_delete_own" on roadmap_summary
   for delete using (auth.uid() = user_id);
+=======
+-- 25. 챗봇 RAG 2단계 — 공고 벡터 검색 — 2026-11-03 추가
+-- =============================================================
+-- 챗봇의 search_jobs가 제목 키워드(ilike)로만 찾아서, "데이터로 서비스 개선하는 일"처럼 제목에 없는 표현으로
+-- 물으면 못 찾았다. 공고마다 "제목 + 주요 업무 + 자격 요건 + 우대 사항"을 gemini-embedding-001(1024차원)로
+-- 임베딩해 두고(Claude Code Files/backfill_job_embedding.py), 질문 임베딩과 가까운 공고를 찾는다.
+-- 회사 소개·복지는 넣지 않는다 — jobtech 보정 때 그 구간 문구 때문에 22%가 오매칭됐다(docs/db-audit.md).
+-- 이 컬럼/함수가 없어도 챗봇은 예전처럼 키워드 검색만으로 동작한다.
+alter table job add column if not exists embedding vector(1024);
+
+-- 질문 벡터와 가까운 공고 id를 돌려준다. 신입/경력·지역 조건은 chat.py의 키워드 검색과 같은 규칙.
+-- 인덱스(HNSW)는 일부러 안 만든다: HNSW는 가까운 후보 몇십 개를 먼저 뽑고 나서 where 조건을 걸어서, "부산"처럼
+-- 조건이 좁으면 결과가 0건이 될 수 있다. 공고 1.2만 건이면 전부 비교하는 정확한 검색도 충분히 빠르다
+-- (공고가 수십만 건으로 늘면 그때 인덱스 + pgvector iterative scan을 검토).
+create or replace function match_jobs(
+  query_embedding vector(1024),
+  match_count int default 10,
+  career_filter text default '',
+  location_terms text[] default '{}'
+)
+returns table (id bigint, similarity float)
+language sql stable
+as $$
+  select j.id, 1 - (j.embedding <=> query_embedding) as similarity
+  from job j
+  where j.embedding is not null
+    and not j.is_closed
+    and (
+      career_filter = ''
+      or (career_filter = '신입' and j.career like '0%')
+      or (career_filter = '경력' and j.career not like '0%')
+    )
+    and (
+      cardinality(location_terms) = 0
+      or exists (select 1 from unnest(location_terms) t where j.address ilike '%' || t || '%')
+    )
+  order by j.embedding <=> query_embedding
+  limit least(greatest(match_count, 1), 50);
+$$;
+
+-- 챗봇 서버(service_role)만 부른다 — 로그인 안 한 사람이 PostgREST로 직접 부르지 못하게.
+revoke execute on function match_jobs(vector, int, text, text[]) from public, anon, authenticated;
+grant execute on function match_jobs(vector, int, text, text[]) to service_role;
+
+-- =============================================================
+-- 26. 공고 벡터 검색 인덱스 — 2026-11-04 추가 (25번 보완)
+-- =============================================================
+-- 25번에서 "1.2만 건이면 인덱스 없이 전부 비교해도 빠르다"고 봤는데 틀렸다: 백필 후 실제로 재 보니 캐시가 비어 있을 때
+-- 4.8초, 한 번은 statement timeout으로 실패(데워진 뒤엔 0.2~0.7초). 챗봇은 가끔 쓰여서 매번 "처음"에 가깝다 — 매번
+-- 벡터 1.2만 개(약 50MB)를 디스크에서 다 읽는 게 원인.
+-- 25번에서 HNSW를 뺀 이유(가까운 후보를 먼저 뽑고 조건을 거르니 "부산"처럼 좁으면 0건)는 pgvector 0.8의 iterative scan
+-- (조건에 맞는 결과가 limit만큼 모일 때까지 인덱스를 더 탐색)으로 해결한다. relaxed_order는 순서가 살짝 어긋날 수 있어서
+-- 바깥에서 다시 정렬한다. 인덱스는 무료 플랜 용량(500MB)을 아끼려고 halfvec(절반 정밀도)으로 — 검색 결과 차이는 거의 없다.
+--
+-- ① 먼저 버전 확인: 0.8.0 이상이어야 아래 함수의 hnsw.iterative_scan 설정이 동작한다.
+select extversion from pg_extension where extname = 'vector';
+
+-- ② 인덱스 (1.2만 건 기준 1분 안팎 걸릴 수 있음)
+set maintenance_work_mem = '128MB';
+create index if not exists job_embedding_hnsw_idx
+  on job using hnsw ((embedding::halfvec(1024)) halfvec_cosine_ops);
+
+-- ③ 함수를 인덱스를 타는 형태로 다시 만든다(인자·반환·권한은 25번과 같음). 인덱스 식과 똑같이 halfvec로 바꿔 비교해야 인덱스를 쓴다.
+create or replace function match_jobs(
+  query_embedding vector(1024),
+  match_count int default 10,
+  career_filter text default '',
+  location_terms text[] default '{}'
+)
+returns table (id bigint, similarity float)
+language sql stable
+set hnsw.iterative_scan = 'relaxed_order'
+set hnsw.ef_search = '100'
+as $$
+  select id, similarity from (
+    select j.id, 1 - (j.embedding::halfvec(1024) <=> query_embedding::halfvec(1024)) as similarity
+    from job j
+    where j.embedding is not null
+      and not j.is_closed
+      and (
+        career_filter = ''
+        or (career_filter = '신입' and j.career like '0%')
+        or (career_filter = '경력' and j.career not like '0%')
+      )
+      and (
+        cardinality(location_terms) = 0
+        or exists (select 1 from unnest(location_terms) t where j.address ilike '%' || t || '%')
+      )
+    order by j.embedding::halfvec(1024) <=> query_embedding::halfvec(1024)
+    limit least(greatest(match_count, 1), 50)
+  ) found
+  order by similarity desc;
+$$;
+
+revoke execute on function match_jobs(vector, int, text, text[]) from public, anon, authenticated;
+grant execute on function match_jobs(vector, int, text, text[]) to service_role;
+
+-- =============================================================
+-- 27. 챗봇 "직무 준비" 공부 계획 + 자격증 시험 일정 — 2026-11-04 추가
+-- =============================================================
+-- 챗봇에 "백엔드 개발자가 되고 싶은데 뭘 해야 해?"라고 물으면 그 직무 공고들이 공통으로 요구하는 기술·자격증을 집계해
+-- 버튼으로 보여주고, 고른 항목으로 공부 계획(learning_todo)을 만들어 캘린더에 넣는다. 자격증은 사용자가 입력한 시험 접수·시험일도 캘린더에 넣고
+-- 그 전에 공부가 끝나게 배치한다(frontend/api/chat.py, frontend/src/studySchedule.js).
+-- 목표기업(공고) 없이 만드는 계획이라 learning_todo.job_id를 비울 수 있게 하고, 계획 단위(study_plan)로 묶는다.
+
+-- ① 공부 계획 — 공부할 요일·공휴일 제외 여부는 밀린 학습 자동 미루기(learningCatchUp.js)가 같은 규칙으로 다시 배치하려고 저장한다.
+create table if not exists study_plan (
+  id            bigint generated always as identity primary key,
+  user_id       uuid not null references "user"(id) on delete cascade,
+  goal          text not null,                              -- 목표 직무 (예: "백엔드 개발자")
+  weekdays      smallint[] not null default '{1,2,3,4,5}',  -- 공부하는 요일, 0 = 일요일 ~ 6 = 토요일
+  skip_holidays boolean not null default true,
+  created_at    timestamptz not null default now()
+);
+
+alter table study_plan enable row level security;
+
+drop policy if exists "study_plan_all_own" on study_plan;
+create policy "study_plan_all_own" on study_plan
+  for all using (auth.uid() = user_id) with check (auth.uid() = user_id);
+
+-- ② 할 일은 목표기업(job_id) 또는 공부 계획(study_plan_id) 중 하나에 속한다. 계획을 지우면 할 일·캘린더 일정이 같이 지워진다.
+alter table learning_todo alter column job_id drop not null;
+alter table learning_todo add column if not exists study_plan_id bigint references study_plan(id) on delete cascade;
+do $$ begin
+  alter table learning_todo add constraint learning_todo_has_owner check (job_id is not null or study_plan_id is not null);
+exception when duplicate_object then null; end $$;
+create index if not exists learning_todo_study_plan_idx on learning_todo (study_plan_id);
+
+-- ③ 시험 접수·시험일 일정은 할 일이 아니라서(learning_todo_id 없음) 계획에 직접 연결한다 — 계획을 지우면 같이 지워진다.
+alter table calendar_event add column if not exists study_plan_id bigint references study_plan(id) on delete cascade;
+create index if not exists calendar_event_study_plan_idx on calendar_event (study_plan_id);
+
+-- ④ 연결 칸이 남의 계획·할 일을 가리키지 못하게(24번에서 이력서 연결 테이블로 겪은 것과 같은 구멍) 쓰기 조건을 강화한다.
+drop policy if exists "learning_todo_all_own" on learning_todo;
+create policy "learning_todo_all_own" on learning_todo
+  for all using (auth.uid() = user_id)
+  with check (
+    auth.uid() = user_id
+    and (study_plan_id is null or exists (select 1 from study_plan p where p.id = study_plan_id and p.user_id = auth.uid()))
+  );
+
+drop policy if exists "calendar_event_all_own" on calendar_event;
+create policy "calendar_event_all_own" on calendar_event
+  for all using (auth.uid() = user_id)
+  with check (
+    auth.uid() = user_id
+    and (study_plan_id is null or exists (select 1 from study_plan p where p.id = study_plan_id and p.user_id = auth.uid()))
+    and (learning_todo_id is null or exists (select 1 from learning_todo t where t.id = learning_todo_id and t.user_id = auth.uid()))
+  );
+
+-- 자격증 시험 접수일·시험일은 별도 테이블 없이 사용자가 입력 칸에 직접 넣고(시행 기관 공지 확인), 그 날짜가 ③의 시험 일정이 된다
+-- (2026-11-04 사용자 결정 — 공식 일정 DB·Q-Net API 연동은 나중에 필요하면).
+
+-- ⑤ 챗봇 답변에 붙는 버튼/입력 칸(직무 준비 항목 선택, 공부 시간 입력, 만든 계획 요약) — 채팅 기록을 다시 열어도 보이게 저장.
+alter table chat_message add column if not exists widget jsonb;
+
+-- =============================================================
+-- 28. 캘린더 할 일(체크리스트) — 2026-11-04 추가
+-- =============================================================
+-- 구글 캘린더의 Tasks처럼, 시간이 정해진 "일정"(calendar_event)과 별개로 날짜에 붙는 "할 일"을 체크로 완료한다.
+-- 시간은 선택(비우면 그날 하루 할 일), 메모(details)도 선택. 추천학습 할 일(learning_todo)과 달리 사용자가 직접 만든 것만 담는다.
+-- 캘린더(Calendar.jsx)와 체크리스트(TodayChecklist.jsx)가 본인 것만(RLS) 직접 조회/추가/체크/삭제한다. 이 테이블이 없어도 캘린더의 다른 기능은 동작.
+create table if not exists calendar_task (
+  id           bigint generated always as identity primary key,
+  user_id      uuid not null references "user"(id) on delete cascade,
+  task_date    date not null,
+  due_time     time,
+  title        text not null,
+  details      text,
+  is_completed boolean not null default false,
+  completed_at timestamptz,
+  created_at   timestamptz not null default now()
+);
+
+create index if not exists calendar_task_user_date_idx on calendar_task (user_id, task_date);
+
+alter table calendar_task enable row level security;
+
+drop policy if exists "calendar_task_all_own" on calendar_task;
+create policy "calendar_task_all_own" on calendar_task
+  for all using (auth.uid() = user_id) with check (auth.uid() = user_id);
+
+-- =============================================================
+-- 29. 비교분석 "공부 계획 세우기" — 2026-11-04 추가
+-- =============================================================
+-- 비교분석의 "이러한 학습을 추천해요" 목록에서 부족한 기술을 누르면, 체크 대신 그 기술의 공부 계획을 세운다(챗봇 직무 준비와 같은
+-- 계획 생성기 — frontend/api/chat.py create_study_plan). 계획은 그 공고·그 기술 단위라 study_plan에 공고(job_id)와 기술 이름(item_name)을
+-- 남기고, "공부계획" 화면에 보여줄 계획 설명(overview)과 할 일별 자세한 설명(learning_todo.detail)을 저장한다.
+-- learning_todo.job_id는 비워 둔다(채우면 추천학습 재생성이 그 공고 할 일을 통째로 지울 때 같이 지워짐). 목표기업을 삭제하면
+-- core.py가 이 공고의 계획을 지우고, 할 일·캘린더 일정은 27번 cascade로 따라 지워진다. 공고 자체가 지워져도 cascade.
+alter table study_plan add column if not exists job_id bigint references job(id) on delete cascade;
+alter table study_plan add column if not exists item_name text;
+alter table study_plan add column if not exists overview text;
+create index if not exists study_plan_user_job_idx on study_plan (user_id, job_id);
+
+alter table learning_todo add column if not exists detail text;
+
+-- =============================================================
+-- 30. 비교분석 코멘트(roadmap_summary) 본인 삭제 허용 — 2026-11-02 추가 (작성 당시 25번 — 조원의 25~29번과 합치며 30번으로)
+-- ======================================================

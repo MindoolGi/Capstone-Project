@@ -83,5 +83,19 @@
      {"role": "user", "text": "안녕"},
      {"role": "ai", "text": "안녕하세요! 무엇을 도와드릴까요?"}
    ],
-   "reference_detail": []}
+   "reference_detail": []},
+  {"id": "semantic-01", "category": "job_search", "question": "데이터를 분석해서 서비스 개선 방향을 제안하는 일 하고 싶어. 공고 찾아줘",
+   "reference_search": {"career": "", "location": ""}},
+  {"id": "semantic-02", "category": "job_search", "question": "서버가 안 죽게 관리하고 배포를 자동화하는 일 공고 있어?",
+   "reference_search": {"career": "", "location": ""}},
+  {"id": "semantic-03", "category": "job_search", "question": "회사 내부 업무를 자동화하는 프로그램 만드는 일 찾아줘",
+   "reference_search": {"career": "", "location": ""}},
+  {"id": "semantic-04", "category": "job_search", "question": "사람들이 쓰는 앱 화면을 직접 만드는 일 하고 싶어",
+   "reference_search": {"career": "", "location": ""}},
+  {"id": "semantic-05", "category": "job_search", "question": "해킹이나 보안 취약점을 찾아서 막는 일 공고 보여줘",
+   "reference_search": {"career": "", "location": ""}},
+  {"id": "semantic-06", "category": "job_search", "question": "고객이 겪는 기술 문제를 해결해주는 일 하고 싶은데 공고 있어?",
+   "reference_search": {"career": "", "location": ""}},
+  {"id": "semantic-07", "category": "job_search", "question": "서울에서 신입으로 데이터 정리해서 리포트 만드는 일 찾아줘",
+   "reference_search": {"career": "신입", "location": "서울"}}
 ]

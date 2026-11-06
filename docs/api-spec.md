@@ -170,6 +170,8 @@ access_token>` 헤더가 필요하다(명시된 예외 없음).
 | Method | Path | 파일 | 로컬 포트 |
 |---|---|---|---|
 | POST | `/api/chat` | `chat.py` | 8000 |
+| POST | `/api/chat/study/setup` | `chat.py` | 8000 |
+| POST | `/api/chat/study/plan` | `chat.py` | 8000 |
 | POST | `/api/roadmap` | `roadmap.py` | 8001 |
 | POST | `/api/roadmap/learning` | `roadmap.py` | 8001 |
 | POST | `/api/roadmap/stream` | `roadmap.py` | 8001 |
@@ -196,6 +198,34 @@ AI 챗봇 — 취업 컨설턴트 역할. 채용공고 질문이면 Gemini가 `s
   `matchedSkills`는 그 공고의 요구 기술과 로그인한 사용자의 `usertech`가 겹치는 실제 기술명
   (숫자 적합도 점수 아님 — CLAUDE.md 6번). `companyTags`는 `job.company_tags`(원티드 원본) 그대로.
   `search_jobs`를 호출하지 않은 답변(일반 상담)이면 `jobs`는 빈 배열.
+- `widget`(2026-11-04): "OO가 되고 싶은데 뭘 준비해야 해?"면 Gemini가 `analyze_role_requirements`로 그 직무 공고(제목 키워드 최대
+  100건 + 벡터 검색 최대 50건)의 `jobtech`와 자격 요건·우대 사항 속 자격증 이름을 공고 수로 세고, 사용자가 이미 가진 것은 뺀다.
+  응답 `widget = { type: "role_options", goal, sampleSize, items: [{ kind: "tech"|"cert", name, count }], owned }` — 화면에 고를 수
+  있는 버튼으로 그린다. `count`는 그 항목이 적힌 공고 수(실제 집계, 예측 점수 아님). 없으면 `null`.
+
+### `POST /api/chat/study/setup` (직무 준비 — 공부 시간·시험 일정 묻기, 2026-11-04)
+
+요청: `{ "goal": "백엔드 개발자", "items": [{ "kind": "tech"|"cert", "name": "..." }] }` (최대 8개, 중복 제거)
+응답: `{ "answer": "...", "widget": { type: "study_setup", goal, items } }`
+- Gemini도 DB도 쓰지 않는다(정리한 항목 + 정해진 안내 문구). 자격증이 있으면 "시행 기관 공지에서 원서접수일과 시험일을 확인해
+  입력해 달라"고 안내하고, 화면 입력 칸에서 사용자가 원서접수 시작/마감·시험일·합격 발표를 직접 넣는다(전부 선택).
+  챗봇이 시험 날짜를 말하거나 지어내지 않는다(2026-11-04 사용자 결정).
+
+### `POST /api/chat/study/plan` (직무 준비 — 공부 계획 생성·저장, 2026-11-04)
+
+요청: `{ goal, items: [{ kind, name, deadline?: "YYYY-MM-DD", availableDays?: n }], weekdays: [0~6], skipHolidays, startTime: "HH:MM", endTime?: "HH:MM", jobId?: n }`
+응답: `{ goal, planId, overviews: { 항목 이름: 계획 설명 }, todos: [{ id, itemName, kind, stage, content, detail?, stepOrder }] }`
+- `jobId`(선택, 2026-11-04): 비교분석의 "공부 계획 세우기" — 그 공고의 부족한 기술 **하나**(`items` 1개, 아니면 400)로 계획을 세운다.
+  서버가 공고의 주요 업무·자격 요건·우대 사항을 프롬프트에 넣어 계획 설명이 공고와 이어지게 하고, 계획 이름(`goal`)은 "회사 · 공고"로 바꾼다.
+  `study_plan`에 `job_id`·`item_name`·`overview`를 저장하고, 같은 공고·같은 기술의 예전 계획은 새 계획 저장 후 지운다(교체, 할 일·일정 cascade).
+  할 일의 `job_id`는 비워 둔다(추천학습 재생성에 휘말리지 않게). 없는 공고 404, 29번 미적용 503.
+- `detail`(2026-11-04): 할 일마다 Gemini가 쓴 자세한 설명(무엇을 어떤 순서로, 끝나면 무엇이 남는지) — `learning_todo.detail`(29번)에 저장,
+  칸이 없는 DB면 설명만 빼고 저장한다.
+- Gemini가 항목마다 단계별 할 일(앞에 "(3일)" 기간)을 만들고, 시험이 있는 자격증은 `availableDays` 안에 끝나게 분량을 맞춘다.
+  모델이 빠뜨린 항목은 기본 할 일로 채운다. `study_plan` 1행 + `learning_todo` 여러 행(`study_plan_id`, `job_id` 없음)을 service_role로 저장.
+- **날짜 배치·캘린더 저장은 프론트**(`src/studySchedule.js`, 공휴일 데이터가 프론트에 있음)가 한다 — 시험이 빠른 항목부터, 공부일이
+  모자라면 기간을 줄여 시험 전날까지. 사용자가 입력한 시험 접수·시험·합격 발표도 `calendar_event`(`study_plan_id`)로 넣는다.
+- 400: 항목/요일 없음, 시간 형식 오류. 503: `study_plan` 테이블 없음(docs/supabase_schema.sql 27번 미적용).
 
 ### `POST /api/roadmap` (로드맵 생성)
 

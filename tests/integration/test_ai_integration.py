@@ -271,6 +271,8 @@ def test_챗봇이_DB의_내_스펙을_읽고_실제_공고를_조건대로_검�
         return SimpleNamespace(text="서울 신입 백엔드 공고를 찾았어요.", automatic_function_calling_history=[])
 
     monkeypatch.setattr(chat, "_generate_content", fake_generate)
+    # 질문 임베딩도 가짜(고정 벡터) — 벡터 검색 결과도 실제 DB의 match_jobs가 신입·서울 조건으로 거르는지 아래에서 같이 확인
+    monkeypatch.setattr(chat, "_embed_query", lambda text: [1.0] + [0.0] * (chat.EMBED_DIM - 1))
     res = chat_client.post("/api/chat", headers=a.headers, json={"message": "서울 신입 백엔드 공고 3개", "history": []})
     cards = res.json()["jobs"]
 

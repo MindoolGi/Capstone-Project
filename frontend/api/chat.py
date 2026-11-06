@@ -58,6 +58,18 @@ DEFAULT_JOBS = 5     # 사용자가 개수를 말하지 않았을 때 보여줄 
 MAX_HISTORY = 20     # Gemini에 넘길 이전 대화 수 (너무 길면 토큰 낭비)
 MAX_CARD_LISTS = 3   # 시스템 프롬프트에 알려줄 "이전에 화면에 보여준 공고 카드" 목록 수(최근 답변부터)
 
+# 공고 벡터 검색(RAG 2단계, 2026-11-03) — job.embedding은 Claude Code Files/backfill_job_embedding.py가 같은 모델·차원으로
+# 채운다(공고 쪽은 RETRIEVAL_DOCUMENT, 질문 쪽은 RETRIEVAL_QUERY). 이 값보다 덜 비슷한 공고는 버린다 — 벡터 검색은
+# 무관한 공고라도 "가장 가까운 순"으로 항상 뭔가를 돌려줘서, 기준이 없으면 "적더라도 진짜 관련 공고만"(2026-10-14
+# 사용자 결정)이 깨진다.
+EMBED_MODEL = "gemini-embedding-001"
+EMBED_DIM = 1024
+# 2026-11-04 전체 백필 후 실제 질문으로 보정: 관련 공고가 있는 질문 6개는 상위 30위까지 0.653~0.735(거의 다 맞는 공고),
+# "부산 신입 백엔드"에서 따라 나온 무관한 공고(사업기획·CS 접수)는 0.568~0.588. 점수만으로 완벽히 갈리진 않는다 —
+# "소 키우는 일"에 "자산관리 팀장"이 0.684로 1위였다(맞는 공고가 거의 없는 질문). 그런 건 키워드 결과와 합칠 때 순위로 밀린다.
+VECTOR_MIN_SIMILARITY = 0.65
+RRF_K = 60  # 키워드·벡터 두 순위를 합칠 때(Reciprocal Rank Fusion) 쓰는 표준 상수
+
 # search_jobs(keywords, career, location)는 Gemini가 함수 시그니처를 그대로 보고 호출하는
 # 함수라 uid 같은 추가 인자를 몰래 끼워 넣을 수 없다(Gemini가 그 인자까지 채우려고 시도해서
 # 스키마가 깨짐) — 그래서 "이번 요청의 uid/보유 기술"과 "방금 search_jobs가 찾은 공고 원본
@@ -65,6 +77,8 @@ MAX_CARD_LISTS = 3   # 시스템 프롬프트에 알려줄 "이전에 화면에 
 # 안 섞임) 전역 변수를 직접 쓰는 것보다 안전하다.
 _request_ctx: contextvars.ContextVar[dict] = contextvars.ContextVar("_request_ctx", default={})
 _last_jobs: contextvars.ContextVar[list] = contextvars.ContextVar("_last_jobs", default=[])
+# analyze_role_requirements가 만든 "직무 준비 항목 선택" 버튼 데이터 — 답변 아래에 버튼으로 그린다(없으면 None)
+_last_widget: contextvars.ContextVar[Optional[dict]] = contextvars.ContextVar("_last_widget", default=None)
 
 
 def _require_env(name: str, fallback: Optional[str] = None) -> str:
@@ -231,6 +245,8 @@ IT 직무 취업을 준비하는 사용자의 질문에 친절하고 구체적�
 - keywords에는 공고 제목에 들어갈 법한 표현을 여러 개 넣으세요.
   띄어쓰기 변형과 영문 표기를 함께 넣으면 좋습니다.
   예) 네트워크엔지니어 → ["네트워크", "Network", "인프라"]
+- query에는 사용자가 원하는 일을 한 문장으로 풀어 쓰세요. 제목에 직무명이 없는 공고도 업무 내용으로 찾습니다.
+  예) "데이터로 서비스 개선하는 일 하고 싶어" → query="데이터를 분석해서 서비스 개선 방향을 제안하는 일"
 - career(신입/경력)와 location(지역)은 사용자가 대화 중에 직접 말한 경우에만 채우세요. 말하지 않은
   조건을 프로필 등으로 추측해서 넣으면 검색 범위가 좁아져 공고가 안 나옵니다.
 - "나한테 맞는 공고", "내 기술로 갈 수 있는 곳" 처럼 조건을 직접 안 알려줘도, 아래 [사용자 프로필]에
@@ -260,8 +276,18 @@ IT 직무 취업을 준비하는 사용자의 질문에 친절하고 구체적�
   비교해 갖춘 것과 부족한 것을 말하세요. 프로필에 없는 경험을 갖췄다고 가정하지 마세요.
 - 이때는 카드가 따로 표시되지 않으니 텍스트로 답하되, 원문을 길게 옮겨 적지 말고 질문에 필요한 핵심만 쓰세요.
 
+[직무 준비 상담]
+- 사용자가 "OO가 되고 싶어", "OO 직무로 취업하려면 뭘 해야 해?", "OO에 필요한 스펙·자격증 알려줘"처럼 목표 직무를 말하며
+  무엇을 준비할지 물으면 analyze_role_requirements를 호출하세요. keywords는 search_jobs와 같은 규칙으로, query에는 그 직무가
+  하는 일을 한 문장으로 쓰세요. 공고 자체를 찾아달라는 요청이면 search_jobs를 쓰세요.
+- 돌려받은 집계만 근거로 2~3문장으로 답하세요: 그 직무 공고 몇 건(sampleSize)을 살펴봤는지, 가장 많이 적혀 있던 것 2~3개,
+  owned에 있는 이미 갖춘 항목은 뺐다는 것. 집계에 없는 기술·자격증을 필요하다고 덧붙이지 마세요.
+- 항목 전체는 화면에 고를 수 있는 버튼으로 따로 보여주니 텍스트로 나열하지 마세요. 마지막은 "아래에서 준비하고 싶은 항목을
+  골라 '선택 완료'를 누르면 공부 계획을 같이 짜 드릴게요."처럼 안내하세요.
+- sampleSize가 0이거나 techs·certificates가 모두 비었으면 공고에서 공통 항목을 찾지 못했다고 말하고 다른 직무 이름을 물어보세요.
+
 [일반 상담]
-- 직무 설명, 준비 방법, 필요한 기술·자격증 같은 질문은 함수 없이 컨설턴트로서 답하세요.
+- 직무가 하는 일, 포트폴리오·면접 준비 방법, 특정 자격증이 도움이 되는지 같은 일반 질문은 함수 없이 컨설턴트로서 답하세요.
 - "내가 가진 기술로 뭘 더 준비해야 해?", "내 경력 요약해줘" 같이 **사용자 자신**에 대한 질문은
   아래 [사용자 프로필]만 근거로 답하세요 — 프로필에 없는 내용(모르는 기술/자격증/경력)은
   있다고 지어내지 말고, 정보가 부족하면 "경력 수정에서 등록해보라"고 안내하세요.
@@ -465,6 +491,19 @@ def _clean_keyword(keyword: str) -> str:
     return re.sub(r"\s+", "%", keyword)
 
 
+# 직무 접미사만 있는 검색어 — Gemini가 ["기술지원", "고객지원", "엔지니어"]처럼 끼워 넣으면 "엔지니어"가 들어간
+# 모든 제목(머신러닝 엔지니어, 백엔드 엔지니어…)이 걸려서, 다른 검색어가 있을 땐 뺀다 (2026-11-04 RAGAS에서 발견).
+_GENERIC_TITLE_WORDS = {
+    "엔지니어", "개발자", "관리자", "담당자", "매니저", "디자이너", "기획자", "운영자", "채용", "공고", "직무",
+    "engineer", "developer", "manager", "designer",
+}
+
+
+def _drop_generic_keywords(cleaned: list[str]) -> list[str]:
+    specific = [kw for kw in cleaned if kw.replace("%", " ").strip().lower() not in _GENERIC_TITLE_WORDS]
+    return specific or cleaned
+
+
 # job.address는 "서울 강남구 …"/"서울특별시 …"/"경기도 …" 말고도 "성남시 분당구 …"처럼 도 이름 없이
 # 시로만 시작하는 경우가 있어서, 넓은 지역명은 주소에 실제로 쓰이는 이름들로 펼쳐서 찾는다.
 _GYEONGGI_CITIES = [
@@ -519,10 +558,64 @@ def _query_jobs(keywords: list, career: str, locations: list, limit: int) -> lis
     return query.order("id", desc=True).limit(limit).execute().data or []
 
 
+def _embed_query(text: str) -> list[float]:
+    response = _gemini(MAIN_TIMEOUT_MS).models.embed_content(
+        model=EMBED_MODEL,
+        contents=text[:2000],
+        config=types.EmbedContentConfig(output_dimensionality=EMBED_DIM, task_type="RETRIEVAL_QUERY"),
+    )
+    return response.embeddings[0].values
+
+
+def _vector_job_ids(query: str, career: str, locations: list, limit: int) -> list:
+    """질문과 뜻이 가까운 공고 id(가까운 순). 제목에 검색어가 없어도 업무·자격 요건 내용이 비슷하면 찾는다.
+
+    job.embedding 컬럼/match_jobs 함수가 아직 없거나(docs/supabase_schema.sql 25번 미적용), 임베딩이 한도(429) 등으로
+    실패하면 []를 돌려준다 — 그러면 예전처럼 키워드 검색 결과만으로 답한다.
+    """
+    try:
+        rows = (
+            _db()
+            .rpc(
+                "match_jobs",
+                {
+                    "query_embedding": _embed_query(query),
+                    "match_count": limit,
+                    "career_filter": career if career in ("신입", "경력") else "",
+                    "location_terms": locations,
+                },
+            )
+            .execute()
+            .data
+            or []
+        )
+    except Exception as e:
+        print(f"[벡터 검색 실패 — 키워드 검색 결과만 사용] {type(e).__name__}: {e}")
+        return []
+    return [row["id"] for row in rows if row["similarity"] >= VECTOR_MIN_SIMILARITY]
+
+
+def _rrf_merge(*rankings: list) -> list:
+    """여러 순위 목록을 Reciprocal Rank Fusion으로 합친다 — 양쪽에 다 나온 공고가 위로 오고, 점수가 같으면 먼저
+    나온 목록(키워드 결과) 순서를 따른다. 키워드 결과(최신순)와 벡터 결과(유사도)는 점수 척도가 달라서 순위만 쓴다."""
+    scores: dict = {}
+    for ids in rankings:
+        for rank, job_id in enumerate(ids):
+            scores[job_id] = scores.get(job_id, 0.0) + 1 / (RRF_K + rank + 1)
+    return sorted(scores, key=lambda job_id: -scores[job_id])
+
+
+def _fetch_jobs(ids: list) -> list:
+    return _db().table("job").select(JOB_COLUMNS).in_("id", ids).execute().data or []
+
+
 # career/location/count에 기본값을 둔다 — 전부 필수 인자였을 땐 Gemini가 career/location을 빼고 부르면 함수 호출
 # 자체가 실패해서 카드 없이 "신입/경력, 지역을 알려달라"고 되묻는 일이 있었다(2026-10-28 실제 대화 테스트 중 발견).
-def search_jobs(keywords: list[str], career: str = "", location: str = "", count: int = DEFAULT_JOBS) -> dict:
-    """채용공고 DB에서 진행 중인 공고를 검색한다.
+# query는 맨 뒤에 둔다 — 기존 호출(테스트 등)이 앞의 인자들을 순서대로 넘기고 있어서.
+def search_jobs(
+    keywords: list[str], career: str = "", location: str = "", count: int = DEFAULT_JOBS, query: str = ""
+) -> dict:
+    """채용공고 DB에서 진행 중인 공고를 검색한다. 제목 키워드 검색과 내용(업무·자격 요건) 의미 검색을 함께 한다.
 
     Args:
         keywords: 공고 제목에서 찾을 검색어 목록. 하나라도 포함되면 결과에 들어간다.
@@ -533,16 +626,28 @@ def search_jobs(keywords: list[str], career: str = "", location: str = "", count
             사용자가 직접 말한 경우에만 넣고, 말하지 않았으면 빈 문자열 "".
         count: 보여줄 공고 개수(1~10). 사용자가 "3개만"처럼 개수를 말하면 그 숫자, 말하지
             않았으면 5.
+        query: 사용자가 원하는 일을 설명하는 한국어 문장 한 개. 공고의 업무·자격 요건 내용과 비교하는 데 쓴다.
+            지역·신입/경력·개수는 빼고 일의 내용만. 예: "데이터를 분석해서 서비스 개선 방향을 제안하는 일"
 
     Returns:
         count(찾은 개수)와 jobs(공고 목록: company, title, career, location, due_date, skills, url).
     """
-    cleaned = [kw for kw in (_clean_keyword(k) for k in keywords) if kw]
-    if not cleaned:
+    cleaned = _drop_generic_keywords([kw for kw in (_clean_keyword(k) for k in keywords) if kw])
+    # query를 안 넘겼으면 검색어로 대신한다(와일드카드는 공백으로)
+    query = (query or "").strip() or " ".join(kw.replace("%", " ") for kw in cleaned).strip()
+    if not cleaned and not query:
         _last_jobs.set([])
         return {"count": 0, "jobs": []}
 
-    rows = _query_jobs(cleaned, career, _split_locations(location), MAX_JOBS)
+    locations = _split_locations(location)
+    keyword_rows = _query_jobs(cleaned, career, locations, MAX_JOBS) if cleaned else []
+    vector_ids = _vector_job_ids(query, career, locations, MAX_JOBS)
+    by_id = {row["id"]: row for row in keyword_rows}
+    missing = [job_id for job_id in vector_ids if job_id not in by_id]
+    if missing:
+        by_id.update({row["id"]: row for row in _fetch_jobs(missing)})
+    order = _rrf_merge([row["id"] for row in keyword_rows], vector_ids)[:MAX_JOBS]
+    rows = [by_id[job_id] for job_id in order if job_id in by_id]
 
     my_tech_names = _request_ctx.get().get("userTechNames", set())
 
@@ -696,6 +801,427 @@ def get_job_detail(job_id: int) -> dict:
 
 
 # ---------------------------------------------------------------------------
+# 1-2. 직무 준비 (2026-11-04) — "백엔드 개발자가 되고 싶은데 뭘 해야 해?"에, 그 직무 공고들이 공통으로 요구하는 기술·자격증을
+#      실제 공고에서 세어서 돌려준다. 이미 가진 것은 빼고, 화면엔 골라서 공부 계획을 만들 수 있는 버튼으로 보여준다.
+#      "N건 중 M건에 적혀 있다"는 공고를 센 사실이라 CLAUDE.md 6번(근거 없는 점수 비노출)과 부딪히지 않는다.
+# ---------------------------------------------------------------------------
+ROLE_SAMPLE_KEYWORD = 100   # 제목 키워드로 가져올 공고 수(최신순)
+ROLE_SAMPLE_VECTOR = 50     # 업무 내용(벡터 검색)으로 더 가져올 공고 수 — match_jobs 최대치
+ROLE_MAX_TECHS = 8
+ROLE_MAX_CERTS = 6
+ROLE_MIN_TECH_SHARE = 0.10  # 살펴본 공고의 10% 이상에 적힌 기술만 "공통"으로 본다
+ROLE_COLUMNS = "id, title, description, raw->job->detail, jobtech(techstack(name))"
+
+# 공고 본문에서 자격증 이름 찾기 — 이름이 정해진 것(영문 약어 등)은 목록으로, "OO기사"·"OO관리사"처럼 이름 규칙이 있는 건
+# 끝말로 찾는다. 자격 요건·우대 사항 구간만 본다(회사 소개·복지 문구가 걸려서 22%가 오매칭된 jobtech 보정의 교훈).
+_KNOWN_CERTS = [
+    ("SQLD", r"SQLD|SQL\s*개발자"),
+    ("SQLP", r"SQLP|SQL\s*전문가"),
+    ("ADsP", r"ADsP|데이터\s*분석\s*준전문가"),
+    ("ADP", r"(?<![A-Za-z])ADP(?![A-Za-z])|데이터\s*분석\s*전문가"),
+    ("CCNA", r"CCNA"),
+    ("CCNP", r"CCNP"),
+    ("CCIE", r"CCIE"),
+    ("AWS 자격증", r"AWS\s*(?:Certified|자격|SAA|SAP|DVA|SOA|솔루션즈?\s*아키텍트)"),
+    ("CKA", r"(?<![A-Za-z])CKA(?![A-Za-z])"),
+    ("CKAD", r"(?<![A-Za-z])CKAD(?![A-Za-z])"),
+    ("RHCSA", r"RHCSA"),
+    ("RHCE", r"(?<![A-Za-z])RHCE(?![A-Za-z])"),
+    ("LPIC", r"LPIC"),
+    ("리눅스마스터", r"리눅스\s*마스터"),
+    ("CISSP", r"CISSP"),
+    ("CISA", r"(?<![A-Za-z])CISA(?![A-Za-z])"),
+    ("PMP", r"(?<![A-Za-z])PMP(?![A-Za-z])"),
+    ("컴퓨터활용능력", r"컴퓨터\s*활용\s*능력|컴활"),
+    ("전산회계", r"전산\s*회계"),
+    ("전산세무", r"전산\s*세무"),
+    ("한국사능력검정시험", r"한국사\s*능력\s*검정|한국사\s*자격"),
+    ("GTQ", r"(?<![A-Za-z])GTQ(?![A-Za-z])"),
+    ("MOS", r"(?<![A-Za-z])MOS(?![A-Za-z])"),
+    ("TOEIC", r"TOEIC|토익"),
+    ("OPIc", r"OPIc|오픽"),
+    ("TOEFL", r"TOEFL|토플"),
+    ("JLPT", r"JLPT"),
+    ("HSK", r"(?<![A-Za-z])HSK(?![A-Za-z])"),
+]
+_KNOWN_CERT_PATTERNS = [(name, re.compile(pattern, re.IGNORECASE)) for name, pattern in _KNOWN_CERTS]
+# 끝말 뒤에 이런 글자가 오면 자격증이 아니다: 관리사원, 기사님, 회계사무소, 분석사업 …
+_CERT_SUFFIX = re.compile(
+    r"([가-힣A-Za-z0-9]{2,15}?)\s?(기술사|산업기사|기능장|기능사|기사|관리사|분석사|회계사|세무사|노무사)(?![원님단들업무])"
+)
+_CERT_PREFIX_NOISE = re.compile(r"^(?:우대|관련|자격증|자격|소지|보유|및|또는|등|필수|국가|공인)+")
+_NOT_CERTS = {
+    "운전기사", "배송기사", "택배기사", "설치기사", "수리기사", "방문기사", "현장기사", "서비스기사", "출동기사",
+    "관련기사", "보도기사", "신문기사", "뉴스기사",
+}
+
+
+def extract_certificates(text: str) -> set[str]:
+    """공고 글에서 자격증 이름을 찾는다(공백 없는 표준 이름). 공고에 실제로 적힌 것만 — 모델이 지어낸 이름이 끼어들 수 없다."""
+    text = (text or "").replace("(산업)기사", "기사")
+    found = {name for name, pattern in _KNOWN_CERT_PATTERNS if pattern.search(text)}
+    for match in _CERT_SUFFIX.finditer(text):
+        prefix = _CERT_PREFIX_NOISE.sub("", match.group(1))
+        name = prefix + match.group(2)
+        if len(prefix) >= 2 and name not in _NOT_CERTS:
+            found.add(name)
+    return found
+
+
+def _tech_key(name: str) -> str:
+    # "Node.js"/"nodejs", "Spring Boot"/"springboot"를 같게 본다(roadmap.py의 기술명 비교와 같은 규칙)
+    return re.sub(r"[\s.\-_]", "", (name or "").lower())
+
+
+def _cert_key(name: str) -> str:
+    return re.sub(r"\s+", "", name or "").lower()
+
+
+def aggregate_role_requirements(rows: list, owned_techs: set, owned_certs: set) -> dict:
+    """공고 행들 → 공통 요구 기술·자격증(공고 수 많은 순)과 이미 가진 것.
+
+    owned_techs/owned_certs: _tech_key/_cert_key로 바꾼 내 보유 기술·자격증.
+    한 공고에 같은 이름이 여러 번 나와도 한 번으로 센다(공고 수를 세는 것).
+    """
+    tech_counts: dict = {}
+    cert_counts: dict = {}
+    for row in rows:
+        names = {jt["techstack"]["name"] for jt in (row.get("jobtech") or []) if jt.get("techstack")}
+        for name in names:
+            tech_counts[name] = tech_counts.get(name, 0) + 1
+        sections = job_sections(row)
+        text = "\n".join(sections.get(label, "") for label in ("자격 요건", "우대 사항"))
+        for name in extract_certificates(text):
+            cert_counts[name] = cert_counts.get(name, 0) + 1
+
+    sample = len(rows)
+    min_tech = max(2, round(sample * ROLE_MIN_TECH_SHARE)) if sample >= 10 else 1
+    min_cert = 2 if sample >= 10 else 1
+    owned = []
+
+    def pick(counts: dict, minimum: int, limit: int, key, owned_keys: set) -> list:
+        items = []
+        for name, count in sorted(counts.items(), key=lambda kv: (-kv[1], kv[0])):
+            if count < minimum:
+                break
+            if key(name) in owned_keys:
+                owned.append(name)
+                continue
+            if len(items) < limit:
+                items.append({"name": name, "count": count})
+        return items
+
+    techs = pick(tech_counts, min_tech, ROLE_MAX_TECHS, _tech_key, owned_techs)
+    certs = pick(cert_counts, min_cert, ROLE_MAX_CERTS, _cert_key, owned_certs)
+    return {"sampleSize": sample, "techs": techs, "certificates": certs, "owned": owned}
+
+
+def _owned_cert_keys(uid: Optional[str]) -> set:
+    if not uid:
+        return set()
+    rows = _db().table("usercertificate").select("certificate(name)").eq("user_id", uid).execute().data or []
+    names = [r["certificate"]["name"] for r in rows if r.get("certificate")]
+    # "SQL 개발자"로 등록했어도 공고 쪽 표준 이름 "SQLD"와 같게 보도록 같은 규칙으로 한 번 더 읽는다
+    keys = {_cert_key(n) for n in names}
+    for name in names:
+        keys |= {_cert_key(c) for c in extract_certificates(name)}
+    return keys
+
+
+def _role_job_rows(keywords: list, query: str) -> list:
+    ids = []
+    if keywords:
+        ids = [
+            row["id"]
+            for row in _db().table("job").select("id").eq("is_closed", False)
+            .or_(",".join(f"title.ilike.%{kw}%" for kw in keywords))
+            .order("id", desc=True).limit(ROLE_SAMPLE_KEYWORD).execute().data or []
+        ]
+    if query:
+        ids += [job_id for job_id in _vector_job_ids(query, "", [], ROLE_SAMPLE_VECTOR) if job_id not in ids]
+    if not ids:
+        return []
+    return _db().table("job").select(ROLE_COLUMNS).in_("id", ids).execute().data or []
+
+
+def analyze_role_requirements(role: str, keywords: list[str], query: str = "") -> dict:
+    """사용자가 되고 싶은 직무의 채용공고들을 모아, 공통으로 요구하는 기술과 자격증을 공고 수로 집계한다.
+    사용자가 이미 가진 기술·자격증은 빼고 owned에 따로 담는다.
+
+    Args:
+        role: 목표 직무 이름 (예: "백엔드 개발자", "데이터 분석가")
+        keywords: 그 직무 공고 제목에서 찾을 검색어 목록. search_jobs와 같은 규칙. 예: ["백엔드", "Backend", "서버 개발"]
+        query: 그 직무가 하는 일을 설명하는 한국어 문장 한 개. 예: "서버와 API를 개발하고 운영하는 일"
+
+    Returns:
+        sampleSize(살펴본 공고 수), techs/certificates([{name, count}] — count는 그 항목이 적힌 공고 수, 많은 순),
+        owned(사용자가 이미 가져서 뺀 항목 이름).
+    """
+    ctx = _request_ctx.get()
+    cleaned = _drop_generic_keywords([kw for kw in (_clean_keyword(k) for k in keywords or []) if kw])
+    query = (query or "").strip() or " ".join(kw.replace("%", " ") for kw in cleaned).strip()
+    role = _one_line(role, 40) or _one_line(query, 40)
+    rows = _role_job_rows(cleaned, query) if (cleaned or query) else []
+
+    owned_techs = {_tech_key(n) for n in ctx.get("userTechNames", set())}
+    try:
+        owned_certs = _owned_cert_keys(ctx.get("uid"))
+    except Exception as e:
+        print(f"[보유 자격증 조회 실패 — 빼지 않고 진행] {type(e).__name__}: {e}")
+        owned_certs = set()
+    result = aggregate_role_requirements(rows, owned_techs, owned_certs)
+
+    items = [{"kind": "tech", **t} for t in result["techs"]] + [{"kind": "cert", **c} for c in result["certificates"]]
+    _last_widget.set(
+        {"type": "role_options", "goal": role, "sampleSize": result["sampleSize"], "items": items, "owned": result["owned"]}
+        if items
+        else None
+    )
+    return {"role": role, **result}
+
+
+# ---------------------------------------------------------------------------
+# 1-3. 공부 계획 — 버튼으로 고른 항목 → (공부 시간·자격증 시험 일정 묻기) → 할 일 생성·저장.
+#      자격증 시험 접수일·시험일은 사용자가 시행 기관 공지를 보고 직접 입력한다(2026-11-04 사용자 결정) — 챗봇이 날짜를 지어내지 않게.
+#      날짜 배치·캘린더 저장은 공휴일 데이터가 있는 프론트(src/studySchedule.js)가 한다 — 추천학습의 "캘린더에 넣기"와 같은 구조.
+# ---------------------------------------------------------------------------
+MAX_STUDY_ITEMS = 8
+
+STUDY_PLAN_SYSTEM_PROMPT = """당신은 Future Drive의 취업 컨설턴트 전문가입니다. 목표 직무를 준비하는 사용자가 고른 항목(기술·자격증)마다
+공부 계획을 강의 계획서처럼 단계별로 세우세요.
+
+- 기술은 "학습"(핵심 개념) → "실습"(직접 연습) → "미니 프로젝트"(작은 결과물) 순서로 2~3단계, 단계마다 할 일 1~3개.
+- 자격증은 "개념 정리"(출제 범위 공부) → "기출 풀이"(기출문제 풀고 오답 정리) → "마무리"(모의고사·약점 복습) 순서로 3단계, 단계마다 할 일 1~2개.
+  실기 시험이 따로 있는 자격증이면 "실기 대비" 단계를 하나 더 써도 됩니다.
+- 각 할 일 맨 앞에 소요 기간을 "(3일)"처럼 괄호로 붙이세요. 하루 공부 시간은 [공부 시간]입니다.
+- [공부할 수 있는 날]이 적힌 항목은 할 일 기간을 모두 더한 값이 그 일수를 넘지 않게 하세요 — 시험 전에 끝나야 합니다.
+- 시험 과목명·출제 범위는 확실할 때만 쓰고, 확실하지 않으면 "출제 기준 확인 후 과목별 개념 정리"처럼 일반적으로 쓰세요.
+  특정 교재·강의 이름은 지어내지 마세요. 시험 날짜는 쓰지 마세요(날짜는 따로 넣습니다).
+- 각 할 일(todo)은 20~45자 정도의 짧은 한 문장으로, 끝나면 무언가 만들어지거나 확인할 수 있는 작업으로 쓰세요.
+- 할 일마다 detail에 50~120자로 자세한 설명을 쓰세요: 무엇을 어떤 순서로 하는지, 끝나면 무엇이 남거나 어떻게 확인하는지.
+- 항목마다 overview에 2~3문장으로 계획 설명을 쓰세요: 이 항목이 목표에 왜 필요한지, 계획이 어떤 흐름으로 가는지.
+  [목표 공고]가 주어지면 그 공고의 업무·자격 요건과 연결해서 쓰되, 공고에 없는 내용을 지어내지 마세요.
+- name에는 [고른 항목]의 이름을 글자 그대로, 항목 하나당 계획 하나씩 쓰세요.
+- 반드시 아래 JSON 형식으로만 답하세요 — 다른 설명이나 마크다운 코드 블록 표시 없이 JSON만 출력하세요.
+
+[{"name": "항목 이름", "overview": "계획 설명", "stages": [{"stage": "학습", "todos": [{"todo": "(2일) 할 일1", "detail": "자세한 설명"}, ...]}, ...]}, ...]"""
+
+# 모델이 어떤 항목을 빠뜨렸을 때 넣는 기본 할 일 — 고른 항목이 계획에서 조용히 사라지지 않게
+_FALLBACK_TODOS = {
+    "tech": [("학습", "(2일) {name} 공식 문서로 핵심 개념 정리하기"), ("실습", "(3일) {name}로 작은 예제 직접 만들어 보기")],
+    "cert": [
+        ("개념 정리", "(7일) {name} 출제 기준 확인 후 과목별 개념 정리하기"),
+        ("기출 풀이", "(5일) {name} 기출문제 풀고 오답 노트 만들기"),
+        ("마무리", "(2일) {name} 모의고사로 약점 과목 복습하기"),
+    ],
+}
+
+
+def clean_study_items(items: list) -> list[dict]:
+    """프론트가 보낸 항목 정리 — 이름 공백·길이, 중복(같은 종류·같은 이름) 제거, 최대 MAX_STUDY_ITEMS개."""
+    cleaned, seen = [], set()
+    for item in items:
+        data = item if isinstance(item, dict) else item.model_dump()
+        name = _one_line(data.get("name"), 40)
+        kind = data.get("kind")
+        key = (kind, _cert_key(name))
+        if not name or kind not in ("tech", "cert") or key in seen:
+            continue
+        seen.add(key)
+        cleaned.append({**data, "kind": kind, "name": name})
+    return cleaned[:MAX_STUDY_ITEMS]
+
+
+def study_setup_answer(goal: str, items: list[dict]) -> str:
+    """항목을 고른 뒤 챗봇이 하는 말 — 공부 시간을 묻고, 자격증이 있으면 시험 일정을 입력해 달라고 한다."""
+    names = ", ".join(i["name"] for i in items)
+    lines = [f"좋아요! {goal} 준비로 {names}을(를) 공부 계획에 넣을게요."]
+    certs = [i["name"] for i in items if i["kind"] == "cert"]
+    if certs:
+        lines.append(
+            f"• {', '.join(certs)}: 시행 기관 공지에서 원서접수일과 시험일을 확인해 아래에 입력해 주세요. "
+            "캘린더에 넣고, 시험 전에 공부가 끝나게 맞출게요. 아직 일정이 안 나왔으면 비워 두셔도 돼요."
+        )
+    lines.append("공부할 수 있는 요일과 시간대를 알려주세요.")
+    return "\n".join(lines)
+
+
+def _study_plan_prompt(
+    goal: str, items: list[dict], start_time: str, end_time: Optional[str], job_context: str = ""
+) -> str:
+    lines = []
+    for item in items:
+        kind = "자격증" if item["kind"] == "cert" else "기술"
+        days = item.get("availableDays")
+        limit = f" — 공부할 수 있는 날 {days}일" if item.get("deadline") and days else " — 기한 없음"
+        lines.append(f"- [{kind}] {item['name']}{limit}")
+    hours = f"{start_time}~{end_time}" if end_time else f"{start_time}부터"
+    prompt = f"목표 직무: {goal}\n공부 시간: 하루 {hours}\n\n[고른 항목]\n" + "\n".join(lines)
+    return f"{prompt}\n\n[목표 공고]\n{job_context}" if job_context else prompt
+
+
+def job_plan_context(job_id: int) -> Optional[dict]:
+    """비교분석에서 세우는 공부 계획(2026-11-04)용 공고 정보 — 계획 이름(회사 · 공고)과, 계획 설명이 공고 업무와 이어지게
+    프롬프트에 넣을 주요 업무·자격 요건·우대 사항 발췌. 공고가 없으면 None."""
+    rows = _db().table("job").select(DETAIL_COLUMNS).eq("id", job_id).limit(1).execute().data or []
+    if not rows:
+        return None
+    row = rows[0]
+    label = " · ".join(p for p in [(row.get("company") or {}).get("name"), row.get("title")] if p)
+    sections = job_sections(row)
+    parts = [f"{name}: {_clip(sections[name], 600)}" for name in ("주요 업무", "자격 요건", "우대 사항") if sections.get(name)]
+    return {"id": job_id, "label": _one_line(label, 60) or "목표 공고", "context": "\n".join([label, *parts])}
+
+
+def _parse_json_array(text: str) -> list:
+    text = (text or "").strip()
+    if text.startswith("```"):
+        text = text.strip("`")
+        if text.lower().startswith("json"):
+            text = text[4:]
+        text = text.strip()
+    value = json.loads(text)
+    return value if isinstance(value, list) else []
+
+
+def _plans_by_name(plans: list) -> dict:
+    by_key: dict = {}
+    for plan in plans:
+        if isinstance(plan, dict):
+            by_key.setdefault(_cert_key(plan.get("name")), plan)
+    return by_key
+
+
+def study_overviews(items: list[dict], plans: list) -> dict:
+    """항목 이름 → 모델이 쓴 계획 설명(overview). 없거나 비면 빠진다."""
+    by_key = _plans_by_name(plans)
+    result = {}
+    for item in items:
+        overview = _one_line((by_key.get(_cert_key(item["name"])) or {}).get("overview"), 400)
+        if overview:
+            result[item["name"]] = overview
+    return result
+
+
+def build_study_todos(items: list[dict], plans: list) -> list[dict]:
+    """모델 계획 → 저장할 할 일 목록 [{itemName, kind, stage, content, (detail)}] (항목 순서대로). 이름은 공백·대소문자 무시로
+    맞추고, 목록에 없는 이름은 버리고, 계획이 빠진 항목은 기본 할 일로 채운다. 할 일은 문자열이나 {"todo", "detail"} 둘 다 받는다
+    (detail은 2026-11-04에 추가 — 예전 형식 답도 그대로 읽게)."""
+    by_key = _plans_by_name(plans)
+    todos = []
+    for item in items:
+        plan = by_key.get(_cert_key(item["name"]))
+        rows = []
+        for stage in (plan or {}).get("stages") or []:
+            if not isinstance(stage, dict):
+                continue
+            for todo in stage.get("todos") or []:
+                text, detail = (todo.get("todo"), todo.get("detail")) if isinstance(todo, dict) else (todo, None)
+                content = _one_line(text, 120)
+                if content:
+                    row = {"stage": _one_line(stage.get("stage"), 20) or None, "content": content}
+                    if _one_line(detail, 300):
+                        row["detail"] = _one_line(detail, 300)
+                    rows.append(row)
+        if not rows:
+            rows = [
+                {"stage": stage, "content": text.format(name=item["name"])}
+                for stage, text in _FALLBACK_TODOS[item["kind"]]
+            ]
+        todos += [{"itemName": item["name"], "kind": item["kind"], **row} for row in rows]
+    return todos
+
+
+def _insert_learning_todos(db, rows: list[dict]) -> list:
+    """할 일 저장 — detail 칸(29번)이 없는 DB면 설명만 빼고 다시 넣는다(챗봇 직무 준비 계획은 29번 없이도 동작해야 해서)."""
+    try:
+        return db.table("learning_todo").insert(rows).execute().data or []
+    except Exception as e:
+        if "detail" not in str(e) or not any("detail" in r for r in rows):
+            raise
+        return db.table("learning_todo").insert([{k: v for k, v in r.items() if k != "detail"} for r in rows]).execute().data or []
+
+
+def create_study_plan(
+    uid: str,
+    goal: str,
+    items: list[dict],
+    weekdays: list[int],
+    skip_holidays: bool,
+    start_time: str,
+    end_time: Optional[str],
+    job: Optional[dict] = None,
+) -> dict:
+    """job(job_plan_context 결과)을 주면 비교분석의 "공부 계획 세우기"(2026-11-04) — 그 공고의 기술 하나에 대한 계획이라
+    study_plan에 job_id·item_name·overview(29번)를 같이 저장하고, 같은 공고·같은 기술의 예전 계획은 새 계획이 저장된 뒤 지운다
+    (다시 세우면 교체, 예전 할 일·캘린더 일정은 cascade). learning_todo.job_id는 비워 둔다 — 채우면 추천학습 재생성·목표기업
+    삭제가 그 공고의 할 일을 통째로 지우는 기존 코드에 같이 휘말린다(목표기업 삭제 시엔 core.py가 계획을 따로 지움)."""
+    response = _generate_content(
+        model=MODEL,
+        contents=_study_plan_prompt(goal, items, start_time, end_time, (job or {}).get("context", "")),
+        config=types.GenerateContentConfig(system_instruction=STUDY_PLAN_SYSTEM_PROMPT),
+    )
+    try:
+        plans = _parse_json_array(response.text)
+    except ValueError:
+        print(f"[공부 계획 JSON 파싱 실패 — 기본 할 일로 채움] {(response.text or '')[:200]}")
+        plans = []
+    todos = build_study_todos(items, plans)
+    overviews = study_overviews(items, plans)
+
+    db = _db()
+    plan_payload = {"user_id": uid, "goal": goal, "weekdays": weekdays, "skip_holidays": skip_holidays}
+    if job:
+        plan_payload.update(
+            job_id=job["id"], item_name=items[0]["name"], overview=overviews.get(items[0]["name"]) or None
+        )
+    plan_row = db.table("study_plan").insert(plan_payload).execute().data[0]
+    plan_id = plan_row["id"]
+    try:
+        tech_names = sorted({t["itemName"] for t in todos if t["kind"] == "tech"})
+        tech_ids = {
+            row["name"]: row["id"]
+            for row in (db.table("techstack").select("id, name").in_("name", tech_names).execute().data or [])
+        } if tech_names else {}
+        rows = [
+            {
+                "user_id": uid,
+                "study_plan_id": plan_id,
+                "tech_id": tech_ids.get(t["itemName"]) if t["kind"] == "tech" else None,
+                "category": "tech" if t["kind"] == "tech" else "certificate",
+                "stage": t["stage"],
+                "content": t["content"],
+                "step_order": n,
+                **({"detail": t["detail"]} if t.get("detail") else {}),
+            }
+            for n, t in enumerate(todos, 1)
+        ]
+        inserted = _insert_learning_todos(db, rows)
+    except Exception:
+        db.table("study_plan").delete().eq("id", plan_id).execute()  # 할 일 없이 빈 계획이 남지 않게
+        raise
+    if job:
+        (
+            db.table("study_plan")
+            .delete()
+            .eq("user_id", uid)
+            .eq("job_id", job["id"])
+            .eq("item_name", items[0]["name"])
+            .neq("id", plan_id)
+            .execute()
+        )
+    # PostgREST는 넣은 순서대로 돌려준다 — step_order로 다시 맞춰서 항목 이름을 붙인다
+    by_order = {row["step_order"]: row for row in inserted}
+    return {
+        "planId": plan_id,
+        "overviews": overviews,
+        "todos": [
+            {**t, "id": by_order[n]["id"], "stepOrder": n} for n, t in enumerate(todos, 1) if n in by_order
+        ],
+    }
+
+
+# ---------------------------------------------------------------------------
 # 2. 대화
 # ---------------------------------------------------------------------------
 def chat(
@@ -711,6 +1237,8 @@ def chat(
         서비스 경로(chat_endpoint)는 안 넘기므로 동작이 바뀌지 않는다.
 
     Returns: (답변 텍스트, search_jobs가 찾은 공고 카드 목록 — 없으면 빈 리스트)
+        analyze_role_requirements가 만든 항목 선택 버튼은 반환값이 아니라 _last_widget에 남는다(chat_endpoint가 읽음) —
+        반환 형식을 바꾸면 평가 스크립트·테스트의 기존 호출이 깨져서.
     """
     try:
         profile_text, user_tech_names = user_profile_summary(uid)
@@ -722,6 +1250,7 @@ def chat(
     # 이전 요청의 흔적이 남지 않게 한다.
     _request_ctx.set(
         {
+            "uid": uid,  # analyze_role_requirements가 보유 자격증을 빼려고 쓴다
             "userTechNames": user_tech_names,
             # get_job_detail이 볼 수 있는 공고 = 이전에 화면에 보여준 카드 + 이번에 search_jobs가 찾은 공고
             "shownJobIds": {
@@ -730,6 +1259,7 @@ def chat(
         }
     )
     _last_jobs.set([])
+    _last_widget.set(None)
     prefetched = prefetch_job_details(referenced_job_ids(message, history))
 
     contents = [
@@ -748,7 +1278,7 @@ def chat(
         contents=contents,
         config=types.GenerateContentConfig(
             system_instruction=build_system_prompt(profile_text, shown_cards_note(history)) + prefetched_note(prefetched),
-            tools=[search_jobs, get_job_detail],
+            tools=[search_jobs, get_job_detail, analyze_role_requirements],
             automatic_function_calling=types.AutomaticFunctionCallingConfig(maximum_remote_calls=3),
         ),
     )
@@ -819,6 +1349,7 @@ class JobCard(BaseModel):
 class ChatResponse(BaseModel):
     answer: str
     jobs: list[JobCard] = []
+    widget: Optional[dict] = None  # 직무 준비 항목 선택 버튼(type "role_options") — 없으면 null
 
 
 def _verify_user(authorization: Optional[str]) -> str:
@@ -849,6 +1380,7 @@ def chat_endpoint(req: ChatRequest, authorization: Optional[str] = Header(None))
         if not message:
             raise HTTPException(status_code=400, detail="질문이 비어 있어요.")
         answer, jobs = chat(message, [turn.model_dump() for turn in req.history], uid)
+        widget = _last_widget.get()
     except HTTPException:
         raise
     except Exception as e:
@@ -856,7 +1388,122 @@ def chat_endpoint(req: ChatRequest, authorization: Optional[str] = Header(None))
         if quota := _quota_info(e):
             return _quota_response(quota)
         raise HTTPException(status_code=502, detail="AI 응답 생성에 실패했어요. 잠시 후 다시 시도해주세요.")
-    return ChatResponse(answer=answer, jobs=jobs)
+    return ChatResponse(answer=answer, jobs=jobs, widget=widget)
+
+
+class StudyItem(BaseModel):
+    kind: Literal["tech", "cert"]
+    name: str
+
+
+class StudySetupRequest(BaseModel):
+    goal: str
+    items: list[StudyItem]
+
+
+class StudyAnswer(BaseModel):
+    answer: str
+    widget: dict
+
+
+class StudyPlanItem(StudyItem):
+    deadline: Optional[str] = None       # 이 날짜(시험일) 전에 공부를 끝내야 함, 'YYYY-MM-DD'
+    availableDays: Optional[int] = None  # 오늘부터 deadline 전날까지 공부하는 날 수(프론트가 공휴일까지 보고 셈)
+
+
+class StudyPlanRequest(BaseModel):
+    goal: str
+    items: list[StudyPlanItem]
+    weekdays: list[int]
+    skipHolidays: bool = True
+    startTime: str
+    endTime: Optional[str] = None
+    jobId: Optional[int] = None  # 비교분석에서 그 공고의 기술 하나로 세우는 계획(2026-11-04) — 이때는 항목이 하나여야 함
+
+
+_TIME = re.compile(r"^([01]\d|2[0-3]):[0-5]\d$")
+_DATE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
+
+
+def _missing_table(e: Exception) -> bool:
+    text = str(e)
+    return "study_plan" in text and (
+        "does not exist" in text or "Could not find" in text or "PGRST" in text or "42P01" in text
+    )
+
+
+def _missing_job_plan_columns(e: Exception) -> bool:
+    """29번(study_plan.job_id·item_name·overview)이 없는 DB — 비교분석의 공부 계획만 못 만든다."""
+    text = str(e)
+    return any(col in text for col in ("job_id", "item_name", "overview")) and (
+        "does not exist" in text or "Could not find" in text or "PGRST" in text or "42703" in text
+    )
+
+
+@app.post("/api/chat/study/setup", response_model=StudyAnswer)
+def study_setup_endpoint(req: StudySetupRequest, authorization: Optional[str] = Header(None)) -> StudyAnswer:
+    """버튼으로 고른 항목을 받아, 공부 시간·자격증 시험 일정을 묻는 답변 + 입력 칸 데이터를 돌려준다(Gemini 안 씀)."""
+    try:
+        _verify_user(authorization)
+        goal = _one_line(req.goal, 40) or "목표 직무"
+        items = clean_study_items(req.items)
+        if not items:
+            raise HTTPException(status_code=400, detail="공부할 항목을 하나 이상 골라주세요.")
+    except HTTPException:
+        raise
+    except Exception as e:
+        print(f"[study setup 실패] {type(e).__name__}: {e}")
+        raise HTTPException(status_code=502, detail="공부 계획 준비에 실패했어요. 잠시 후 다시 시도해주세요.")
+    return StudyAnswer(
+        answer=study_setup_answer(goal, items),
+        widget={"type": "study_setup", "goal": goal, "items": items},
+    )
+
+
+@app.post("/api/chat/study/plan")
+def study_plan_endpoint(req: StudyPlanRequest, authorization: Optional[str] = Header(None)) -> dict:
+    """공부 시간·시험일까지 받아 항목마다 할 일을 만들어 저장(study_plan + learning_todo)한다. 날짜 배치는 프론트가 한다."""
+    try:
+        uid = _verify_user(authorization)
+        goal = _one_line(req.goal, 40) or "목표 직무"
+        items = clean_study_items(req.items)
+        weekdays = sorted({d for d in req.weekdays if isinstance(d, int) and 0 <= d <= 6})
+        if not items:
+            raise HTTPException(status_code=400, detail="공부할 항목을 하나 이상 골라주세요.")
+        if not weekdays:
+            raise HTTPException(status_code=400, detail="공부할 요일을 하나 이상 골라주세요.")
+        if not _TIME.match(req.startTime or "") or (req.endTime and not _TIME.match(req.endTime)):
+            raise HTTPException(status_code=400, detail="공부 시간 형식이 올바르지 않아요.")
+        if req.endTime and req.endTime <= req.startTime:
+            raise HTTPException(status_code=400, detail="끝나는 시간은 시작 시간보다 뒤여야 해요.")
+        for item in items:
+            if item.get("deadline") and not _DATE.match(str(item["deadline"])):
+                item["deadline"] = None
+        job = None
+        if req.jobId is not None:
+            if len(items) != 1:
+                raise HTTPException(status_code=400, detail="비교분석의 공부 계획은 기술 하나씩 세워요.")
+            job = job_plan_context(req.jobId)
+            if not job:
+                raise HTTPException(status_code=404, detail="공고를 찾을 수 없어요.")
+            goal = job["label"]
+        result = create_study_plan(uid, goal, items, weekdays, req.skipHolidays, req.startTime, req.endTime, job)
+    except HTTPException:
+        raise
+    except Exception as e:
+        print(f"[study plan 실패] {type(e).__name__}: {e}")
+        if req.jobId is not None and _missing_job_plan_columns(e):
+            raise HTTPException(
+                status_code=503,
+                detail="공고별 공부 계획을 저장할 칸이 아직 DB에 없어요. docs/supabase_schema.sql 29번을 먼저 적용해주세요.",
+            )
+        if _missing_table(e):
+            raise HTTPException(
+                status_code=503,
+                detail="공부 계획을 저장할 칸이 아직 DB에 없어요. docs/supabase_schema.sql 27번을 먼저 적용해주세요.",
+            )
+        raise HTTPException(status_code=502, detail="공부 계획 생성에 실패했어요. 잠시 후 다시 시도해주세요.")
+    return {"goal": goal, **result}
 
 
 def _run_cli() -> None:

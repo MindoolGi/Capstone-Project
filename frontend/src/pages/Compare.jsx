@@ -4,6 +4,16 @@ import { springFetch } from '../springApi.js'
 import { postNdjson } from '../ndjsonStream.js'
 import { splitComment } from '../commentSections.js'
 import { CALENDAR_CHANGED, TARGETS_CHANGED } from '../learningAgenda.js'
+import { createStudyPlan, deleteStudyPlan } from '../studyPlanApi.js'
+import {
+  completionUpdates,
+  isMissingPlanColumns,
+  loadJobStudyPlans,
+  planKey,
+  plansByTech,
+  setPlanTodoDone,
+} from '../jobStudyPlans.js'
+import { JobStudyPlanList, StudyPlanSetupModal } from './CompareStudyPlans.jsx'
 import './Roadmap.css'
 
 // Gemini 응답을 기다리는 동안 보여줄 점 3개짜리 타이핑 인디케이터 — Roadmap.css의
@@ -30,7 +40,11 @@ function LoadingDots() {
 // 한 번 더, 별도 "목표기업관리" 화면(TargetManager.jsx)도 만들었었는데, 이 화면의
 // "목표기업 목록"과 역할이 겹친다는 사용자 피드백으로 삭제하고 그 삭제(×) 기능만 여기
 // 목록 각 행에 합침(2026-10).
-export default function Compare({ profile, openJobId, onOpenJobIdConsumed, onBack }) {
+// 기술별 공부 계획(2026-11-04, 사용자 요청): "이러한 학습을 추천해요"의 부족한 기술은 체크 대신 "공부 계획 세우기" 버튼 —
+// 누르면 공부 요일·시간을 묻는 창이 뜨고, 그 공고 업무에 맞춘 단계별 할 일을 만들어 캘린더에 넣는다(jobStudyPlans.js).
+// "공부계획" 버튼은 이 공고에서 세운 계획들을 계획 설명·할 일 설명·날짜와 함께 보여준다. 로드맵 완료(완료율)는 계획의 할 일을
+// 다 끝냈는지로 자동으로 맞춘다(계획이 없는 기술은 예전에 체크한 값 그대로).
+export default function Compare({ profile, openJobId, onOpenJobIdConsumed, onBack, onGoCalendar }) {
   const [targets, setTargets] = useState(null) // null=로딩 중, [] = 아직 없음
   const [activeJobId, setActiveJobId] = useState(null)
   const [steps, setSteps] = useState(null)
@@ -44,6 +58,15 @@ export default function Compare({ profile, openJobId, onOpenJobIdConsumed, onBac
   const [missingInResume, setMissingInResume] = useState([])
   const [ownedTechs, setOwnedTechs] = useState([]) // 공고 요구 기술 중 이미 가진 것 — 체크된 채로 표시
   const [actionError, setActionError] = useState('')
+
+  // 기술별 공부 계획 — detailView: 'analysis'(비교분석) | 'plans'(공부계획 목록)
+  const [detailView, setDetailView] = useState('analysis')
+  const [plans, setPlans] = useState(null) // null = 불러오는 중
+  const [plansError, setPlansError] = useState('')
+  const [planTech, setPlanTech] = useState(null) // 계획 세우기 창을 띄운 기술 이름, null = 닫힘
+  const [planBusy, setPlanBusy] = useState(false)
+  const [planError, setPlanError] = useState('')
+  const [focusPlan, setFocusPlan] = useState(null) // 공부계획 목록에서 스크롤해 보여줄 기술
 
   // 어떤 이력서(부분집합) 기준으로 분석할지 — null이면 유저 전체 마스터 풀을 본다(기존
   // 동작, 이력서가 아직 없는 경우 등). resumes는 이력서 목록(선택용), selectedResumeId는
@@ -193,6 +216,9 @@ export default function Compare({ profile, openJobId, onOpenJobIdConsumed, onBac
   // 그 값으로 generate를 호출한다(완료 체크는 generate_roadmap이 같은 기술이면 이어감).
   const openTarget = async (jobId) => {
     setActiveJobId(jobId)
+    setDetailView('analysis')
+    setPlans(null)
+    loadPlans(jobId)
     setExplanation('')
     setHasRequirements(true)
     setMissingInResume([])
@@ -243,6 +269,7 @@ export default function Compare({ profile, openJobId, onOpenJobIdConsumed, onBac
         if (!isCurrent()) return
         if (event.type === 'steps') {
           setActiveJobId(jobId)
+          if (plansJobRef.current !== jobId) loadPlans(jobId) // 검색·추천에서 바로 추가한 공고(openTarget을 안 거침)
           setHasRequirements(event.hasRequirements)
           setMissingInResume(event.missingInResume ?? [])
           setOwnedTechs(event.ownedTechs ?? [])
@@ -273,17 +300,106 @@ export default function Compare({ profile, openJobId, onOpenJobIdConsumed, onBac
     }
   }
 
-  const toggleStep = async (step) => {
-    const next = !step.is_completed
-    setSteps((prev) => prev.map((s) => (s.id === step.id ? { ...s, is_completed: next } : s)))
+  // 이 공고에서 세운 기술별 공부 계획 — 요청 번호로 늦게 온 다른 공고 결과가 덮어쓰지 않게 한다
+  const plansJobRef = useRef(null)
+  const loadPlans = async (jobId) => {
+    plansJobRef.current = jobId
+    setPlansError('')
     try {
-      await springFetch(`/roadmap/${step.id}/complete`, { method: 'PATCH', body: { completed: next } })
+      const list = await loadJobStudyPlans(profile.id, jobId)
+      if (plansJobRef.current === jobId) setPlans(list)
     } catch (e) {
-      setSteps((prev) => prev.map((s) => (s.id === step.id ? { ...s, is_completed: !next } : s)))
-      setActionError(e.message)
+      if (plansJobRef.current !== jobId) return
+      setPlans([])
+      setPlansError(
+        isMissingPlanColumns(e)
+          ? '공부 계획을 쓰려면 DB에 docs/supabase_schema.sql 29번을 먼저 적용해야 해요.'
+          : `공부 계획을 불러오지 못했어요: ${e.message}`
+      )
+    }
+  }
+
+  // 캘린더·오늘 할 학습에서 할 일을 체크하면 계획 진행도 다시 읽는다
+  useEffect(() => {
+    if (!activeJobId) return
+    const reload = () => loadPlans(activeJobId)
+    window.addEventListener(CALENDAR_CHANGED, reload)
+    return () => window.removeEventListener(CALENDAR_CHANGED, reload)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [activeJobId])
+
+  // 로드맵 완료(완료율)를 계획 진행과 맞춘다 — 계획의 할 일을 다 끝낸 기술 = 완료(jobStudyPlans.completionUpdates)
+  useEffect(() => {
+    if (!steps || !plans || plansJobRef.current !== activeJobId) return
+    const updates = completionUpdates(steps, plans)
+    if (updates.length === 0) return
+    const done = new Map(updates.map((u) => [u.id, u.completed]))
+    setSteps((prev) => prev.map((s) => (done.has(s.id) ? { ...s, is_completed: done.get(s.id) } : s)))
+    Promise.all(
+      updates.map((u) => springFetch(`/roadmap/${u.id}/complete`, { method: 'PATCH', body: { completed: u.completed } }))
+    )
+      .then(() => loadTargets())
+      .catch((e) => setActionError(e.message))
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [steps, plans, activeJobId])
+
+  const submitPlan = async (choice) => {
+    setPlanBusy(true)
+    setPlanError('')
+    try {
+      await createStudyPlan(
+        profile.id,
+        { goal: `${activeTarget?.companyName ?? ''} · ${activeTarget?.title ?? ''}`, items: [{ kind: 'tech', name: planTech }], jobId: activeJobId },
+        choice
+      )
+      await loadPlans(activeJobId)
+      setFocusPlan(planTech)
+      setPlanTech(null)
+      setDetailView('plans') // 방금 만든 계획을 바로 보여준다
+    } catch (e) {
+      setPlanError(e.message)
+    } finally {
+      setPlanBusy(false)
+    }
+  }
+
+  const togglePlanTodo = async (todo) => {
+    const flip = (done) =>
+      setPlans((prev) =>
+        prev.map((p) => {
+          const stages = p.stages.map((s) => ({ ...s, todos: s.todos.map((t) => (t.id === todo.id ? { ...t, done } : t)) }))
+          const count = stages.flatMap((s) => s.todos).filter((t) => t.done).length
+          return { ...p, stages, done: count, complete: p.total > 0 && count === p.total }
+        })
+      )
+    flip(!todo.done)
+    try {
+      await setPlanTodoDone(todo.id, !todo.done)
+    } catch (e) {
+      flip(todo.done)
+      setPlansError(`완료 표시를 저장하지 못했어요: ${e.message}`)
+    }
+  }
+
+  const removePlan = async (plan) => {
+    if (!window.confirm(`"${plan.name}" 공부 계획을 삭제할까요? 캘린더에 넣은 학습 일정도 같이 삭제돼요.`)) return
+    try {
+      await deleteStudyPlan(plan.id)
+    } catch (e) {
+      setPlansError(`계획을 삭제하지 못했어요: ${e.message}`)
       return
     }
-    loadTargets() // 완료 개수 갱신
+    loadPlans(activeJobId)
+  }
+
+  const openPlanSetup = (techName) => {
+    setPlanError('')
+    setPlanTech(techName)
+  }
+
+  const showPlan = (techName) => {
+    setFocusPlan(techName)
+    setDetailView('plans')
   }
 
   const deleteTarget = async (jobId, label) => {
@@ -307,9 +423,14 @@ export default function Compare({ profile, openJobId, onOpenJobIdConsumed, onBac
     setActiveJobId(null)
     setSteps(null)
     setExplanation('')
+    setDetailView('analysis')
+    setPlans(null)
+    setPlanTech(null)
+    plansJobRef.current = null
   }
 
   const activeTarget = targets?.find((t) => t.jobId === activeJobId)
+  const planMap = plansByTech(plans)
 
   // 이미 목표기업으로 추가한 공고는 추천에서 빼고 상위 5개만 보여준다.
   const targetJobIds = new Set((targets ?? []).map((t) => t.jobId))
@@ -378,6 +499,17 @@ export default function Compare({ profile, openJobId, onOpenJobIdConsumed, onBac
           </div>
         )}
 
+        {detailView === 'plans' ? (
+          <JobStudyPlanList
+            plans={plans}
+            error={plansError}
+            focusName={focusPlan}
+            onToggleTodo={togglePlanTodo}
+            onReplan={openPlanSetup}
+            onDelete={removePlan}
+            onGoCalendar={onGoCalendar}
+          />
+        ) : (
         <div className="roadmap-card">
           <div className="roadmap-card-head">
             <span className="roadmap-card-icon">📋</span>
@@ -403,17 +535,41 @@ export default function Compare({ profile, openJobId, onOpenJobIdConsumed, onBac
                         : '이미 요구 기술을 모두 갖추고 계세요! 🎉'}
                     </p>
                   )}
-                  {/* 배울 기술(체크로 완료 표시) 다음에, 이미 가진 요구 기술을 숨기지 않고 체크된 채로 보여준다(2026-10-25 사용자
+                  {/* 배울 기술(공부 계획 버튼) 다음에, 이미 가진 요구 기술을 숨기지 않고 체크된 채로 보여준다(2026-10-25 사용자
                       요청) — 공고가 요구하는 전체 중 무엇을 갖췄는지 한눈에. 보유 항목은 내 스펙에서 오는 거라 여기선 못 바꾼다. */}
                   <ul className="roadmap-steps">
-                    {steps.map((step) => (
-                      <li key={step.id} className={step.is_completed ? 'roadmap-step done' : 'roadmap-step'}>
-                        <label>
-                          <input type="checkbox" checked={step.is_completed} onChange={() => toggleStep(step)} />
-                          <span>{step.techstack?.name}</span>
-                        </label>
-                      </li>
-                    ))}
+                    {/* 부족한 기술 — 체크 대신 공부 계획(2026-11-04). 계획이 있으면 진행 상황과 "계획 보기" */}
+                    {steps.map((step) => {
+                      const name = step.techstack?.name ?? ''
+                      const plan = planMap.get(planKey(name))
+                      return (
+                        <li key={step.id} className={`roadmap-step plan${step.is_completed ? ' done' : ''}`}>
+                          <span className="roadmap-plan-name">{name}</span>
+                          {plan ? (
+                            <>
+                              <span className="roadmap-plan-badge">
+                                {plan.complete ? '✅ 학습 완료' : `공부 중 ${plan.done}/${plan.total}`}
+                              </span>
+                              <button type="button" className="roadmap-plan-button filled" onClick={() => showPlan(name)}>
+                                계획 보기
+                              </button>
+                            </>
+                          ) : (
+                            <>
+                              {step.is_completed && <span className="roadmap-plan-badge">완료</span>}
+                              <button
+                                type="button"
+                                className="roadmap-plan-button"
+                                onClick={() => openPlanSetup(name)}
+                                disabled={plans === null || Boolean(plansError) || String(step.id).startsWith('tmp-')}
+                              >
+                                📘 공부 계획 세우기
+                              </button>
+                            </>
+                          )}
+                        </li>
+                      )
+                    })}
                     {ownedTechs.map((name) => (
                       <li key={`owned-${name}`} className="roadmap-step owned">
                         <label title="내 스펙(경력 수정)에 있는 기술이에요">
@@ -433,6 +589,7 @@ export default function Compare({ profile, openJobId, onOpenJobIdConsumed, onBac
                   💡 내 스펙에 있지만 이 이력서엔 빠진 기술: <b>{missingInResume.join(', ')}</b> — 이력서에 추가해보세요.
                 </p>
               )}
+              {plansError && <p className="roadmap-resume-hint">{plansError}</p>}
             </div>
 
             <div className="roadmap-comment-col">
@@ -461,6 +618,7 @@ export default function Compare({ profile, openJobId, onOpenJobIdConsumed, onBac
             </div>
           </div>
         </div>
+        )}
 
         {/* steps===null일 때 이미 위 체크리스트 자리에 같은 로딩 표시가 떠서, 여기선
             "다시 분석하기"로 기존 내용이 남아있는 상태에서 재생성할 때만 보여준다 —
@@ -472,8 +630,24 @@ export default function Compare({ profile, openJobId, onOpenJobIdConsumed, onBac
         )}
 
         <div className="roadmap-detail-actions">
-          <button type="button" onClick={() => generate(activeJobId, undefined, { force: true })} disabled={generating}>
-            다시 분석하기
+          {detailView === 'plans' ? (
+            <button type="button" onClick={() => setDetailView('analysis')}>
+              ← 비교분석으로
+            </button>
+          ) : (
+            <button type="button" onClick={() => generate(activeJobId, undefined, { force: true })} disabled={generating}>
+              다시 분석하기
+            </button>
+          )}
+          <button
+            type="button"
+            className={detailView === 'plans' ? 'active' : undefined}
+            onClick={() => {
+              setFocusPlan(null)
+              setDetailView('plans')
+            }}
+          >
+            📘 공부계획{plans?.length ? ` (${plans.length})` : ''}
           </button>
           <button
             type="button"
@@ -483,6 +657,17 @@ export default function Compare({ profile, openJobId, onOpenJobIdConsumed, onBac
             삭제
           </button>
         </div>
+
+        {planTech && (
+          <StudyPlanSetupModal
+            techName={planTech}
+            replacing={planMap.has(planKey(planTech))}
+            busy={planBusy}
+            error={planError}
+            onSubmit={submitPlan}
+            onClose={() => setPlanTech(null)}
+          />
+        )}
       </section>
     )
   }

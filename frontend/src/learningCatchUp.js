@@ -28,11 +28,16 @@ export function runLearningCatchUp(userId) {
 }
 
 async function catchUp(userId, today) {
-  const { data, error } = await supabase
-    .from('calendar_event')
-    .select('id, event_date, learning_todo_id, learning_todo(job_id, is_completed)')
-    .eq('user_id', userId)
-    .not('learning_todo_id', 'is', null)
+  const query = (todoColumns) =>
+    supabase
+      .from('calendar_event')
+      .select(`id, event_date, learning_todo_id, learning_todo(${todoColumns})`)
+      .eq('user_id', userId)
+      .not('learning_todo_id', 'is', null)
+  // 챗봇 "직무 준비" 계획(docs/supabase_schema.sql 27번)은 그 계획에서 고른 요일 규칙으로 다시 배치한다.
+  // 27번이 아직 없는 DB에선 예전처럼 목표기업 일정만 본다.
+  let { data, error } = await query('job_id, is_completed, study_plan_id, study_plan(weekdays, skip_holidays)')
+  if (error && error.message.includes('study_plan')) ({ data, error } = await query('job_id, is_completed'))
   if (error) {
     // 연결 칸(docs/supabase_schema.sql 22번)이 없는 DB 등 — 미루기 없이 넘어간다
     console.warn('밀린 학습 확인 실패:', error.message)
@@ -46,6 +51,9 @@ async function catchUp(userId, today) {
       date: row.event_date,
       todoId: row.learning_todo_id,
       jobId: row.learning_todo.job_id,
+      planKey: row.learning_todo.study_plan_id ? `plan${row.learning_todo.study_plan_id}` : undefined,
+      weekdays: row.learning_todo.study_plan?.weekdays ?? null,
+      skipHolidays: row.learning_todo.study_plan?.skip_holidays ?? true,
       done: Boolean(row.learning_todo.is_completed),
     }))
   const { updates, overdueTodos } = planCatchUp(events, today)

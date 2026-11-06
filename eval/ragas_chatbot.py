@@ -33,6 +33,8 @@ Vercel에 배포되는 코드가 아니다. ragas는 무거워서 frontend/requi
     python eval/ragas_chatbot.py --category job_search
     python eval/ragas_chatbot.py --metrics tool_call_accuracy   # LLM 채점 없이 (챗봇 호출만 함)
     python eval/ragas_chatbot.py --sleep 5                # 문항 사이 대기(초) — 429가 나면 늘린다
+    python eval/ragas_chatbot.py --id-prefix semantic --no-vector   # RAG 2단계 전후 비교: 벡터 검색 끄고
+    python eval/ragas_chatbot.py --id-prefix semantic               #                     켜고
 """
 
 import argparse
@@ -103,14 +105,35 @@ def build_metrics(names: set) -> dict:
 # ---------------------------------------------------------------------------
 # 2. 챗봇 실행 → 채점 입력 만들기
 # ---------------------------------------------------------------------------
-def _job_context(job: dict) -> str:
+def _job_context(job: dict, tasks: str = "") -> str:
     return (
         f"[공고] {job.get('title')} | 회사: {job.get('company')} | 경력: {job.get('career')} | "
         f"지역: {job.get('location')} | 마감: {job.get('due_date')} | "
         f"기술: {', '.join(job.get('skills') or []) or '없음'} | "
         f"내 스펙과 일치: {', '.join(job.get('matchedSkills') or []) or '없음'} | "
         f"회사 태그: {', '.join(job.get('companyTags') or []) or '없음'}"
+        + (f"\n[주요 업무] {tasks}" if tasks else "")
     )
+
+
+TASKS_CHARS = 300
+
+
+def _job_tasks(job_ids: list) -> dict:
+    """공고 id → 주요 업무 앞부분. context_relevance 판정용(2026-11-03 RAG 2단계).
+
+    예전엔 판정 모델이 제목·회사·기술 태그만 봤는데, 벡터 검색은 "제목엔 없지만 업무 내용이 맞는" 공고를 찾는
+    거라 제목만 보면 관련 없다고 채점될 수 있다. 그래서 2026-11-03 이전 결과의 context_relevance와는 직접 비교하지
+    말 것(전후 비교는 --no-vector로 같은 스크립트를 두 번 돌려서 한다).
+    """
+    if not job_ids:
+        return {}
+    rows = chatbot._db().table("job").select("id, title, description, detail:raw->job->detail").in_("id", job_ids).execute().data
+    tasks = {}
+    for row in rows or []:
+        text = chatbot.job_sections(row).get("주요 업무", "")
+        tasks[row["id"]] = " ".join(text.split())[:TASKS_CHARS]
+    return tasks
 
 
 def _retrieved_jobs(trace: dict) -> list[dict]:
@@ -200,7 +223,8 @@ async def evaluate_case(case: dict, uid: Optional[str], metrics: dict) -> dict:
 
     jobs = _retrieved_jobs(trace)
     profile_context = "[사용자 프로필]\n" + (trace.get("profile_text") or "등록된 정보 없음")
-    job_contexts = [_job_context(j) for j in jobs]
+    tasks = _job_tasks([j["id"] for j in jobs if j.get("id") is not None])
+    job_contexts = [_job_context(j, tasks.get(j.get("id"), "")) for j in jobs]
     detail_contexts = _detail_contexts(trace)
     # 사용자 화면엔 답변 말풍선 + 공고 카드가 같이 보인다. 답변 텍스트는 "카드에서 확인해보세요"
     # 수준으로 짧게 쓰라고 시켜놨으니, 질문 관련성은 카드 제목까지 붙인 "보이는 응답" 기준으로 본다.
@@ -275,7 +299,7 @@ def summarize(rows: list[dict], metric_names: list[str]) -> list[str]:
     return lines
 
 
-def save(rows: list[dict], metric_names: list[str]) -> Path:
+def save(rows: list[dict], metric_names: list[str], vector_search: bool = True) -> Path:
     out_dir = ROOT / "eval" / "results"
     out_dir.mkdir(exist_ok=True)
     stem = out_dir / f"chatbot_{datetime.now():%Y%m%d_%H%M%S}"
@@ -284,6 +308,8 @@ def save(rows: list[dict], metric_names: list[str]) -> Path:
         "chat_model": chatbot.MODEL,
         "judge_model": os.getenv("EVAL_JUDGE_MODEL", chatbot.MODEL),
         "metrics": metric_names,
+        "vector_search": vector_search,
+        "vector_min_similarity": chatbot.VECTOR_MIN_SIMILARITY,
     }
     # 판정이 맞는지 사람이 직접 확인할 수 있게 답변/근거까지 전부 남긴다 (특히 한국어 판정 정확도)
     stem.with_suffix(".json").write_text(
@@ -308,7 +334,13 @@ async def main() -> None:
     parser.add_argument("--limit", type=int)
     parser.add_argument("--metrics", default=",".join(ALL_METRICS), help="쉼표로 구분: " + ", ".join(ALL_METRICS))
     parser.add_argument("--sleep", type=float, default=0, help="문항 사이 대기(초)")
+    parser.add_argument("--id-prefix", help="id가 이걸로 시작하는 문항만 (예: semantic)")
+    parser.add_argument("--no-vector", action="store_true",
+                        help="벡터 검색을 끄고 제목 키워드 검색만으로 (RAG 2단계 전후 비교용)")
     args = parser.parse_args()
+
+    if args.no_vector:
+        chatbot._vector_job_ids = lambda *a, **k: []
 
     metric_names = [m.strip() for m in args.metrics.split(",") if m.strip()]
     unknown = set(metric_names) - set(ALL_METRICS)
@@ -318,6 +350,8 @@ async def main() -> None:
     cases = json.loads(Path(args.testset).read_text(encoding="utf-8"))
     if args.category:
         cases = [c for c in cases if c["category"] == args.category]
+    if args.id_prefix:
+        cases = [c for c in cases if c["id"].startswith(args.id_prefix)]
     if args.limit:
         cases = cases[: args.limit]
 
@@ -336,7 +370,7 @@ async def main() -> None:
         if args.sleep and i < len(cases):
             await asyncio.sleep(args.sleep)
 
-    stem = save(rows, metric_names)
+    stem = save(rows, metric_names, vector_search=not args.no_vector)
     print("\n" + "\n".join(summarize(rows, metric_names)))
     print(f"\n저장: {stem.with_suffix('.json')}\n      {stem.with_suffix('.csv')}")
 

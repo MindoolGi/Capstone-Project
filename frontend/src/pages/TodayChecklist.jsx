@@ -2,6 +2,16 @@ import { useEffect, useMemo, useState } from 'react'
 import { fromDateKey, toDateKey } from '../learningSchedule.js'
 import { runLearningCatchUp } from '../learningCatchUp.js'
 import { CALENDAR_CHANGED, buildAgenda, loadLearningAgenda, setLearningTodoDone } from '../learningAgenda.js'
+import {
+  addTask,
+  deleteTask,
+  isMissingTaskTable,
+  loadOverdueTasks,
+  loadTasks,
+  setTaskDone,
+  splitTasks,
+} from '../calendarTasks.js'
+import { TaskItem, TaskQuickAdd } from './CalendarTaskItem.jsx'
 import './Roadmap.css'
 import './TodayChecklist.css'
 
@@ -10,6 +20,8 @@ import './TodayChecklist.css'
 // 체크하면 learning_todo 완료가 바뀌어서 캘린더·추천학습과 같은 상태가 된다(learningAgenda.js).
 // 공고마다 학습 일정이 따로라, 사이드바에서 고른 현재 목표기업(jobId, user.active_job_id) 것만 보여준다(2026-10-24).
 // 불러온 행(rows)은 그대로 두고 목표기업을 바꾸면 화면에서만 다시 거른다 — 다시 조회하지 않음.
+// 캘린더 할 일(2026-11-04, calendar_task)도 맨 위 "내 할 일"로 — 오늘 것 + 지난 날짜인데 안 한 것, 여기서 바로 추가도 된다.
+// 목표기업과 무관한 내 할 일이라 목표기업을 바꿔도 그대로 보인다.
 
 // 체크 즉시 화면 반영 — 같은 할 일(todoId)의 행을 전부 바꾼다
 const flipRows = (todoId, done) => (rows) =>
@@ -27,18 +39,34 @@ function dayLabel(key) {
 
 export default function TodayChecklist({ profile, jobId = null, targetLabel = '', onBack, onGoLearning, onGoCalendar }) {
   const [rows, setRows] = useState(null) // null = 불러오는 중
+  const [tasks, setTasks] = useState(null) // 캘린더 할 일(calendar_task), null = 불러오는 중 또는 28번 테이블 없음
   const [error, setError] = useState('')
   const today = toDateKey(new Date())
 
   useEffect(() => {
     if (!profile?.id) return
     let cancelled = false
+    const end = new Date()
+    end.setDate(end.getDate() + UPCOMING_DAYS)
+    const endKey = toDateKey(end)
+    const loadMyTasks = async () => {
+      try {
+        const [overdue, upcoming] = await Promise.all([
+          loadOverdueTasks(profile.id, today),
+          loadTasks(profile.id, today, endKey),
+        ])
+        if (!cancelled) setTasks([...overdue, ...upcoming])
+      } catch (e) {
+        if (cancelled) return
+        setTasks(null)
+        if (!isMissingTaskTable(e)) setError(`할 일을 불러오지 못했어요: ${e.message}`)
+      }
+    }
     const load = async () => {
+      loadMyTasks() // 할 일은 학습 일정과 따로 — 한쪽이 실패해도 다른 쪽은 보이게
       try {
         await runLearningCatchUp(profile.id) // 밀린 학습이 있으면 먼저 오늘로 당겨오고(하루 한 번)
-        const end = new Date()
-        end.setDate(end.getDate() + UPCOMING_DAYS)
-        const data = await loadLearningAgenda(profile.id, today, toDateKey(end))
+        const data = await loadLearningAgenda(profile.id, today, endKey)
         if (!cancelled) {
           setRows(data)
           setError('')
@@ -56,6 +84,40 @@ export default function TodayChecklist({ profile, jobId = null, targetLabel = ''
   }, [profile?.id, today])
 
   const agenda = useMemo(() => (rows ? buildAgenda(rows, today, jobId) : null), [rows, today, jobId])
+  const myTasks = useMemo(() => (tasks ? splitTasks(tasks, today) : null), [tasks, today])
+
+  // 다가오는 일주일 — 학습 일정과 내 할 일을 날짜별로 합친다
+  const upcoming = useMemo(() => {
+    const byDate = new Map()
+    const push = (date, item) => {
+      if (!byDate.has(date)) byDate.set(date, [])
+      byDate.get(date).push(item)
+    }
+    for (const day of agenda?.upcoming ?? [])
+      for (const item of day.items) push(day.date, { key: `e${item.eventId}`, title: item.title, done: item.done })
+    for (const day of myTasks?.upcoming ?? [])
+      for (const task of day.items) push(day.date, { key: `t${task.id}`, title: `✅ ${task.title}`, done: task.done })
+    return [...byDate.keys()].sort().map((date) => ({ date, items: byDate.get(date) }))
+  }, [agenda, myTasks])
+
+  const toggleTask = async (task) => {
+    const flip = (done) => setTasks((prev) => prev.map((t) => (t.id === task.id ? { ...t, done } : t)))
+    flip(!task.done)
+    try {
+      await setTaskDone(task.id, !task.done)
+    } catch (e) {
+      flip(task.done)
+      setError(`할 일 완료 표시를 저장하지 못했어요: ${e.message}`)
+    }
+  }
+
+  const removeTask = async (task) => {
+    try {
+      await deleteTask(task.id)
+    } catch (e) {
+      setError(`할 일을 삭제하지 못했어요: ${e.message}`)
+    }
+  }
 
   const toggle = async (item) => {
     const next = !item.done
@@ -73,7 +135,7 @@ export default function TodayChecklist({ profile, jobId = null, targetLabel = ''
   return (
     <section className="panel cream roadmap">
       <div className="roadmap-topbar">
-        <h2 className="roadmap-title">오늘 할 학습</h2>
+        <h2 className="roadmap-title">오늘 할 일</h2>
         <div className="roadmap-topbar-controls">
           <button type="button" className="roadmap-back" onClick={onGoCalendar}>
             캘린더
@@ -91,6 +153,27 @@ export default function TodayChecklist({ profile, jobId = null, targetLabel = ''
         {jobId != null && targetLabel && ` · 🎯 ${targetLabel}`}
       </div>
 
+      {myTasks && (
+        <div className="checklist-group">
+          <h3 className="roadmap-section-title">✅ 내 할 일</h3>
+          {myTasks.overdue.length + myTasks.today.length > 0 && (
+            <ul className="task-list">
+              {myTasks.overdue.map((task) => (
+                <TaskItem key={task.id} task={task} overdue onToggle={toggleTask} onDelete={removeTask} />
+              ))}
+              {myTasks.today.map((task) => (
+                <TaskItem key={task.id} task={task} onToggle={toggleTask} onDelete={removeTask} />
+              ))}
+            </ul>
+          )}
+          <TaskQuickAdd
+            placeholder="오늘 할 일 추가 (Enter)"
+            onAdd={(title) => addTask(profile.id, { date: today, title })}
+          />
+        </div>
+      )}
+
+      {myTasks && <h3 className="roadmap-section-title">📚 오늘 할 학습</h3>}
       {agenda === null ? (
         <p className="roadmap-empty">불러오는 중...</p>
       ) : agenda.todayTotal === 0 && agenda.upcoming.length === 0 ? (
@@ -120,7 +203,7 @@ export default function TodayChecklist({ profile, jobId = null, targetLabel = ''
           )}
 
           {agenda.today.map((group) => (
-            <div className="checklist-group" key={group.jobId ?? 'none'}>
+            <div className="checklist-group" key={group.key ?? 'none'}>
               <h3 className="roadmap-section-title">{group.label || '학습'}</h3>
               <ul className="roadmap-steps">
                 {group.items.map((item) => (
@@ -135,25 +218,25 @@ export default function TodayChecklist({ profile, jobId = null, targetLabel = ''
               </ul>
             </div>
           ))}
-
-          {agenda.upcoming.length > 0 && (
-            <div className="checklist-upcoming">
-              <h3 className="roadmap-section-title">다가오는 일정 (일주일)</h3>
-              {agenda.upcoming.map((day) => (
-                <div key={day.date} className="checklist-upcoming-day">
-                  <p className="checklist-upcoming-date">{dayLabel(day.date)}</p>
-                  <ul>
-                    {day.items.map((item) => (
-                      <li key={item.eventId} className={item.done ? 'done' : undefined}>
-                        {item.title}
-                      </li>
-                    ))}
-                  </ul>
-                </div>
-              ))}
-            </div>
-          )}
         </>
+      )}
+
+      {upcoming.length > 0 && (
+        <div className="checklist-upcoming">
+          <h3 className="roadmap-section-title">다가오는 일정 (일주일)</h3>
+          {upcoming.map((day) => (
+            <div key={day.date} className="checklist-upcoming-day">
+              <p className="checklist-upcoming-date">{dayLabel(day.date)}</p>
+              <ul>
+                {day.items.map((item) => (
+                  <li key={item.key} className={item.done ? 'done' : undefined}>
+                    {item.title}
+                  </li>
+                ))}
+              </ul>
+            </div>
+          ))}
+        </div>
       )}
     </section>
   )

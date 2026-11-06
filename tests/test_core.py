@@ -187,9 +187,29 @@ def test_목표기업_삭제는_추천학습_할_일과_분석_코멘트까지_�
     assert client.delete("/api/core/roadmap/20", headers={"Authorization": "Bearer x"}).status_code == 200
     assert db.requests == [
         ("DELETE", "/learning_todo?job_id=eq.20&user_id=eq.user-1"),
+        ("DELETE", "/study_plan?job_id=eq.20&user_id=eq.user-1"),  # 비교분석에서 세운 기술별 공부 계획(29번)
         ("DELETE", "/roadmap?job_id=eq.20&user_id=eq.user-1"),
         ("DELETE", "/roadmap_summary?job_id=eq.20&user_id=eq.user-1"),
     ]
+
+
+def test_공부_계획_칸이_없는_DB에서도_목표기업은_지워진다(monkeypatch, client):
+    # 29번(study_plan.job_id) 미적용이면 계획 삭제 요청만 실패 — 지울 계획도 없으니 roadmap 삭제는 계속해야 한다
+    db = FakeDB({})
+    original = db.delete
+
+    def delete(path):
+        original(path)
+        if path.startswith("/study_plan"):
+            raise core.HTTPException(status_code=502, detail="데이터베이스 요청에 실패했어요.")
+
+    db.delete = delete
+    _login_as(monkeypatch, db, uid="user-1")
+
+    assert client.delete("/api/core/roadmap/20", headers={"Authorization": "Bearer x"}).status_code == 200
+    # 계획 삭제가 실패해도 그 뒤 삭제(roadmap, 분석 코멘트)는 계속된다 — 순서 대신 포함 여부로 본다(합치며 roadmap_summary 삭제가 뒤에 붙음)
+    assert ("DELETE", "/roadmap?job_id=eq.20&user_id=eq.user-1") in db.requests
+    assert ("DELETE", "/roadmap_summary?job_id=eq.20&user_id=eq.user-1") in db.requests
 
 
 def test_남의_이력서_저장은_404(monkeypatch, client):

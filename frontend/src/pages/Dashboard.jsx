@@ -10,9 +10,12 @@ import Compare from './Compare.jsx'
 import RecommendedLearning from './RecommendedLearning.jsx'
 import Calendar from './Calendar.jsx'
 import TodayChecklist, { TodayLearningSummary } from './TodayChecklist.jsx'
+import ChatStudyWidget from './ChatStudyWidgets.jsx'
 import ChatbotButton from '../components/ChatbotButton.jsx'
 import AiQuotaModal from '../components/AiQuotaModal.jsx'
 import { reportQuota } from '../aiQuota.js'
+import { createStudyPlan, deleteStudyPlan, requestStudySetup, studyDoneAnswer } from '../studyPlanApi.js'
+import { shortDate, weekdaysLabel } from '../studySchedule.js'
 import useFitScale from '../useFitScale.js'
 import useIsMobile from '../useIsMobile.js'
 import './Dashboard.css'
@@ -58,8 +61,11 @@ async function requestChatAnswer(message, history) {
         : `챗봇 서버에 연결하지 못했어요. 잠시 후 다시 시도해주세요. (HTTP ${res.status})`
     )
   }
-  return { answer: body.answer, jobs: body.jobs ?? [] }
+  return { answer: body.answer, jobs: body.jobs ?? [], widget: body.widget ?? null }
 }
+
+// chat_message.widget 칸(docs/supabase_schema.sql 27번)이 아직 없는 DB에서도 채팅은 되게 — 그 칸만 빼고 다시 한다
+const missingWidgetColumn = (error) => error?.message?.includes('widget')
 
 // 모바일 하단 탭바 — 데스크톱의 오른쪽 패널(요약) / 가운데(챗봇) / 왼쪽 패널(메뉴)을 탭 하나씩으로 나눈다
 // 맨 왼쪽 "캘린더"는 메뉴 > TO-DO LIST > 캘린더의 바로가기
@@ -293,17 +299,15 @@ export default function Dashboard({ onChangePassword, view, onViewChange }) {
     setHistoryOpen(false)
     goTo('home')
 
-    const { data, error } = await supabase
-      .from('chat_message')
-      .select('role, content, jobs')
-      .eq('session_id', id)
-      .order('id')
+    const load = (columns) => supabase.from('chat_message').select(columns).eq('session_id', id).order('id')
+    let { data, error } = await load('id, role, content, jobs, widget')
+    if (missingWidgetColumn(error)) ({ data, error } = await load('id, role, content, jobs'))
     if (activeSessionRef.current !== id) return // 불러오는 사이 다른 대화를 눌렀으면 버린다
     if (error) {
       setMessages([{ role: 'ai', text: `대화를 불러오지 못했어요: ${error.message}`, error: true }])
       return
     }
-    setMessages(data.map((m) => ({ role: m.role, text: m.content, jobs: m.jobs ?? [] })))
+    setMessages(data.map((m) => ({ dbId: m.id, role: m.role, text: m.content, jobs: m.jobs ?? [], widget: m.widget ?? null })))
   }
 
   const deleteSession = async (id) => {
@@ -319,10 +323,20 @@ export default function Dashboard({ onChangePassword, view, onViewChange }) {
     if (activeSessionRef.current === id) resetChat()
   }
 
-  const handleAsk = async (e) => {
-    e.preventDefault()
-    const text = question.trim()
-    if (!text || sending || !profile?.id) return
+  // AI 답변 저장 — 버튼/입력 칸(widget)이 있으면 같이. 저장한 행 id를 돌려준다(나중에 칸을 "제출됨"으로 바꿀 때 씀).
+  const saveAnswer = async (sessionId, answer, jobs, widget) => {
+    const row = { session_id: sessionId, user_id: profile.id, role: 'ai', content: answer, jobs: jobs.length > 0 ? jobs : null }
+    const insert = (payload) => supabase.from('chat_message').insert(payload).select('id').single()
+    let { data, error } = await insert(widget ? { ...row, widget } : row)
+    if (widget && missingWidgetColumn(error)) ({ data, error } = await insert(row))
+    if (error) throw error
+    return data.id
+  }
+
+  // 질문 하나 → 답 하나를 주고받는 공통 흐름(입력창 질문, 버튼 선택, 공부 시간 제출이 같이 쓴다).
+  // produce(history)가 { answer, jobs, widget }을 돌려준다. 성공하면 true.
+  const runExchange = async (text, produce) => {
+    if (!text || sending || !profile?.id) return false
 
     // 공고 카드는 id·회사·제목만 같이 보낸다 — 다음 질문에서 "두 번째 공고 자격요건 알려줘"처럼 말하면
     // 챗봇이 어느 공고인지 알고 그 공고 본문을 찾아볼 수 있게(chat.py의 get_job_detail).
@@ -333,7 +347,6 @@ export default function Dashboard({ onChangePassword, view, onViewChange }) {
         text,
         jobs: (jobs ?? []).map(({ id, company, title }) => ({ id, company, title })),
       }))
-    setQuestion('')
     setMessages((prev) => [...prev, { role: 'user', text }])
     setSending(true)
 
@@ -358,18 +371,8 @@ export default function Dashboard({ onChangePassword, view, onViewChange }) {
         .insert({ session_id: sessionId, user_id: profile.id, role: 'user', content: text })
       if (questionError) throw questionError
 
-      const { answer, jobs } = await requestChatAnswer(text, history)
-
-      const { error: answerError } = await supabase
-        .from('chat_message')
-        .insert({
-          session_id: sessionId,
-          user_id: profile.id,
-          role: 'ai',
-          content: answer,
-          jobs: jobs.length > 0 ? jobs : null,
-        })
-      if (answerError) throw answerError
+      const { answer, jobs = [], widget = null } = await produce(history)
+      const dbId = await saveAnswer(sessionId, answer, jobs, widget)
 
       // 방금 대화한 방을 채팅 기록 맨 위로 올린다
       const updatedAt = new Date().toISOString()
@@ -381,15 +384,66 @@ export default function Dashboard({ onChangePassword, view, onViewChange }) {
       })
 
       if (activeSessionRef.current === sessionId) {
-        setMessages((prev) => [...prev, { role: 'ai', text: answer, jobs }])
+        setMessages((prev) => [...prev, { dbId, role: 'ai', text: answer, jobs, widget }])
       }
+      return true
     } catch (err) {
       if (activeSessionRef.current === sessionId) {
         setMessages((prev) => [...prev, { role: 'ai', text: `⚠️ ${err.message}`, error: true }])
       }
+      return false
     } finally {
       setSending(false)
       setSendingSessionId(null)
+    }
+  }
+
+  const handleAsk = (e) => {
+    e.preventDefault()
+    const text = question.trim()
+    if (!text || sending) return
+    setQuestion('')
+    runExchange(text, (history) => requestChatAnswer(text, history))
+  }
+
+  // 답변에 붙은 입력 칸을 "제출됨" 등으로 바꾼다 — 화면과 저장된 메시지 둘 다(다시 열어도 같은 계획을 또 못 만들게)
+  const patchWidget = (message, patch) => {
+    const widget = { ...message.widget, ...patch }
+    setMessages((prev) => prev.map((m) => (m === message ? { ...m, widget } : m)))
+    if (message.dbId) {
+      supabase
+        .from('chat_message')
+        .update({ widget })
+        .eq('id', message.dbId)
+        .then(({ error }) => error && console.warn('입력 칸 상태 저장 실패:', error.message))
+    }
+  }
+
+  // 1) 직무 공통 요구사항 버튼에서 고른 항목 → 시험 일정 확인 + 공부 시간 묻기
+  const handleRoleSubmit = async (message, items, keys) => {
+    const names = items.map((i) => i.name).join(', ')
+    const ok = await runExchange(`${names} 준비할래요.`, () => requestStudySetup(message.widget.goal, items))
+    if (ok) patchWidget(message, { submitted: keys })
+  }
+
+  // 2) 공부 시간·시험 회차 제출 → 할 일 생성(서버) + 날짜 배치·캘린더 저장(studyPlanApi.js)
+  const handleSetupSubmit = async (message, choice) => {
+    const when = `${weekdaysLabel(choice.weekdays)} ${choice.startTime}${choice.endTime ? `~${choice.endTime}` : ''}`
+    const text = `${when}, ${shortDate(choice.startDate)}부터 공부할게요.`
+    const ok = await runExchange(text, async () => {
+      const done = await createStudyPlan(profile.id, message.widget, choice)
+      return { answer: studyDoneAnswer(done), widget: done }
+    })
+    if (ok) patchWidget(message, { submitted: text })
+  }
+
+  const handleDeletePlan = async (message) => {
+    if (!window.confirm('이 공부 계획을 삭제할까요? 할 일과 캘린더의 학습·시험 일정이 모두 지워져요.')) return
+    try {
+      await deleteStudyPlan(message.widget.planId)
+      patchWidget(message, { deleted: true })
+    } catch (err) {
+      window.alert(`삭제 실패: ${err.message}`)
     }
   }
 
@@ -564,6 +618,7 @@ export default function Dashboard({ onChangePassword, view, onViewChange }) {
         openJobId={openCompareJobId}
         onOpenJobIdConsumed={() => setOpenCompareJobId(null)}
         onBack={() => onViewChange('home')}
+        onGoCalendar={() => goTo('calendar')}
       />
     ) : view === 'learning' ? (
       <RecommendedLearning profile={profile} onBack={() => onViewChange('home')} />
@@ -596,6 +651,13 @@ export default function Dashboard({ onChangePassword, view, onViewChange }) {
       noMySkills={careerSkills?.length === 0}
       onGoCareer={() => goTo('career')}
       onPickJob={handlePickTarget}
+      studyHandlers={{
+        onRoleSubmit: handleRoleSubmit,
+        onSetupSubmit: handleSetupSubmit,
+        onDeletePlan: handleDeletePlan,
+        onGoCalendar: () => goTo('calendar'),
+        onGoChecklist: () => goTo('checklist'),
+      }}
     />
   )
 
@@ -975,7 +1037,7 @@ function ChatJobCards({ jobs, noMySkills, onGoCareer, onPickJob }) {
   )
 }
 
-function Home({ question, setQuestion, messages, sending, awaitingHere, onAsk, noMySkills, onGoCareer, onPickJob }) {
+function Home({ question, setQuestion, messages, sending, awaitingHere, onAsk, noMySkills, onGoCareer, onPickJob, studyHandlers }) {
   const chatEndRef = useRef(null)
   const inputRef = useRef(null)
 
@@ -1026,6 +1088,17 @@ function Home({ question, setQuestion, messages, sending, awaitingHere, onAsk, n
                       noMySkills={noMySkills}
                       onGoCareer={onGoCareer}
                       onPickJob={onPickJob}
+                    />
+                  )}
+                  {message.widget && (
+                    <ChatStudyWidget
+                      widget={message.widget}
+                      disabled={sending}
+                      onRoleSubmit={(items, keys) => studyHandlers.onRoleSubmit(message, items, keys)}
+                      onSetupSubmit={(choice) => studyHandlers.onSetupSubmit(message, choice)}
+                      onDeletePlan={() => studyHandlers.onDeletePlan(message)}
+                      onGoCalendar={studyHandlers.onGoCalendar}
+                      onGoChecklist={studyHandlers.onGoChecklist}
                     />
                   )}
                 </div>
