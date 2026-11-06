@@ -2,6 +2,7 @@ import { Fragment, useEffect, useRef, useState } from 'react'
 import { supabase } from '../supabaseClient'
 import { springFetch } from '../springApi.js'
 import { normalizeTechName } from '../techAliases.js'
+import { reportQuota } from '../aiQuota.js'
 import './Resume.css'
 
 const PERSONAL_FIELDS = [
@@ -266,6 +267,7 @@ export default function Resume({ profile, resumeId, initialUploadFile, onInitial
       })
       const body = await res.json().catch(() => null)
       if (!res.ok) {
+        reportQuota(body?.quota) // Gemini 사용량 한도면 "언제 다시 쓸 수 있는지" 팝업
         throw new Error(
           typeof body?.detail === 'string'
             ? body.detail

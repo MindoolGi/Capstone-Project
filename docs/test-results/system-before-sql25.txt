@@ -1,0 +1,34 @@
+시스템 테스트 1차 전체 실행 (2026-11-02, 로컬 전체 스택: frontend/dist + API 5개 한 포트(4299), 실제 Supabase, 실제 Gemini, Chromium)
+명령: $env:RUN_SYSTEM="1"; python -m pytest tests/system -v --tb=line
+(출력은 결과 줄만 골라 옮김 — 경고 줄 제외)
+
+이 실행 전에 이미 S19가 "채용공고 DB 신입 필터 0건" 버그를 잡았고(AdminJobs.jsx 수정 후 이 실행에서 통과),
+S20이 "목표기업을 삭제해도 분석 코멘트(roadmap_summary)가 남음"을 잡았다. core.py는 고쳤지만 DB에 본인 삭제 권한이
+없어서(docs/supabase_schema.sql 25번 미적용) 아직 실패한다.
+
+tests/system/test_system.py::test_S01_틀린_비밀번호로는_로그인되지_않는다 PASSED [  4%]
+tests/system/test_system.py::test_S02_로그인하면_메인에_내_이름과_빈_상태_안내가_보인다 PASSED [  9%]
+tests/system/test_system.py::test_S03_마이페이지에서_이름을_바꾸면_DB와_사이드바에_반영된다 PASSED [ 13%]
+tests/system/test_system.py::test_S04_프로필_사진을_올리면_저장소에_올라가고_주소가_저장된다 PASSED [ 18%]
+tests/system/test_system.py::test_S05_사이드바에서_자기소개를_저장하면_DB에_반영된다 PASSED [ 22%]
+tests/system/test_system.py::test_S06_경력_수정에서_기술과_프로젝트를_추가하면_마스터_풀에_저장된다 PASSED [ 27%]
+tests/system/test_system.py::test_S07_이력서를_만들고_PDF를_올리면_AI가_분석해_채우고_저장된다 PASSED [ 31%]
+tests/system/test_system.py::test_S08_챗봇에_공고_3개를_부탁하면_카드_3장과_대화가_저장된다 PASSED [ 36%]
+tests/system/test_system.py::test_S09_챗봇에_첫_번째_공고의_자격_요건을_물으면_답한다 PASSED [ 40%]
+tests/system/test_system.py::test_S10_채팅_기록을_다시_열면_대화와_카드가_복원된다 PASSED [ 45%]
+tests/system/test_system.py::test_S11_카드를_누르면_그_공고로_비교분석이_만들어진다 PASSED [ 50%]
+tests/system/test_system.py::test_S12_비교분석을_다시_열면_저장된_결과를_바로_보여준다 PASSED [ 54%]
+tests/system/test_system.py::test_S13_검색으로_목표기업을_추가하면_비교분석이_만들어진다 PASSED [ 59%]
+tests/system/test_system.py::test_S14_추천_공고_찾기를_누르면_내_스펙에_맞는_공고를_계산해_보여준다 PASSED [ 63%]
+tests/system/test_system.py::test_S15_추천학습에서_학습_계획을_생성하면_기술별_할_일이_저장된다 PASSED [ 68%]
+tests/system/test_system.py::test_S16_캘린더에_학습_일정을_넣으면_오늘부터_일정이_생긴다 PASSED [ 72%]
+tests/system/test_system.py::test_S17_오늘_할_학습을_체크하면_할_일이_완료로_저장된다 PASSED [ 77%]
+tests/system/test_system.py::test_S18_캘린더에_일반_일정을_추가하고_삭제할_수_있다 PASSED [ 81%]
+tests/system/test_system.py::test_S19_채용공고_DB에서_검색하고_경력_조건으로_거를_수_있다 PASSED [ 86%]
+tests/system/test_system.py::test_S20_목표기업을_삭제하면_학습_할_일과_일정까지_지워진다 FAILED [ 90%]
+tests/system/test_system.py::test_S21_휴대폰_화면에서는_하단_탭으로_이동한다 PASSED [ 95%]
+tests/system/test_system.py::test_S22_로그아웃하면_로그인_화면으로_가고_새로고침해도_로그인이_풀려_있다 PASSED [100%]
+tests\system\test_system.py:384: AssertionError: assert [{'user_id': ...': True, ...}] == []
+    (roadmap_summary 행이 삭제 후에도 1개 남음)
+FAILED tests/system/test_system.py::test_S20_목표기업을_삭제하면_학습_할_일과_일정까지_지워진다
+=================== 1 failed, 21 passed in 72.74s (0:01:12) ===================

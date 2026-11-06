@@ -24,10 +24,13 @@ Gemini가 search_jobs 함수를 호출해 Supabase job 테이블에서 실제 �
 """
 
 import contextvars
+import json
+import math
 import os
 import re
 import sys
 import time
+from datetime import datetime, timedelta, timezone
 from functools import lru_cache
 from pathlib import Path
 from typing import Literal, Optional
@@ -121,6 +124,52 @@ def _is_unavailable(e: Exception) -> bool:
     """잠깐 기다리면 풀리는 실패 — 과부하(503), 시간 초과(504), 사용량 한도(429)."""
     text = str(e)
     return any(code in text for code in ("503", "UNAVAILABLE", "DEADLINE_EXCEEDED", "429", "RESOURCE_EXHAUSTED"))
+
+
+# Gemini 사용량 한도(429)를 다 쓰면 화면이 "언제 다시 쓸 수 있는지" 팝업을 띄운다(2026-11-03). 그 시각을 여기서
+# 계산해 응답에 quota={"kind", "retryAt"}로 실어 보낸다. 하루 한도(오류의 quotaId에 "PerDay")는 미국 태평양 시간
+# 자정에 초기화되고, 분당 한도는 Gemini가 알려주는 retryDelay(예: "37s")만큼 기다리면 된다.
+QUOTA_MESSAGES = {
+    "daily": "오늘 AI 사용량을 다 썼어요.",
+    "minute": "AI 요청이 몰려서 잠깐 쉬어야 해요.",
+}
+
+
+def _pacific_offset_hours(utc_now: datetime) -> int:
+    # Windows엔 시간대 DB(tzdata)가 없어 zoneinfo를 못 써서 미국 서머타임 규칙을 직접 계산한다:
+    # 3월 둘째 일요일 02:00 PST(=10:00 UTC) ~ 11월 첫째 일요일 02:00 PDT(=09:00 UTC)는 UTC-7, 나머지는 UTC-8.
+    def sunday(month: int, nth: int) -> datetime:
+        first = datetime(utc_now.year, month, 1, tzinfo=timezone.utc)
+        return first + timedelta(days=(6 - first.weekday()) % 7 + 7 * (nth - 1))
+
+    dst_start = sunday(3, 2) + timedelta(hours=10)
+    dst_end = sunday(11, 1) + timedelta(hours=9)
+    return -7 if dst_start <= utc_now < dst_end else -8
+
+
+def _next_pacific_midnight(utc_now: datetime) -> datetime:
+    wall = utc_now + timedelta(hours=_pacific_offset_hours(utc_now))
+    midnight = wall.replace(hour=0, minute=0, second=0, microsecond=0) + timedelta(days=1)
+    guess = midnight - timedelta(hours=_pacific_offset_hours(utc_now))
+    # 오늘 새벽 2시에 서머타임이 바뀌는 날이면 자정의 오프셋이 지금과 달라서, 자정 시점의 오프셋으로 다시 계산
+    return midnight - timedelta(hours=_pacific_offset_hours(guess))
+
+
+def _quota_info(e: Exception, utc_now: Optional[datetime] = None) -> Optional[dict]:
+    """사용량 한도 오류면 {"kind": "daily"|"minute", "retryAt": ISO 시각}, 아니면 None."""
+    text = str(e)
+    if getattr(e, "code", None) != 429 and "RESOURCE_EXHAUSTED" not in text:
+        return None
+    utc_now = utc_now or datetime.now(timezone.utc)
+    if "PerDay" in text:
+        return {"kind": "daily", "retryAt": _next_pacific_midnight(utc_now).isoformat()}
+    m = re.search(r"retryDelay\W+(\d+(?:\.\d+)?)s", text)
+    wait = math.ceil(float(m.group(1))) if m else 60
+    return {"kind": "minute", "retryAt": (utc_now + timedelta(seconds=wait)).isoformat()}
+
+
+def _quota_response(quota: dict) -> JSONResponse:
+    return JSONResponse(status_code=429, content={"detail": QUOTA_MESSAGES[quota["kind"]], "quota": quota})
 
 
 def _fallback_failed(e: Exception) -> None:
@@ -323,6 +372,78 @@ def shown_cards_note(history: list) -> str:
         ]
         blocks.append(f"({label})\n" + "\n".join(lines))
     return "\n\n".join(blocks)
+
+
+# "두 번째 공고", "3번째", "2번 공고" — 순서 번호로 카드를 가리키는 표현
+_ORDINAL_WORDS = {"첫": 1, "두": 2, "세": 3, "네": 4, "다섯": 5, "여섯": 6, "일곱": 7, "여덟": 8, "아홉": 9, "열": 10}
+_ORDINAL_RE = re.compile(r"(첫|두|세|네|다섯|여섯|일곱|여덟|아홉|열|\d{1,2})\s*(?:번째|번\s*(?:공고|회사))")
+# "그 공고 신입도 돼?"처럼 어느 공고인지 말하지 않고 앞에서 말한 공고를 가리키는 표현
+_DEMONSTRATIVE_RE = re.compile(r"(?:그|이|해당|저)\s*(?:공고|회사|포지션|자리)|거기")
+
+
+def _mentioned_job_ids(message: str, card_lists: list) -> list:
+    """메시지가 가리키는 카드의 공고 id — 순서 번호(가장 최근 카드 목록 기준)와 회사 이름 언급."""
+    latest = card_lists[-1] if card_lists else []
+    ids = []
+    for m in _ORDINAL_RE.finditer(message):
+        word = m.group(1)
+        n = int(word) if word.isdigit() else _ORDINAL_WORDS[word]
+        if 1 <= n <= len(latest):
+            ids.append(latest[n - 1]["id"])
+    for jobs in reversed(card_lists):
+        for job in jobs:
+            company = _one_line(job.get("company"))
+            if len(company) >= 2 and company in message:
+                ids.append(job["id"])
+    return list(dict.fromkeys(ids))
+
+
+def referenced_job_ids(message: str, history: list, limit: int = 3) -> list:
+    """질문이 화면에 보여준 공고를 가리키면 그 공고 id들(최대 limit개).
+
+    "그 공고 신입도 돼?"처럼 지시어만 있으면 바로 앞 사용자 질문들이 가리킨 공고를 이어받고, 카드가 1장뿐이면 그 공고로 본다.
+    Gemini에게 "다시 조회하라"고 해도 이전 답변 문장으로 넘겨짚는 경우가 남아 있어서(2026-10-28 RAGAS 점검, 트러블슈팅 A15)
+    chat()이 이 공고들의 본문을 미리 조회해 프롬프트에 붙인다 — 조회를 건너뛸 여지 자체를 없앤다.
+    """
+    card_lists = [
+        turn["jobs"] for turn in history[-MAX_HISTORY:] if turn.get("role") == "ai" and turn.get("jobs")
+    ][-MAX_CARD_LISTS:]
+    if not card_lists:
+        return []
+    ids = _mentioned_job_ids(message, card_lists)
+    if not ids and _DEMONSTRATIVE_RE.search(message):
+        for turn in reversed(history[-MAX_HISTORY:]):
+            if turn.get("role") == "user":
+                ids = _mentioned_job_ids(turn.get("text") or "", card_lists)
+                if ids:
+                    break
+        if not ids and len(card_lists[-1]) == 1:
+            ids = [card_lists[-1][0]["id"]]
+    return ids[:limit]
+
+
+def prefetch_job_details(job_ids: list) -> list:
+    """referenced_job_ids가 고른 공고의 상세 — get_job_detail과 같은 내용. 실패하면 빈 목록(챗봇은 예전처럼 동작)."""
+    details = []
+    for job_id in job_ids:
+        try:
+            detail = get_job_detail(job_id)
+        except Exception as e:  # noqa: BLE001 — 미리 조회는 보조 수단이라 실패해도 답변은 계속
+            print(f"[공고 미리 조회 실패] {job_id} {type(e).__name__}: {e}")
+            continue
+        if detail.get("found"):
+            details.append(detail)
+    return details
+
+
+def prefetched_note(details: list) -> str:
+    if not details:
+        return ""
+    return (
+        "\n\n[미리 조회한 공고 상세]\n사용자 질문이 가리키는 공고를 서버가 방금 조회했습니다. 이 공고에 대한 질문은 이전 답변 "
+        "문장이 아니라 아래 내용만 근거로 답하세요. 여기 없는 내용은 공고에 적혀 있지 않다고 말하세요.\n"
+        + json.dumps(details, ensure_ascii=False)
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -609,6 +730,7 @@ def chat(
         }
     )
     _last_jobs.set([])
+    prefetched = prefetch_job_details(referenced_job_ids(message, history))
 
     contents = [
         types.Content(
@@ -625,7 +747,7 @@ def chat(
         model=MODEL,
         contents=contents,
         config=types.GenerateContentConfig(
-            system_instruction=build_system_prompt(profile_text, shown_cards_note(history)),
+            system_instruction=build_system_prompt(profile_text, shown_cards_note(history)) + prefetched_note(prefetched),
             tools=[search_jobs, get_job_detail],
             automatic_function_calling=types.AutomaticFunctionCallingConfig(maximum_remote_calls=3),
         ),
@@ -637,6 +759,9 @@ def chat(
         trace["profile_text"] = profile_text
         trace["tool_calls"] = []
         trace["tool_results"] = []
+        for detail in prefetched:  # 서버가 미리 조회한 공고도 Gemini가 본 근거라 같은 형식으로 남긴다
+            trace["tool_calls"].append({"name": "get_job_detail", "args": {"job_id": detail["id"]}, "by": "server"})
+            trace["tool_results"].append(detail)
         for content in response.automatic_function_calling_history or []:
             for part in content.parts or []:
                 if part.function_call:
@@ -728,6 +853,8 @@ def chat_endpoint(req: ChatRequest, authorization: Optional[str] = Header(None))
         raise
     except Exception as e:
         print(f"[chat 실패] {type(e).__name__}: {e}")
+        if quota := _quota_info(e):
+            return _quota_response(quota)
         raise HTTPException(status_code=502, detail="AI 응답 생성에 실패했어요. 잠시 후 다시 시도해주세요.")
     return ChatResponse(answer=answer, jobs=jobs)
 

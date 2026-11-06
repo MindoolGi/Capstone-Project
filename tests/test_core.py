@@ -178,8 +178,9 @@ def test_auth_검증은_supabase_응답이_200이고_id가_있을때만(monkeypa
     assert uid == "uid-1" and db.token == "정상토큰"
 
 
-def test_목표기업_삭제는_추천학습_할_일까지_지운다(monkeypatch, client):
-    # 예전엔 roadmap만 지워서 할 일과(cascade로 딸린) 캘린더 학습 일정이 남았다(2026-10-25 사용자 보고)
+def test_목표기업_삭제는_추천학습_할_일과_분석_코멘트까지_지운다(monkeypatch, client):
+    # 예전엔 roadmap만 지워서 할 일과(cascade로 딸린) 캘린더 학습 일정이 남았다(2026-10-25 사용자 보고).
+    # 분석 코멘트(roadmap_summary)도 남아 있었다(2026-11-02 시스템 테스트로 발견).
     db = FakeDB({})
     _login_as(monkeypatch, db, uid="user-1")
 
@@ -187,6 +188,7 @@ def test_목표기업_삭제는_추천학습_할_일까지_지운다(monkeypatch
     assert db.requests == [
         ("DELETE", "/learning_todo?job_id=eq.20&user_id=eq.user-1"),
         ("DELETE", "/roadmap?job_id=eq.20&user_id=eq.user-1"),
+        ("DELETE", "/roadmap_summary?job_id=eq.20&user_id=eq.user-1"),
     ]
 
 

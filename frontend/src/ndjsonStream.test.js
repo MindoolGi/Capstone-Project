@@ -53,6 +53,28 @@ describe('postNdjson', () => {
     await expect(postNdjson('/api/x', {}, () => {})).rejects.toThrow('중간에 끊겼어요')
   })
 
+  it('사용량 한도 error 이벤트면 팝업 이벤트를 보내고 실패한다', async () => {
+    const target = new EventTarget()
+    vi.stubGlobal('window', target)
+    const received = []
+    target.addEventListener('ai-quota-exceeded', (e) => received.push(e.detail))
+    const quota = { kind: 'daily', retryAt: '2026-11-04T08:00:00+00:00' }
+    vi.stubGlobal('fetch', fakeFetch([JSON.stringify({ type: 'error', detail: '오늘 AI 사용량을 다 썼어요.', quota }) + '\n']))
+    await expect(postNdjson('/api/x', {}, () => {})).rejects.toThrow('오늘 AI 사용량을 다 썼어요.')
+    expect(received).toEqual([quota])
+  })
+
+  it('스트림 시작 전 429도 팝업 이벤트를 보낸다', async () => {
+    const target = new EventTarget()
+    vi.stubGlobal('window', target)
+    const received = []
+    target.addEventListener('ai-quota-exceeded', (e) => received.push(e.detail))
+    const quota = { kind: 'minute', retryAt: '2026-11-03T11:00:37+00:00' }
+    vi.stubGlobal('fetch', fakeFetch([], { ok: false, status: 429, json: { detail: 'AI 요청이 몰려서 잠깐 쉬어야 해요.', quota } }))
+    await expect(postNdjson('/api/x', {}, () => {})).rejects.toThrow('잠깐 쉬어야 해요')
+    expect(received).toEqual([quota])
+  })
+
   it('스트림 시작 전 HTTP 에러는 서버가 준 detail로 실패한다', async () => {
     vi.stubGlobal('fetch', fakeFetch([], { ok: false, status: 401, json: { detail: '로그인이 필요해요.' } }))
     await expect(postNdjson('/api/x', {}, () => {})).rejects.toThrow('로그인이 필요해요.')

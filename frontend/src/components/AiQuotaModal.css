@@ -1,0 +1,58 @@
+.ai-quota-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 200;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+  background: rgba(0, 0, 0, 0.4);
+}
+
+.ai-quota-modal {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  width: min(420px, 100%);
+  padding: 22px 24px;
+  border-radius: 18px;
+  background: var(--panel-bg);
+  box-shadow: var(--shadow-panel);
+  color: var(--text);
+}
+
+.ai-quota-modal h3 {
+  margin: 0;
+  font-size: 17px;
+  color: var(--text-strong);
+}
+
+.ai-quota-when {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 600;
+}
+
+.ai-quota-note {
+  margin: 0;
+  font-size: 13px;
+  color: var(--text-soft);
+  line-height: 1.5;
+}
+
+.ai-quota-actions {
+  display: flex;
+  justify-content: flex-end;
+  margin-top: 6px;
+}
+
+.ai-quota-actions button {
+  border: 1px solid transparent;
+  background: var(--accent);
+  color: var(--text-strong);
+  font-weight: 600;
+  border-radius: 10px;
+  padding: 8px 20px;
+  font-size: 13.5px;
+  cursor: pointer;
+}

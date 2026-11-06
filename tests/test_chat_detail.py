@@ -239,6 +239,7 @@ def test_chat이_공고_상세_도구와_카드_목록을_넘김(monkeypatch):
 
     monkeypatch.setattr(chat, "user_profile_summary", lambda uid: ("보유 기술: Linux", {"Linux"}))
     monkeypatch.setattr(chat, "_generate_content", fake_generate)
+    monkeypatch.setattr(chat, "prefetch_job_details", lambda ids: [])  # 미리 조회는 아래 테스트에서 따로
     history = [{"role": "ai", "text": "찾았어요", "jobs": _cards(7)}]
 
     answer, jobs = chat.chat("첫 번째 공고 자격요건 알려줘", history, uid="u1")
@@ -248,3 +249,86 @@ def test_chat이_공고_상세_도구와_카드_목록을_넘김(monkeypatch):
     assert "1. id 7 | 회사7 | 공고7" in config.system_instruction
     assert chat._request_ctx.get()["shownJobIds"] == {7}  # 이전 카드만 상세 조회 허용
     assert (answer, jobs) == ("답변", [])
+
+
+# ---------------------------------------------------------------------------
+# referenced_job_ids / 미리 조회 — 질문이 가리키는 카드의 본문을 서버가 먼저 가져온다(트러블슈팅 A15)
+# ---------------------------------------------------------------------------
+def _ai(*ids):
+    return {"role": "ai", "text": "찾았어요", "jobs": _cards(*ids)}
+
+
+@pytest.mark.parametrize(
+    "message, expected",
+    [
+        ("두 번째 공고 자격 요건 알려줘", [12]),
+        ("2번째 공고 복지 어때?", [12]),
+        ("3번 공고는 신입 돼?", [13]),
+        ("첫 번째랑 세 번째 비교해줘", [11, 13]),
+        ("회사12 연봉 알려줘", [12]),  # 회사 이름으로 가리킴
+        ("다섯 번째 공고", []),  # 카드가 3장뿐이면 없음
+        ("백엔드 공고 더 찾아줘", []),  # 카드를 가리키지 않음
+    ],
+)
+def test_referenced_job_ids_순서와_회사_이름(message, expected):
+    assert chat.referenced_job_ids(message, [_ai(11, 12, 13)]) == expected
+
+
+def test_referenced_job_ids_순서는_가장_최근_카드_목록_기준():
+    history = [_ai(1, 2), {"role": "user", "text": "다른 것도"}, _ai(5, 6)]
+    assert chat.referenced_job_ids("두 번째 공고", history) == [6]
+
+
+def test_referenced_job_ids_지시어는_앞_질문이_가리킨_공고를_이어받음():
+    history = [_ai(11, 12, 13), {"role": "user", "text": "두 번째 공고 자격 요건 알려줘"}, {"role": "ai", "text": "자격 요건은…"}]
+    assert chat.referenced_job_ids("그 공고 신입도 돼?", history) == [12]
+
+
+def test_referenced_job_ids_지시어인데_카드가_한_장이면_그_공고():
+    assert chat.referenced_job_ids("그 회사 복지 어때?", [_ai(9)]) == [9]
+
+
+def test_referenced_job_ids_지시어인데_어느_공고인지_모르면_비움():
+    assert chat.referenced_job_ids("그 공고 신입도 돼?", [_ai(11, 12)]) == []
+
+
+def test_referenced_job_ids_카드가_없으면_비움():
+    assert chat.referenced_job_ids("두 번째 공고", [{"role": "user", "text": "안녕"}]) == []
+
+
+def test_미리_조회한_공고를_프롬프트에_붙이고_근거로_남김(monkeypatch, fake_job_db):
+    captured = {}
+
+    def fake_generate(**kwargs):
+        captured.update(kwargs)
+        return SimpleNamespace(text="신입도 지원할 수 있어요.", automatic_function_calling_history=[])
+
+    monkeypatch.setattr(chat, "user_profile_summary", lambda uid: ("", {"Linux"}))
+    monkeypatch.setattr(chat, "_generate_content", fake_generate)
+    history = [{"role": "ai", "text": "찾았어요", "jobs": [{"id": 42, "company": "테스트회사", "title": "네트워크 엔지니어"}]}]
+    trace = {}
+
+    chat.chat("그 공고 신입도 돼?", history, uid="u1", trace=trace)
+
+    prompt = captured["config"].system_instruction
+    assert "[미리 조회한 공고 상세]" in prompt and "CCNA 보유" in prompt
+    assert trace["tool_calls"][0] == {"name": "get_job_detail", "args": {"job_id": 42}, "by": "server"}
+    assert trace["tool_results"][0]["id"] == 42
+
+
+def test_가리키는_공고가_없으면_미리_조회_안_함(monkeypatch):
+    captured = {}
+    monkeypatch.setattr(chat, "user_profile_summary", lambda uid: ("", set()))
+    monkeypatch.setattr(chat, "_generate_content", lambda **kw: (captured.update(kw), SimpleNamespace(text="네", automatic_function_calling_history=[]))[1])
+    monkeypatch.setattr(chat, "get_job_detail", lambda job_id: pytest.fail("조회하면 안 됨"))
+
+    chat.chat("백엔드 공고 찾아줘", [_ai(1, 2)], uid="u1")
+    assert "[미리 조회한 공고 상세]" not in captured["config"].system_instruction
+
+
+def test_미리_조회가_실패해도_답변은_계속(monkeypatch):
+    def boom(job_id):
+        raise RuntimeError("DB 연결 실패")
+
+    monkeypatch.setattr(chat, "get_job_detail", boom)
+    assert chat.prefetch_job_details([1, 2]) == []

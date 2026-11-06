@@ -188,3 +188,108 @@ def test_표기가_달라도_부족한_기술이면_남긴다():
 @pytest.mark.parametrize("gap", [[], ["Kotlin"]])  # 부족한 기술 없음 / 전부 걸러질 상황 → 손대지 않음
 def test_거르면_안_되는_경우는_그대로(gap):
     assert roadmap._drop_invented_gap_lines(COMMENT, gap) == COMMENT
+
+
+# ---------------------------------------------------------------------------
+# 공고 본문에 없는 요구 기술 — 필요 이유를 지어내지 못하게 코드로 막는다(트러블슈팅 A8)
+# ---------------------------------------------------------------------------
+NET_JOB = {
+    "description": "[회사 소개]\nC#으로 만든 사내 툴이 있어요\n\n"  # 소개에만 나오는 건 본문으로 안 침
+    "[주요 업무]\n• Cisco 장비 운영\n• Linux 서버 관리\n\n[자격 요건]\n• CCNA 보유\n\n"
+    "[혜택 및 복지]\n• Python 교육비 지원"  # 복지에만 나오는 것도 마찬가지
+}
+
+
+def test_본문에_없는_요구_기술을_고름():
+    assert roadmap._unlisted_in_job(["Cisco", "Linux", "C#", "C++", "Python"], NET_JOB) == ["C#", "C++", "Python"]
+
+
+@pytest.mark.parametrize(
+    "name, text, unlisted",
+    [
+        ("C", "• C 언어 경험", False),
+        ("C", "• C++ 경험", True),  # C++ 안의 C는 C가 아님
+        ("C", "• CCNA 보유", True),
+        ("Go", "• Go로 서버 개발", False),
+        ("Go", "• Google Cloud 경험", True),
+        ("Node.js", "• NodeJS 서버", False),  # 표기만 달라도 같은 기술
+    ],
+)
+def test_짧은_이름은_단어_경계로(name, text, unlisted):
+    job = {"description": f"[주요 업무]\n{text}"}
+    assert (roadmap._unlisted_in_job([name], job) == [name]) is unlisted
+
+
+def test_본문_머리글이_없으면_고르지_않음():
+    assert roadmap._unlisted_in_job(["C#"], {"description": "그냥 소개글"}) == []
+
+
+NET_COMMENT = """[한 줄 요약]
+• 네트워크 운영 경험을 쌓으면 좋아요.
+[우선 보완할 기술]
+• Cisco: 장비 운영이 주요 업무라 가장 먼저 익히세요.
+• C#: 윈도우 모니터링 툴 개발 때문에 필수입니다.
+• C#은 사내 툴 유지보수에도 쓰입니다.
+• Linux와 C#: 서버 관리 자동화에 함께 쓰입니다.
+[추천 자격증]
+• CCNA"""
+
+
+def test_본문에_없는_기술만_다룬_줄은_정해진_문장으로():
+    out = roadmap._replace_unlisted_gap_lines(NET_COMMENT, ["Cisco", "Linux", "C#"], ["C#"])
+    assert "윈도우 모니터링 툴" not in out and "사내 툴 유지보수" not in out
+    assert out.count(f"• C#: {roadmap.UNLISTED_LINE}") == 1  # 같은 기술 두 줄 → 한 줄
+    assert "• Cisco: 장비 운영이 주요 업무라" in out
+    assert "• Linux와 C#: 서버 관리 자동화" in out  # 본문에 있는 기술이 섞인 줄은 그대로
+    assert out.startswith("[한 줄 요약]") and out.endswith("• CCNA")
+
+
+def test_본문에_없는_기술이_없으면_그대로():
+    assert roadmap._replace_unlisted_gap_lines(NET_COMMENT, ["Cisco", "Linux", "C#"], []) == NET_COMMENT
+
+
+def test_코멘트_입력에_본문에_없는_기술_안내가_들어감():
+    analysis = {
+        "required": {1: "Cisco", 2: "C#"}, "possessed": {}, "gap": {1: "Cisco", 2: "C#"}, "missing_in_resume": {},
+        "company_name": "에스넷", "job_title": "네트워크 엔지니어", "company_tags": [], "unlisted_gap": ["C#"],
+    }
+    prompt = roadmap._explain_prompt(analysis)
+    assert "C#은 원티드 기술 태그에만 있고" in prompt
+    analysis["unlisted_gap"] = []
+    assert "원티드 기술 태그에만" not in roadmap._explain_prompt(analysis)
+
+
+def test_본문에_없는_기술이_바뀌면_비교분석을_다시_만든다():
+    base = {
+        "required": {1: "C#"}, "possessed": {}, "gap": {1: "C#"}, "missing_in_resume": {}, "resume_id": None,
+        "job_career": "", "user_career_years": None,
+    }
+    before = roadmap._input_hash({**base, "unlisted_gap": []}, "", {})
+    assert roadmap._input_hash({**base, "unlisted_gap": ["C#"]}, "", {}) != before
+
+
+def test_짧은_이름이_다른_기술_줄에_걸리지_않고_한_줄로_모임():
+    # 실제 생성물(에스넷 네트워크 엔지니어, 2026-11-04): "C"가 "Cisco" 줄에도 걸려 겹치는 두 줄이 나왔던 것
+    comment = """[우선 보완할 기술]
+• Cisco: 장비 운영이 주요 업무입니다.
+• C: 임베디드 장비 펌웨어 때문에 필요합니다.
+• C#과 C++: 윈도우 모니터링 툴 개발에 필수입니다.
+[추천 자격증]
+• CCNA"""
+    out = roadmap._replace_unlisted_gap_lines(comment, ["Cisco", "C", "C++", "C#"], ["C", "C++", "C#"])
+    assert out == f"""[우선 보완할 기술]
+• Cisco: 장비 운영이 주요 업무입니다.
+• C, C++, C#: {roadmap.UNLISTED_LINE}
+[추천 자격증]
+• CCNA"""
+
+
+def test_지어낸_줄_거르기도_짧은_이름은_경계로():
+    # 부족한 기술이 C 하나인데 "CISCO" 줄이 "C"에 걸려 안 빠지던 버그(2026-11-04 실제 생성물)
+    comment = """[우선 보완할 기술]
+• C: 기초 문법부터 익히세요.
+• CISCO Nexus 장비 운영 기술이 가장 핵심입니다.
+[추천 자격증]
+• CCNA"""
+    out = roadmap._drop_invented_gap_lines(comment, ["C"])
+    assert "CISCO Nexus" not in out and "• C: 기초 문법부터" in out

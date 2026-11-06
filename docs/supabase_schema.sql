@@ -602,3 +602,13 @@ drop policy if exists "resume_usercertificate_all_own" on resume_usercertificate
 create policy "resume_usercertificate_all_own" on resume_usercertificate
   for all using (auth.uid() = user_id)
   with check (auth.uid() = user_id and exists (select 1 from resume r where r.id = resume_id and r.user_id = auth.uid()));
+
+-- =============================================================
+-- 25. 비교분석 코멘트(roadmap_summary) 본인 삭제 허용 — 2026-11-02 추가
+-- =============================================================
+-- 시스템 테스트(tests/system)에서 발견: 목표기업을 삭제해도(core.py DELETE /api/core/roadmap/{job_id}) 체크리스트·할 일·
+-- 캘린더 일정은 지워지는데 분석 코멘트(roadmap_summary)는 남았다. 14번에 select 정책만 있어서 사용자 토큰으론 지울 수 없었다.
+-- 쓰기(upsert)는 여전히 roadmap.py(service_role)만 한다 — 여기선 본인 행 삭제만 연다.
+drop policy if exists "roadmap_summary_delete_own" on roadmap_summary;
+create policy "roadmap_summary_delete_own" on roadmap_summary
+  for delete using (auth.uid() = user_id);

@@ -588,6 +588,9 @@ def roadmap_delete(job_id: int, authorization: Optional[str] = Header(None)) -> 
     # 예전엔 roadmap만 지워서 목표기업·추천학습 목록에선 사라졌는데 할 일과 캘린더 일정이 그대로 남았다(2026-10-25 사용자 보고).
     db.delete(f"/learning_todo?job_id=eq.{job_id}&user_id=eq.{uid}")
     db.delete(f"/roadmap?job_id=eq.{job_id}&user_id=eq.{uid}")
+    # 분석 코멘트도 — 예전엔 남아서 지운 목표기업의 분석이 DB에 계속 있었다(2026-11-02 시스템 테스트로 발견).
+    # 본인 행 삭제 권한은 docs/supabase_schema.sql 25번(그 전 DB에선 0행 삭제로 조용히 넘어감).
+    db.delete(f"/roadmap_summary?job_id=eq.{job_id}&user_id=eq.{uid}")
     return Response(status_code=200)
 
 

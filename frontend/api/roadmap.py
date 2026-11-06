@@ -65,6 +65,7 @@ resume_id가 없으면 기존처럼 전체 마스터 풀을 본다(하위 호환
 
 import hashlib
 import json
+import math
 import os
 import queue
 import re
@@ -72,6 +73,7 @@ import threading
 from concurrent.futures import ThreadPoolExecutor
 import sys
 import time
+from datetime import datetime, timedelta, timezone
 from functools import lru_cache
 from pathlib import Path
 from typing import Iterator, Optional
@@ -276,6 +278,52 @@ def _is_unavailable(e: Exception) -> bool:
     """잠깐 기다리면 풀리는 실패 — 과부하(503), 시간 초과(504), 사용량 한도(429)."""
     text = str(e)
     return any(code in text for code in ("503", "UNAVAILABLE", "DEADLINE_EXCEEDED", "429", "RESOURCE_EXHAUSTED"))
+
+
+# Gemini 사용량 한도(429)를 다 쓰면 화면이 "언제 다시 쓸 수 있는지" 팝업을 띄운다(2026-11-03). 그 시각을 여기서
+# 계산해 응답에 quota={"kind", "retryAt"}로 실어 보낸다. 하루 한도(오류의 quotaId에 "PerDay")는 미국 태평양 시간
+# 자정에 초기화되고, 분당 한도는 Gemini가 알려주는 retryDelay(예: "37s")만큼 기다리면 된다.
+QUOTA_MESSAGES = {
+    "daily": "오늘 AI 사용량을 다 썼어요.",
+    "minute": "AI 요청이 몰려서 잠깐 쉬어야 해요.",
+}
+
+
+def _pacific_offset_hours(utc_now: datetime) -> int:
+    # Windows엔 시간대 DB(tzdata)가 없어 zoneinfo를 못 써서 미국 서머타임 규칙을 직접 계산한다:
+    # 3월 둘째 일요일 02:00 PST(=10:00 UTC) ~ 11월 첫째 일요일 02:00 PDT(=09:00 UTC)는 UTC-7, 나머지는 UTC-8.
+    def sunday(month: int, nth: int) -> datetime:
+        first = datetime(utc_now.year, month, 1, tzinfo=timezone.utc)
+        return first + timedelta(days=(6 - first.weekday()) % 7 + 7 * (nth - 1))
+
+    dst_start = sunday(3, 2) + timedelta(hours=10)
+    dst_end = sunday(11, 1) + timedelta(hours=9)
+    return -7 if dst_start <= utc_now < dst_end else -8
+
+
+def _next_pacific_midnight(utc_now: datetime) -> datetime:
+    wall = utc_now + timedelta(hours=_pacific_offset_hours(utc_now))
+    midnight = wall.replace(hour=0, minute=0, second=0, microsecond=0) + timedelta(days=1)
+    guess = midnight - timedelta(hours=_pacific_offset_hours(utc_now))
+    # 오늘 새벽 2시에 서머타임이 바뀌는 날이면 자정의 오프셋이 지금과 달라서, 자정 시점의 오프셋으로 다시 계산
+    return midnight - timedelta(hours=_pacific_offset_hours(guess))
+
+
+def _quota_info(e: Exception, utc_now: Optional[datetime] = None) -> Optional[dict]:
+    """사용량 한도 오류면 {"kind": "daily"|"minute", "retryAt": ISO 시각}, 아니면 None."""
+    text = str(e)
+    if getattr(e, "code", None) != 429 and "RESOURCE_EXHAUSTED" not in text:
+        return None
+    utc_now = utc_now or datetime.now(timezone.utc)
+    if "PerDay" in text:
+        return {"kind": "daily", "retryAt": _next_pacific_midnight(utc_now).isoformat()}
+    m = re.search(r"retryDelay\W+(\d+(?:\.\d+)?)s", text)
+    wait = math.ceil(float(m.group(1))) if m else 60
+    return {"kind": "minute", "retryAt": (utc_now + timedelta(seconds=wait)).isoformat()}
+
+
+def _quota_response(quota: dict) -> JSONResponse:
+    return JSONResponse(status_code=429, content={"detail": QUOTA_MESSAGES[quota["kind"]], "quota": quota})
 
 
 def _fallback_failed(e: Exception) -> None:
@@ -650,6 +698,7 @@ def _gap_analysis(uid: str, job_id: int, resume_id: Optional[int] = None) -> dic
         "job_career": job.get("career") or "",
         "user_career_years": _career_years(uid, resume_id),
         "job_context": _job_context(job),
+        "unlisted_gap": _unlisted_in_job(list(gap.values()), job),
     }
 
 
@@ -694,6 +743,66 @@ def _job_context(job: dict, limit: int = 1200) -> str:
     desc = (job or {}).get("description") or ""
     start = desc.find("[주요 업무]")
     return desc[start if start >= 0 else 0:][:limit].strip()
+
+
+def _job_duty_text(job: dict) -> str:
+    """공고 본문 중 업무·자격·우대 구간 전체 — "[주요 업무]"부터 "[혜택 및 복지]" 앞까지. 머리글이 없으면 ""(판단 안 함)."""
+    desc = (job or {}).get("description") or ""
+    start = desc.find("[주요 업무]")
+    if start < 0:
+        return ""
+    end = desc.find("[혜택 및 복지]", start)
+    return desc[start : end if end >= 0 else len(desc)]
+
+
+def _unlisted_in_job(names: list, job: dict) -> list:
+    """요구 기술 중 공고 업무·자격·우대 본문에 이름이 한 번도 안 나오는 것 — 원티드 기술 태그에만 붙어 있는 기술.
+
+    프롬프트로 "업무와 연결이 안 보이면 지어내지 말라"고 해도 "네트워크 엔지니어에 C#은 윈도우 모니터링 툴 때문에 필수"처럼
+    필요 이유를 지어내는 경우가 남아서(2026-10-25 생성물 점검, 트러블슈팅 A8) 코드가 먼저 골라낸다. C·R·Go처럼 짧은 이름은
+    다른 단어 안에 우연히 들어가지 않게 앞뒤 경계를 본다("C"는 "C++"·"CCNA"에 안 걸림). 본문 구간을 못 찾으면 고르지 않는다."""
+    body = _job_duty_text(job)
+    if not body.strip():
+        return []
+    return [name for name in names if _tech_key(name) and not _mentions(name, body)]
+
+
+def _mentions(name: str, text: str) -> bool:
+    """text에 기술 이름이 나오는지. 대소문자·공백·점 차이는 무시하고, 두 글자 이하 이름(C, R, Go, C#)은 다른 단어 안에
+    우연히 들어가지 않게 앞뒤가 영문자·숫자가 아닐 때만 인정한다("C"는 "C++"·"CCNA"·"Cisco"에 안 걸림)."""
+    key = _tech_key(name)
+    if len(key) <= 2:
+        return re.search(rf"(?<![0-9a-z]){re.escape(name.casefold())}(?![0-9a-z+#])", text.casefold()) is not None
+    return key in _tech_key(text)
+
+
+UNLISTED_LINE = "공고 기술 목록에는 있지만 업무·자격 설명에는 나오지 않아, 실제 업무와의 연관은 공고에서 확인되지 않습니다. 우선순위는 낮게 두세요."
+
+
+def _replace_unlisted_gap_lines(text: str, gap_names: list, unlisted: list) -> str:
+    """[우선 보완할 기술]에서 본문에 없는 기술(unlisted)만 다루는 줄은 모델이 쓴 "필요 이유"를 지우고, 그 기술들을 모아
+    정해진 문장 한 줄로 바꾼다(첫 줄 자리에). 본문에 있는 기술이 같이 들어간 줄은 그대로 둔다(그 기술의 설명이 섞여 있어서)."""
+    unlisted_set = set(unlisted)
+    if not unlisted_set or GAP_SECTION_TITLE not in text:
+        return text
+    out, in_section, collected, slot = [], False, [], None
+    for line in text.split("\n"):
+        stripped = line.strip()
+        if stripped.startswith("[") and stripped.endswith("]"):
+            in_section = stripped == GAP_SECTION_TITLE
+        elif in_section and stripped.startswith("•"):
+            mentioned = [n for n in gap_names if _mentions(n, stripped)]
+            if mentioned and set(mentioned) <= unlisted_set:
+                collected += [n for n in mentioned if n not in collected]
+                if slot is None:
+                    slot = len(out)
+                    out.append("")  # 모은 기술로 아래에서 채운다
+                continue
+        out.append(line)
+    if slot is None:
+        return text
+    out[slot] = f"• {', '.join(n for n in gap_names if n in collected)}: {UNLISTED_LINE}"
+    return "\n".join(out)
 
 
 _PLAN_NAME_SPLIT = re.compile(r"\s*(?:/|,|·|&|\s및\s)\s*")
@@ -763,7 +872,7 @@ def _explain_prompt(analysis: dict, accepted_profile: str = "", narrative: Optio
 지원자 경력: {_career_text(analysis.get('user_career_years'))}
 회사 특징 태그: {', '.join(analysis['company_tags']) or '정보 없음'}
 공고 내용 발췌(주요 업무·자격 요건):
-{analysis.get('job_context') or '없음'}
+{analysis.get('job_context') or '없음'}{_unlisted_note(analysis.get('unlisted_gap') or [])}
 이 회사/직무가 중시하는 가치: {accepted_profile or '분석 정보 없음'}
 지원자의 자기소개: {narrative.get('bio') or '작성하지 않음'}
 지원자의 프로젝트:
@@ -771,6 +880,15 @@ def _explain_prompt(analysis: dict, accepted_profile: str = "", narrative: Optio
 
 (참고: 지원자에 대해 알려진 정보는 위가 전부입니다. 외국어·국적·자격 요건 충족 여부나 위에 없는 경험·문제 해결
 사례를 추측해서 "있다"고 쓰지 마세요. 확실하지 않으면 "해당한다면 ~"처럼 조건을 붙이세요.)"""
+
+
+def _unlisted_note(unlisted: list) -> str:
+    if not unlisted:
+        return ""
+    return (
+        f"\n(참고: 부족한 기술 중 {', '.join(unlisted)}은 원티드 기술 태그에만 있고 공고의 업무·자격·우대 설명에는 이름이 나오지 않습니다. "
+        "이 기술이 왜 필요한지 만들어내지 마세요.)"
+    )
 
 
 def _resume_section_note(missing_in_resume_names: list, narrative: dict) -> str:
@@ -789,8 +907,8 @@ def _drop_invented_gap_lines(text: str, gap_names: list) -> str:
     """[우선 보완할 기술]의 "• " 줄 중 부족한 기술 이름이 하나도 안 들어간 줄을 뺀다. 프롬프트로 "목록에 있는 이름만"이라고
     해도 모델이 "프로젝트 리딩 역량"처럼 요구 기술에 없는 역량을 지어내 넣는 경우가 남아 있어서(2026-10-25 생성물 점검)
     코드로 한 번 더 거른다. 부족한 기술이 없거나, 거르면 그 항목이 비어버리면 손대지 않는다(형식이 예상과 다를 때 안전하게)."""
-    keys = [_tech_key(n) for n in gap_names if _tech_key(n)]
-    if not keys or GAP_SECTION_TITLE not in text:
+    names = [n for n in gap_names if _tech_key(n)]
+    if not names or GAP_SECTION_TITLE not in text:
         return text
     lines = text.split("\n")
     in_section, kept, dropped, section_bullets = False, [], 0, 0
@@ -800,7 +918,8 @@ def _drop_invented_gap_lines(text: str, gap_names: list) -> str:
             in_section = stripped == GAP_SECTION_TITLE
         elif in_section and stripped.startswith("•"):
             section_bullets += 1
-            if not any(k in _tech_key(stripped) for k in keys):
+            # 짧은 이름은 경계를 봐야 한다 — 예전엔 부족한 기술 "C"가 "CISCO" 줄에 걸려 지어낸 줄이 안 빠졌다(2026-11-04)
+            if not any(_mentions(n, stripped) for n in names):
                 dropped += 1
                 continue
         kept.append(line)
@@ -839,6 +958,7 @@ def _input_hash(analysis: dict, accepted_profile: str, narrative: dict) -> str:
         "projects": narrative.get("projects_text") or "",
         "job_career": analysis.get("job_career") or "",
         "user_career_years": analysis.get("user_career_years"),
+        "unlisted_gap": sorted(analysis.get("unlisted_gap") or []),
         "prompt": SYSTEM_PROMPT,
     }
     return hashlib.sha256(json.dumps(payload, ensure_ascii=False, sort_keys=True).encode()).hexdigest()
@@ -1053,6 +1173,7 @@ def _roadmap_events(
     else:
         explanation = _explain(analysis, accepted_profile, narrative)
     explanation = _drop_invented_gap_lines(explanation, list(analysis["gap"].values()))
+    explanation = _replace_unlisted_gap_lines(explanation, list(analysis["gap"].values()), analysis.get("unlisted_gap") or [])
     _save_roadmap_summary(uid, job_id, explanation, True, resume_id, input_hash)
     yield {"type": "done", "explanation": explanation}
 
@@ -1440,6 +1561,8 @@ def roadmap_endpoint(req: RoadmapRequest, authorization: Optional[str] = Header(
         raise
     except Exception as e:
         print(f"[roadmap 생성 실패] {type(e).__name__}: {e}")
+        if quota := _quota_info(e):
+            return _quota_response(quota)
         raise HTTPException(status_code=502, detail="로드맵 생성에 실패했어요. 잠시 후 다시 시도해주세요.")
     return RoadmapResponse(**result)
 
@@ -1468,6 +1591,8 @@ def learning_endpoint(req: RoadmapRequest, authorization: Optional[str] = Header
         raise
     except Exception as e:
         print(f"[추천학습 생성 실패] {type(e).__name__}: {e}")
+        if quota := _quota_info(e):
+            return _quota_response(quota)
         raise HTTPException(status_code=502, detail="학습 계획 생성에 실패했어요. 잠시 후 다시 시도해주세요.")
     return LearningPlanResponse(**result)
 
@@ -1486,7 +1611,11 @@ def _ndjson_response(make_events, failure_detail: str, label: str) -> StreamingR
             yield json.dumps({"type": "error", "detail": e.detail}, ensure_ascii=False) + "\n"
         except Exception as e:
             print(f"[{label} 실패] {type(e).__name__}: {e}")
-            yield json.dumps({"type": "error", "detail": failure_detail}, ensure_ascii=False) + "\n"
+            if quota := _quota_info(e):
+                error = {"type": "error", "detail": QUOTA_MESSAGES[quota["kind"]], "quota": quota}
+            else:
+                error = {"type": "error", "detail": failure_detail}
+            yield json.dumps(error, ensure_ascii=False) + "\n"
 
     return StreamingResponse(
         body(),

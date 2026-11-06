@@ -93,6 +93,8 @@ public class RoadmapController {
         "/learning_todo?job_id=eq." + jobId + "&user_id=eq." + jwt.getSubject(), jwt.getTokenValue());
     supabase.delete(
         "/roadmap?job_id=eq." + jobId + "&user_id=eq." + jwt.getSubject(), jwt.getTokenValue());
+    supabase.delete(
+        "/roadmap_summary?job_id=eq." + jobId + "&user_id=eq." + jwt.getSubject(), jwt.getTokenValue());
   }
 
   public record CompleteRequest(boolean completed) {}

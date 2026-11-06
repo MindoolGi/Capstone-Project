@@ -11,6 +11,8 @@ import RecommendedLearning from './RecommendedLearning.jsx'
 import Calendar from './Calendar.jsx'
 import TodayChecklist, { TodayLearningSummary } from './TodayChecklist.jsx'
 import ChatbotButton from '../components/ChatbotButton.jsx'
+import AiQuotaModal from '../components/AiQuotaModal.jsx'
+import { reportQuota } from '../aiQuota.js'
 import useFitScale from '../useFitScale.js'
 import useIsMobile from '../useIsMobile.js'
 import './Dashboard.css'
@@ -49,6 +51,7 @@ async function requestChatAnswer(message, history) {
   })
   const body = await res.json().catch(() => null)
   if (!res.ok) {
+    reportQuota(body?.quota) // Gemini 사용량 한도면 "언제 다시 쓸 수 있는지" 팝업
     throw new Error(
       typeof body?.detail === 'string'
         ? body.detail
@@ -837,6 +840,7 @@ export default function Dashboard({ onChangePassword, view, onViewChange }) {
             </button>
           ))}
         </nav>
+        <AiQuotaModal />
       </div>
     )
   }
@@ -866,6 +870,7 @@ export default function Dashboard({ onChangePassword, view, onViewChange }) {
 
     {/* zoom이 걸린 .dashboard 밖에 둬서 화면 배율과 무관하게 오른쪽 아래에 고정 */}
     <ChatbotButton />
+    <AiQuotaModal />
     </>
   )
 }

@@ -1,21 +1,9 @@
-# 실행 시각: 2026-10-25 01:54:24 (로컬)
+# 실행 시각: 2026-11-03 20:51:33 (로컬)
 # 명령: cd frontend; npx vitest run --reporter=verbose
 
 
  RUN  v2.1.9 C:/Users/User/Desktop/캡스톤디자인_프로젝트/Capstone-Project_v01/frontend
 
- ✓ src/commentSections.test.js > splitComment > 대괄호 줄은 소제목, 나머지는 문단
- ✓ src/commentSections.test.js > splitComment > 예전 형식(제목 없는 한 문단)도 그대로 문단 하나
- ✓ src/commentSections.test.js > splitComment > 문장 안의 대괄호는 소제목이 아님
- ✓ src/commentSections.test.js > splitComment > 스트리밍 중 덜 써진 제목 줄은 아직 문단
- ✓ src/commentSections.test.js > splitComment > 빈 값
- ✓ src/learningAgenda.test.js > buildAgenda > 오늘 일정을 목표기업별로 묶는다
- ✓ src/learningAgenda.test.js > buildAgenda > 오늘 할 일 수와 완료 수를 센다
- ✓ src/learningAgenda.test.js > buildAgenda > 같은 할 일이 오늘 두 번 있어도 한 번으로 센다
- ✓ src/learningAgenda.test.js > buildAgenda > 내일부터의 일정은 날짜별로
- ✓ src/learningAgenda.test.js > buildAgenda > 일정이 없으면 빈 구조
- ✓ src/learningAgenda.test.js > buildAgenda > 종료 시간이 없으면 시작 시간만
- ✓ src/learningAgenda.test.js > buildAgenda > 목표기업을 주면 그 기업의 학습 일정만 (현재 목표기업)
  ✓ src/techAliases.test.js > normalizeTechName > 한글 기술명을 영문으로 바꾼다
  ✓ src/techAliases.test.js > normalizeTechName > C 계열은 서로 다른 기술로 구분한다
  ✓ src/techAliases.test.js > normalizeTechName > 앞뒤 공백을 지운다
@@ -23,11 +11,32 @@
  ✓ src/techAliases.test.js > normalizeTechName > 이미 정규화된 이름을 다시 넣어도 결과가 같다
  ✓ src/techAliases.test.js > TECH_ALIASES > 별칭의 결과는 비어 있지 않고, 그 결과가 다시 다른 이름으로 바뀌지 않는다
  ✓ src/techAliases.test.js > TECH_ALIASES > 표기만 다른 영문/띄어쓰기 중복은 DB에서 합친 이름으로 맞춘다(2026-10-24)
+ ✓ src/aiQuota.test.js > retryText > 분당 한도는 남은 초를 보여준다
+ ✓ src/aiQuota.test.js > retryText > 1분이 넘으면 분으로 올려서 보여준다
+ ✓ src/aiQuota.test.js > retryText > 이미 지난 시각이어도 0초가 아니라 1초로
+ ✓ src/aiQuota.test.js > retryText > 하루 한도는 오늘/내일과 오전·오후 시각으로
+ ✓ src/aiQuota.test.js > retryText > 이틀 이상 뒤면 날짜로
+ ✓ src/aiQuota.test.js > reportQuota > 한도 정보가 있으면 팝업 이벤트를 보낸다
+ ✓ src/aiQuota.test.js > reportQuota > 한도 정보가 없으면(일반 오류) 아무것도 안 보낸다
+ ✓ src/learningAgenda.test.js > buildAgenda > 오늘 일정을 목표기업별로 묶는다
+ ✓ src/learningAgenda.test.js > buildAgenda > 오늘 할 일 수와 완료 수를 센다
+ ✓ src/learningAgenda.test.js > buildAgenda > 같은 할 일이 오늘 두 번 있어도 한 번으로 센다
+ ✓ src/learningAgenda.test.js > buildAgenda > 내일부터의 일정은 날짜별로
+ ✓ src/learningAgenda.test.js > buildAgenda > 일정이 없으면 빈 구조
+ ✓ src/learningAgenda.test.js > buildAgenda > 종료 시간이 없으면 시작 시간만
+ ✓ src/learningAgenda.test.js > buildAgenda > 목표기업을 주면 그 기업의 학습 일정만 (현재 목표기업)
  ✓ src/ndjsonStream.test.js > postNdjson > 줄 중간에서 끊긴 조각도 줄 단위 이벤트로 읽는다
  ✓ src/ndjsonStream.test.js > postNdjson > 로그인 토큰과 요청 본문을 보낸다
  ✓ src/ndjsonStream.test.js > postNdjson > error 이벤트를 받으면 그 메시지로 실패한다
  ✓ src/ndjsonStream.test.js > postNdjson > done 없이 끊기면 실패한다
+ ✓ src/ndjsonStream.test.js > postNdjson > 사용량 한도 error 이벤트면 팝업 이벤트를 보내고 실패한다
+ ✓ src/ndjsonStream.test.js > postNdjson > 스트림 시작 전 429도 팝업 이벤트를 보낸다
  ✓ src/ndjsonStream.test.js > postNdjson > 스트림 시작 전 HTTP 에러는 서버가 준 detail로 실패한다
+ ✓ src/commentSections.test.js > splitComment > 대괄호 줄은 소제목, 나머지는 문단
+ ✓ src/commentSections.test.js > splitComment > 예전 형식(제목 없는 한 문단)도 그대로 문단 하나
+ ✓ src/commentSections.test.js > splitComment > 문장 안의 대괄호는 소제목이 아님
+ ✓ src/commentSections.test.js > splitComment > 스트리밍 중 덜 써진 제목 줄은 아직 문단
+ ✓ src/commentSections.test.js > splitComment > 빈 값
  ✓ src/learningSchedule.test.js > parseDuration > 할 일 앞의 기간을 일 수로 읽고 문구에서 뗀다
  ✓ src/learningSchedule.test.js > parseDuration > 범위면 넉넉하게 큰 쪽, 주는 7일로
  ✓ src/learningSchedule.test.js > parseDuration > 기간이 없으면 1일
@@ -46,8 +55,8 @@
  ✓ src/learningSchedule.test.js > calendarChips > 학습 일정은 대제목만, 같은 과목은 하나로 합친다
  ✓ src/learningSchedule.test.js > calendarChips > 직접 넣은 일반 일정은 제목 그대로
 
- Test Files  5 passed (5)
-      Tests  41 passed (41)
-   Start at  01:54:30
-   Duration  347ms (transform 115ms, setup 0ms, collect 217ms, tests 16ms, environment 1ms, prepare 533ms)
+ Test Files  6 passed (6)
+      Tests  50 passed (50)
+   Start at  20:51:40
+   Duration  405ms (transform 108ms, setup 0ms, collect 225ms, tests 24ms, environment 1ms, prepare 767ms)
 

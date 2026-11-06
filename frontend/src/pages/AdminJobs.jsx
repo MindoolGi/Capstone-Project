@@ -60,8 +60,10 @@ export default function AdminJobs() {
         }
         query = query.or(orParts.join(','))
       }
-      if (career === 'new') query = query.ilike('career', '신입')
-      if (career === 'experienced') query = query.not('career', 'ilike', '신입')
+      // 원티드 career엔 "신입"이라는 값이 없고 "0~1년"/"0년 이상"처럼 연차만 있어서, 신입 = 연차가 0으로 시작(chat.py와 같은 규칙).
+      // 예전엔 ilike('신입')이라 신입 필터가 항상 0건이었다(2026-11-02 시스템 테스트로 발견).
+      if (career === 'new') query = query.ilike('career', '0%')
+      if (career === 'experienced') query = query.not('career', 'ilike', '0%')
       if (status === 'open') query = query.eq('is_closed', false)
       if (status === 'closed') query = query.eq('is_closed', true)
 

@@ -22,9 +22,12 @@ PyMuPDF만으로 충분하다고 판단함. 텍스트 레이어가 없는 스캔
     (vite.config.js가 /api/parse-pdf 요청을 여기로 프록시)
 """
 
+import math
 import os
+import re
 import sys
 import time
+from datetime import datetime, timedelta, timezone
 from functools import lru_cache
 from pathlib import Path
 from typing import Optional
@@ -122,6 +125,52 @@ def _is_unavailable(e: Exception) -> bool:
     """잠깐 기다리면 풀리는 실패 — 과부하(503), 시간 초과(504), 사용량 한도(429)."""
     text = str(e)
     return any(code in text for code in ("503", "UNAVAILABLE", "DEADLINE_EXCEEDED", "429", "RESOURCE_EXHAUSTED"))
+
+
+# Gemini 사용량 한도(429)를 다 쓰면 화면이 "언제 다시 쓸 수 있는지" 팝업을 띄운다(2026-11-03). 그 시각을 여기서
+# 계산해 응답에 quota={"kind", "retryAt"}로 실어 보낸다. 하루 한도(오류의 quotaId에 "PerDay")는 미국 태평양 시간
+# 자정에 초기화되고, 분당 한도는 Gemini가 알려주는 retryDelay(예: "37s")만큼 기다리면 된다.
+QUOTA_MESSAGES = {
+    "daily": "오늘 AI 사용량을 다 썼어요.",
+    "minute": "AI 요청이 몰려서 잠깐 쉬어야 해요.",
+}
+
+
+def _pacific_offset_hours(utc_now: datetime) -> int:
+    # Windows엔 시간대 DB(tzdata)가 없어 zoneinfo를 못 써서 미국 서머타임 규칙을 직접 계산한다:
+    # 3월 둘째 일요일 02:00 PST(=10:00 UTC) ~ 11월 첫째 일요일 02:00 PDT(=09:00 UTC)는 UTC-7, 나머지는 UTC-8.
+    def sunday(month: int, nth: int) -> datetime:
+        first = datetime(utc_now.year, month, 1, tzinfo=timezone.utc)
+        return first + timedelta(days=(6 - first.weekday()) % 7 + 7 * (nth - 1))
+
+    dst_start = sunday(3, 2) + timedelta(hours=10)
+    dst_end = sunday(11, 1) + timedelta(hours=9)
+    return -7 if dst_start <= utc_now < dst_end else -8
+
+
+def _next_pacific_midnight(utc_now: datetime) -> datetime:
+    wall = utc_now + timedelta(hours=_pacific_offset_hours(utc_now))
+    midnight = wall.replace(hour=0, minute=0, second=0, microsecond=0) + timedelta(days=1)
+    guess = midnight - timedelta(hours=_pacific_offset_hours(utc_now))
+    # 오늘 새벽 2시에 서머타임이 바뀌는 날이면 자정의 오프셋이 지금과 달라서, 자정 시점의 오프셋으로 다시 계산
+    return midnight - timedelta(hours=_pacific_offset_hours(guess))
+
+
+def _quota_info(e: Exception, utc_now: Optional[datetime] = None) -> Optional[dict]:
+    """사용량 한도 오류면 {"kind": "daily"|"minute", "retryAt": ISO 시각}, 아니면 None."""
+    text = str(e)
+    if getattr(e, "code", None) != 429 and "RESOURCE_EXHAUSTED" not in text:
+        return None
+    utc_now = utc_now or datetime.now(timezone.utc)
+    if "PerDay" in text:
+        return {"kind": "daily", "retryAt": _next_pacific_midnight(utc_now).isoformat()}
+    m = re.search(r"retryDelay\W+(\d+(?:\.\d+)?)s", text)
+    wait = math.ceil(float(m.group(1))) if m else 60
+    return {"kind": "minute", "retryAt": (utc_now + timedelta(seconds=wait)).isoformat()}
+
+
+def _quota_response(quota: dict) -> JSONResponse:
+    return JSONResponse(status_code=429, content={"detail": QUOTA_MESSAGES[quota["kind"]], "quota": quota})
 
 
 def _fallback_failed(e: Exception) -> None:
@@ -277,6 +326,8 @@ async def parse_pdf_endpoint(request: Request, authorization: Optional[str] = He
         raise
     except Exception as e:
         print(f"[PDF 파싱 실패] {type(e).__name__}: {e}")
+        if quota := _quota_info(e):
+            return _quota_response(quota)
         raise HTTPException(status_code=502, detail="이력서 분석에 실패했어요. 잠시 후 다시 시도해주세요.")
 
 

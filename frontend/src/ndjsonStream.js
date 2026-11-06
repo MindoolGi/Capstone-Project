@@ -1,4 +1,5 @@
 import { supabase } from './supabaseClient'
+import { reportQuota } from './aiQuota.js'
 
 // 스트리밍 API(frontend/api/roadmap.py의 /api/roadmap/stream, /api/roadmap/learning/stream) 호출용.
 // 서버가 응답 본문을 "한 줄에 JSON 이벤트 하나"(NDJSON)로 흘려보내면, 줄이 완성될 때마다
@@ -17,6 +18,7 @@ export async function postNdjson(path, body, onEvent) {
   })
   if (!res.ok) {
     const errorBody = await res.json().catch(() => null)
+    reportQuota(errorBody?.quota)
     throw new Error(
       typeof errorBody?.detail === 'string' ? errorBody.detail : `요청에 실패했어요. (HTTP ${res.status})`
     )
@@ -26,7 +28,10 @@ export async function postNdjson(path, body, onEvent) {
   const handleLine = (line) => {
     if (!line.trim()) return
     const event = JSON.parse(line)
-    if (event.type === 'error') throw new Error(event.detail || '요청에 실패했어요.')
+    if (event.type === 'error') {
+      reportQuota(event.quota) // Gemini 사용량 한도면 "언제 다시 쓸 수 있는지" 팝업
+      throw new Error(event.detail || '요청에 실패했어요.')
+    }
     if (event.type === 'done') finished = true
     onEvent(event)
   }
