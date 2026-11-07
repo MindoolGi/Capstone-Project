@@ -22,7 +22,10 @@ export async function loadLearningAgenda(userId, fromKey, toKey) {
       .order('event_date')
       .order('start_time')
   // 비교분석에서 세운 공부 계획(29번)은 할 일에 job_id가 없고 계획(study_plan.job_id)에 공고가 있다 — 칸이 없는 DB면 한 단계씩 줄여서
-  let { data, error } = await query('is_completed, job_id, study_plan_id, job(title, company(name)), study_plan(goal, job_id)')
+  // 할 일 설명(detail, 29번)도 — "오늘 할 학습"에서 그날 무엇을 하는지 보이게(2026-11-07). 칸이 없으면 빼고 다시.
+  let { data, error } = await query('is_completed, job_id, study_plan_id, detail, job(title, company(name)), study_plan(goal, job_id)')
+  if (error && error.message.includes('detail'))
+    ({ data, error } = await query('is_completed, job_id, study_plan_id, job(title, company(name)), study_plan(goal, job_id)'))
   if (error && error.message.includes('job_id'))
     ({ data, error } = await query('is_completed, job_id, study_plan_id, job(title, company(name)), study_plan(goal)'))
   if (error && error.message.includes('study_plan')) ({ data, error } = await query('is_completed, job_id, job(title, company(name))'))
@@ -38,7 +41,7 @@ export const todoJobId = (todo) => todo?.job_id ?? todo?.study_plan?.job_id ?? n
  *   today: 오늘 일정을 목표기업별로 묶은 것 [{ jobId, label, items }]
  *   todayTotal / todayDone: 오늘 할 일 수 / 그중 완료 수(같은 할 일이 하루에 두 번 있어도 한 번으로)
  *   upcoming: 내일부터의 일정을 날짜별로 [{ date, items }]
- * item: { eventId, todoId, title, time, done, jobId }
+ * item: { eventId, todoId, title, time, done, detail, jobId }
  * jobId를 주면 그 목표기업(공고)의 학습 일정만 — 사이드바에서 고른 "현재 목표기업"(user.active_job_id) 기준.
  * 챗봇 "직무 준비" 계획의 일정은 특정 기업 것이 아니라서 목표기업을 골라도 항상 보인다(group.key = 'plan<id>').
  */
@@ -61,6 +64,7 @@ export function buildAgenda(allRows, todayKey, jobId = null) {
       title: row.title,
       time: [row.start_time, row.end_time].filter(Boolean).map((t) => t.slice(0, 5)).join(' ~ '),
       done: Boolean(todo?.is_completed),
+      detail: todo?.detail ?? '',
       jobId: owner,
       // 비교분석에서 세운 계획은 그 공고의 추천학습과 같은 묶음으로(계획 이름 = "회사 · 공고")
       groupKey: owner ?? (planId ? `plan${planId}` : null),

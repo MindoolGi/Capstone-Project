@@ -5,6 +5,7 @@
 실제 Supabase/Gemini는 부르지 않는다 — DB·Gemini는 가짜로 바꿔 끼운다.
 """
 
+import json
 from types import SimpleNamespace
 
 import pytest
@@ -136,8 +137,9 @@ def test_모델_계획을_할_일로_바꿈_이름은_대소문자_공백_무시
     ]
     todos = chat.build_study_todos(items, plans)
     assert todos[0] == {"itemName": "Docker", "kind": "tech", "stage": "학습", "content": "(2일) 컨테이너 개념 정리"}
-    # SQLD는 계획이 빠져서 기본 할 일(3단계)로 채움, 목록에 없는 Kubernetes는 버림
-    assert [t["stage"] for t in todos[1:]] == ["개념 정리", "기출 풀이", "마무리"]
+    # SQLD는 계획이 빠져서 기본 할 일(3단계, 하루 분량으로 나뉨 — 2026-11-07)로 채움, 목록에 없는 Kubernetes는 버림
+    assert list(dict.fromkeys(t["stage"] for t in todos[1:])) == ["개념 정리", "기출 풀이", "마무리"]
+    assert all(chat.todo_days(t["content"]) <= chat.MAX_TODO_DAYS for t in todos[1:])
     assert all(t["itemName"] == "SQLD" and "SQLD" in t["content"] for t in todos[1:])
 
 
@@ -232,7 +234,7 @@ def test_공부_계획_저장(monkeypatch, fake_gemini):
     assert todo_rows[0]["tech_id"] == 7 and todo_rows[0]["category"] == "tech"
     assert {r["category"] for r in todo_rows[1:]} == {"certificate"} and todo_rows[1]["tech_id"] is None
     assert result["planId"] == 99
-    assert [t["id"] for t in result["todos"]] == [501, 502, 503, 504]
+    assert [t["id"] for t in result["todos"]] == list(range(501, 501 + len(todo_rows)))  # 넣은 할 일마다 id
     assert result["todos"][0]["itemName"] == "Docker" and result["todos"][1]["itemName"] == "SQLD"
 
 
@@ -369,7 +371,7 @@ def test_공고_계획_API는_공고_이름을_계획_이름으로(client, monke
     monkeypatch.setattr(chat, "job_plan_context", lambda job_id: job)
     seen = {}
 
-    def fake_create(uid, goal, items, weekdays, skip, start, end, job_arg=None):
+    def fake_create(uid, goal, items, weekdays, skip, start, end, job_arg=None, depth="project"):
         seen.update(goal=goal, job=job_arg)
         return {"planId": 1, "overviews": {}, "todos": []}
 
@@ -414,3 +416,108 @@ def test_준비_API는_DB도_Gemini도_안_부르고_입력_칸을_돌려줌(cli
 
 def test_준비_API_항목이_없으면_400(client):
     assert client.post("/api/chat/study/setup", json={"goal": "백엔드", "items": []}).status_code == 400
+
+
+# ---------------------------------------------------------------------------
+# 하루 분량으로 나누기 (2026-11-07 — "(7일) EC2 서버 구축" 하나가 캘린더에 7일 내내 같은 제목으로 떠서 막막했다)
+# ---------------------------------------------------------------------------
+def test_할일_기간_읽기는_프론트와_같은_규칙():
+    assert [chat.todo_days(t) for t in ["(2일) a", "(2~3일) b", "(1주) c", "기간 없음", "(10일) d"]] == [2, 3, 7, 1, 10]
+
+
+def _plans(*texts):
+    return [{"name": "AWS", "stages": [{"stage": "학습", "todos": [{"todo": t, "detail": "x"} for t in texts]}]}]
+
+
+def test_긴_할일만_골라냄():
+    assert chat.long_study_todos(_plans("(1일) a", "(5일) b", "(2~3일) c") + ["이상한 값"]) == ["(5일) b", "(2~3일) c"]
+
+
+def _hour_plans(*pairs):
+    return [{"name": "AWS", "stages": [{"stage": "실습", "todos": [{"todo": t, "hours": h} for t, h in pairs]}]}]
+
+
+def test_하루_공부_시간_계산():
+    assert chat.daily_study_hours("20:00", "22:00") == 2.0
+    assert chat.daily_study_hours("09:30", "12:00") == 2.5
+    assert chat.daily_study_hours("20:00", None) == chat.DEFAULT_DAILY_HOURS
+    assert chat.daily_study_hours("22:00", "20:00") == chat.DEFAULT_DAILY_HOURS
+
+
+def test_내용_먼저_기간은_시간으로_계산():
+    # 2026-11-07 사용자 결정: 기간을 정해 두고 나누지 말고, 할 일마다 걸리는 시간으로 기간을 정한다
+    plans = chat.apply_study_hours(_hour_plans(("EC2 만들고 SSH 접속", 4), ("FastAPI 띄우기", 5), ("(5일) 예전 표시", 6)), 2.0)
+    assert [t["todo"] for t in plans[0]["stages"][0]["todos"]] == ["(2일) EC2 만들고 SSH 접속", "(3일) FastAPI 띄우기", "(3일) 예전 표시"]
+    assert chat.study_total_days(plans) == 8
+
+
+def test_처음_배우는_학생_기준_최소_시간():
+    # 실습은 최소 4시간 — 1시간으로 적어도 2일(하루 2시간)
+    plans = chat.apply_study_hours(_hour_plans(("보안 그룹 열기", 1)), 2.0)
+    assert plans[0]["stages"][0]["todos"][0]["todo"] == "(2일) 보안 그룹 열기"
+    cert = [{"name": "SQLD", "stages": [{"stage": "마무리", "todos": [{"todo": "모의고사", "hours": 1}]}]}]
+    assert chat.apply_study_hours(cert, 2.0)[0]["stages"][0]["todos"][0]["todo"] == "(1일) 모의고사"  # 마무리는 2시간
+    # hours가 없는 예전 형식은 그대로
+    assert chat.apply_study_hours(_plans("(3일) 그대로"), 2.0) == _plans("(3일) 그대로")
+
+
+def test_긴_할일만_시간_합을_지키며_나누게_다시_씀(monkeypatch):
+    seen = []
+
+    def fake(**k):
+        seen.append(k["contents"])
+        return SimpleNamespace(text=json.dumps(_hour_plans(("인스턴스", 4), ("보안 그룹", 4), ("FastAPI", 4), ("호출 테스트", 2)), ensure_ascii=False))
+
+    monkeypatch.setattr(chat, "_generate_content", fake)
+    plans = chat.apply_study_hours(_hour_plans(("EC2 서버 구축", 14)), 2.0)  # 7일
+    result = chat._split_long_todos(plans, "백엔드", [{"kind": "tech", "name": "AWS"}], "20:00", "22:00", None)
+    assert len(seen) == 1 and "- (7일) EC2 서버 구축" in seen[0] and "hours 합이 원래 할 일의 hours와 같게" in seen[0]
+    assert [t["todo"] for t in result[0]["stages"][0]["todos"]] == ["(2일) 인스턴스", "(2일) 보안 그룹", "(2일) FastAPI", "(2일) 호출 테스트"]
+    assert chat.study_total_days(result) == 8  # 총 기간 유지(실습 최소 4시간이라 호출 테스트도 2일)
+
+
+def test_나누다가_총_기간이_크게_줄면_처음_계획(monkeypatch):
+    # 실제로 34일 → 11일로 줄어든 일이 있었다(2026-11-07)
+    monkeypatch.setattr(chat, "_generate_content", lambda **k: SimpleNamespace(text=json.dumps(_hour_plans(("EC2", 2), ("SSH", 2)), ensure_ascii=False)))
+    plans = chat.apply_study_hours(_hour_plans(("EC2 서버 구축", 14)), 2.0)
+    assert chat._split_long_todos(plans, "g", [], "20:00", "22:00", None) is plans
+
+
+def test_긴_할일이_없으면_다시_안_씀(monkeypatch):
+    monkeypatch.setattr(chat, "_generate_content", lambda **k: (_ for _ in ()).throw(AssertionError("부르면 안 됨")))
+    plans = _plans("(1일) a", "(2일) b")
+    assert chat._split_long_todos(plans, "g", [], "20:00", None, None) is plans
+
+
+def test_다시_써도_안_줄면_처음_계획(monkeypatch):
+    monkeypatch.setattr(chat, "_generate_content", lambda **k: SimpleNamespace(text=json.dumps(_plans("(9일) 여전히 김"), ensure_ascii=False)))
+    plans = _plans("(7일) 김")
+    assert chat._split_long_todos(plans, "g", [], "20:00", None, None) is plans
+
+
+# ---- 목표 깊이 (2026-11-07) ----
+def test_계획_설명에_깊이와_도달_수준을_붙임():
+    items = [{"kind": "tech", "name": "Docker"}]
+    plans = [{"name": "Docker", "overview": "배포에 필요", "outcome": "컨테이너 실행 가능", "beyond": "운영 경험", "stages": []}]
+    text = chat.study_overviews(items, plans, "job")["Docker"]
+    assert text.splitlines() == ["배포에 필요", "목표 깊이: 실무 대비", "이 계획을 마치면: 컨테이너 실행 가능", "실무 수준까지 더 필요한 것: 운영 경험"]
+
+
+def test_공부_계획_프롬프트에_깊이():
+    prompt = chat._study_plan_prompt("백엔드", [{"kind": "tech", "name": "Docker"}], "20:00", "22:00", "", "basic")
+    assert "[목표 깊이] 맛보기" in prompt
+    assert "[목표 깊이] 과제 완성" in chat._study_plan_prompt("백엔드", [{"kind": "tech", "name": "Docker"}], "20:00", "22:00")
+
+
+def test_공부_계획_API가_깊이를_넘김(client, monkeypatch):
+    seen = {}
+
+    def fake_create(uid, goal, items, weekdays, skip, start, end, job_arg=None, depth="project"):
+        seen["depth"] = depth
+        return {"planId": 1, "overviews": {}, "todos": []}
+
+    monkeypatch.setattr(chat, "create_study_plan", fake_create)
+    body = {"goal": "백엔드", "items": [{"kind": "tech", "name": "Docker"}], "weekdays": [1], "startTime": "20:00"}
+    for sent, expected in ((None, "project"), ("job", "job"), ("이상한값", "project")):
+        client.post("/api/chat/study/plan", json={**body, **({"depth": sent} if sent else {})})
+        assert seen["depth"] == expected

@@ -223,3 +223,28 @@
     padding-bottom: calc(20px + env(safe-area-inset-bottom));
   }
 }
+
+/* ── 할 일 설명(목표·왜 필요한가·산출물·완료 기준·자료, 2026-11-07) ───── */
+.learning-todo-detail {
+  margin: 4px 0 2px 26px;
+  font-size: 12.5px;
+  line-height: 1.55;
+  color: var(--text-soft);
+}
+
+.learning-todo-detail p {
+  margin: 0;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+.learning-todo-detail a {
+  color: inherit;
+  text-decoration: underline;
+}
+
+@media (max-width: 768px) {
+  .learning-todo-detail {
+    margin-left: 22px;
+  }
+}

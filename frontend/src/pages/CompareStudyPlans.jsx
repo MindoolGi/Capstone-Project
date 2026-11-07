@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { StudySetup } from './ChatStudyWidgets.jsx'
 import { shortDate, weekdaysLabel } from '../studySchedule.js'
 import './CompareStudyPlans.css'
@@ -44,6 +44,30 @@ export function StudyPlanSetupModal({ techName, replacing, busy, error, onSubmit
   )
 }
 
+// 안 끝난 할 일이 있는 첫 단계(전부 끝났으면 마지막 단계)
+const firstOpenStage = (stages) => {
+  const i = stages.findIndex((s) => s.todos.some((t) => !t.done))
+  return i >= 0 ? i : stages.length - 1
+}
+
+// 단계 하나 — 제목을 누르면 접고 펼친다. 접혀 있어도 "2/5"처럼 진행은 보인다.
+function StageSection({ title, done, total, initiallyOpen, children }) {
+  const [open, setOpen] = useState(initiallyOpen)
+  return (
+    <section className="study-plan-stage">
+      <button type="button" className="study-plan-stage-toggle" onClick={() => setOpen((v) => !v)} aria-expanded={open}>
+        <span>
+          {open ? '▾' : '▸'} {title}
+        </span>
+        <span className="study-plan-stage-count">
+          {done}/{total}
+        </span>
+      </button>
+      {open && <ul>{children}</ul>}
+    </section>
+  )
+}
+
 export function JobStudyPlanList({ plans, error, focusName, onToggleTodo, onReplan, onDelete, onGoCalendar }) {
   const focusRef = useRef(null)
   useEffect(() => {
@@ -85,11 +109,14 @@ export function JobStudyPlanList({ plans, error, focusName, onToggleTodo, onRepl
             {plan.overview && <p className="study-plan-overview">{plan.overview}</p>}
 
             {plan.stages.map((stage, i) => (
-              <section key={`${stage.stage}-${i}`} className="study-plan-stage">
-                <h4>
-                  {i + 1}단계 · {stage.stage}
-                </h4>
-                <ul>
+              <StageSection
+                key={`${stage.stage}-${i}`}
+                title={`${i + 1}단계 · ${stage.stage}`}
+                done={stage.todos.filter((t) => t.done).length}
+                total={stage.todos.length}
+                // 처음엔 아직 안 끝난 첫 단계만 펼친다 — 할 일을 하루 분량으로 나누면서(2026-11-07) 20개 넘게 늘어나서
+                initiallyOpen={i === firstOpenStage(plan.stages)}
+              >
                   {stage.todos.map((todo) => (
                     <li key={todo.id} className={todo.done ? 'done' : undefined}>
                       <label>
@@ -100,8 +127,7 @@ export function JobStudyPlanList({ plans, error, focusName, onToggleTodo, onRepl
                       {todo.detail && <p className="study-plan-todo-detail">{todo.detail}</p>}
                     </li>
                   ))}
-                </ul>
-              </section>
+              </StageSection>
             ))}
 
             <div className="study-plan-actions">

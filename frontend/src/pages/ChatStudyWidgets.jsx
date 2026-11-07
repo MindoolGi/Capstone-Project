@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import DepthPicker, { DEFAULT_DEPTH } from './DepthPicker.jsx'
 import { toDateKey } from '../learningSchedule.js'
 import { EMPTY_EXAM, WEEKDAY_LABELS, countStudyDays, examDateProblem, examDeadline, shortDate } from '../studySchedule.js'
 import './ChatStudyWidgets.css'
@@ -102,6 +103,7 @@ export function StudySetup({ widget, disabled, onSubmit }) {
   const [startTime, setStartTime] = useState('20:00')
   const [endTime, setEndTime] = useState('22:00')
   const [skipHolidays, setSkipHolidays] = useState(true)
+  const [depth, setDepth] = useState(DEFAULT_DEPTH)
   const [exams, setExams] = useState(() => Object.fromEntries(certs.map((c) => [c.name, { ...EMPTY_EXAM }])))
   const [error, setError] = useState('')
   const today = toDateKey(new Date())
@@ -132,11 +134,12 @@ export function StudySetup({ widget, disabled, onSubmit }) {
     const problem = certs.map((c) => examDateProblem(c.name, exams[c.name], startDate)).find(Boolean)
     if (problem) return setError(problem)
     setError('')
-    onSubmit({ startDate, weekdays, skipHolidays, startTime, endTime, exams })
+    onSubmit({ startDate, weekdays, skipHolidays, startTime, endTime, exams, depth })
   }
 
   return (
     <div className="study-widget">
+      <DepthPicker value={depth} onChange={setDepth} disabled={disabled} label="어디까지 공부할까요?" />
       <p className="study-widget-title">언제 공부할 수 있나요?</p>
       <div className="study-field">
         <span className="study-option-label">요일</span>

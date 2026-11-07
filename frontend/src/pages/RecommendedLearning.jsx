@@ -4,6 +4,7 @@ import { springFetch } from '../springApi.js'
 import { postNdjson } from '../ndjsonStream.js'
 import { fromDateKey } from '../learningSchedule.js'
 import LearningScheduleModal from './LearningScheduleModal.jsx'
+import DepthPicker, { DEFAULT_DEPTH } from './DepthPicker.jsx'
 import './Roadmap.css'
 import './RecommendedLearning.css'
 
@@ -49,7 +50,9 @@ export default function RecommendedLearning({ profile, onBack }) {
   const [hasGap, setHasGap] = useState(false) // 이 공고에 비교분석이 뽑아둔 부족한 기술이 있는지
   const [actionError, setActionError] = useState('')
   const [generating, setGenerating] = useState(false)
+  const [depth, setDepth] = useState(DEFAULT_DEPTH) // 목표 깊이(2026-11-07) — 생성할 때만 쓴다
   const [generateError, setGenerateError] = useState('')
+  const [generateStatus, setGenerateStatus] = useState('') // 과제 정하기·검토 중 같은 진행 단계(2026-11-07)
   const requestIdRef = useRef(0)
   const generatingRef = useRef(false) // 캘린더 변경 알림으로 다시 읽을 때 생성 중인지 확인용
   generatingRef.current = generating
@@ -58,6 +61,24 @@ export default function RecommendedLearning({ profile, onBack }) {
   const [scheduleByTodo, setScheduleByTodo] = useState({})
   const [scheduleUnavailable, setScheduleUnavailable] = useState('')
   const [scheduleOpen, setScheduleOpen] = useState(false)
+  // 비교분석에서 기술별로 세운 공부 계획의 할 일(2026-11-07). 이 할 일은 learning_todo.job_id가 비어 있고 공고가
+  // study_plan.job_id에 있어서(CLAUDE.md 3번 29번 항목), 예전처럼 job_id로만 찾으면 추천학습에 안 보였다 — 따로 읽어
+  // "📘 기술 공부 계획" 블록으로 보여준다. 추천학습의 다시 생성·캘린더 넣기/빼기는 이 할 일을 건드리지 않는다.
+  const [planTodos, setPlanTodos] = useState([])
+
+  const loadPlanTodos = async (jobId) => {
+    const { data, error } = await supabase
+      .from('learning_todo')
+      .select(
+        'id, tech_id, category, stage, content, detail, step_order, is_completed, study_plan_id, ' +
+          'study_plan!inner(job_id, item_name), calendar_event(event_date)'
+      )
+      .eq('user_id', profile.id)
+      .eq('study_plan.job_id', jobId)
+      .order('step_order', { ascending: true })
+    // 29번(study_plan.job_id)이 없는 DB 등 — 공부 계획만 못 보여주고 나머지는 그대로
+    return error ? [] : (data ?? [])
+  }
 
   // 목표기업 목록은 비교분석과 같은 Spring Boot GET /roadmap/jobs(최근 만든 순)를 쓴다.
   const loadTargets = async () => {
@@ -81,13 +102,15 @@ export default function RecommendedLearning({ profile, onBack }) {
     setActiveGroupKey(null)
     setActionError('')
     setGenerateError('')
+    setPlanTodos([])
 
     // 할 일 체크리스트(learning_todo)는 프론트가 Supabase에서 직접(RLS로 본인 것만) 읽고,
     // "부족한 기술이 있는지"는 Spring Boot GET /roadmap/{jobId}(로드맵 스텝 조회)로 확인한다.
+    loadPlanTodos(jobId).then(setPlanTodos)
     const [todoRes, stepsRes] = await Promise.allSettled([
       supabase
         .from('learning_todo')
-        .select('id, tech_id, category, stage, content, step_order, is_completed, techstack(name)')
+        .select('id, tech_id, category, stage, content, detail, step_order, is_completed, techstack(name)')
         .eq('user_id', profile.id)
         .eq('job_id', jobId)
         .order('step_order', { ascending: true }),
@@ -144,13 +167,14 @@ export default function RecommendedLearning({ profile, onBack }) {
       if (generatingRef.current) return
       const { data, error } = await supabase
         .from('learning_todo')
-        .select('id, tech_id, category, stage, content, step_order, is_completed, techstack(name)')
+        .select('id, tech_id, category, stage, content, detail, step_order, is_completed, techstack(name)')
         .eq('user_id', profile.id)
         .eq('job_id', activeJobId)
         .order('step_order', { ascending: true })
       if (error || generatingRef.current) return
       setTodos(data ?? [])
       loadSchedule((data ?? []).map((t) => t.id))
+      setPlanTodos(await loadPlanTodos(activeJobId))
     }
     window.addEventListener('calendar-events-changed', reload)
     return () => window.removeEventListener('calendar-events-changed', reload)
@@ -192,9 +216,11 @@ export default function RecommendedLearning({ profile, onBack }) {
     setTodos([])
     setActiveGroupKey(null) // 다시 만들면 내용이 바뀌니 블록 목록으로 돌아간다
     try {
-      await postNdjson('/api/roadmap/learning/stream', { job_id: jobId }, (event) => {
+      await postNdjson('/api/roadmap/learning/stream', { job_id: jobId, depth }, (event) => {
         if (!isCurrent()) return
-        if (event.type === 'tech') {
+        if (event.type === 'status') {
+          setGenerateStatus(event.message ?? '')
+        } else if (event.type === 'tech') {
           const items = (event.stages ?? []).flatMap((stage) =>
             (stage.todos ?? []).map((content) => toTemp('tech', event.techName, stage.stage ?? null, content))
           )
@@ -215,6 +241,7 @@ export default function RecommendedLearning({ profile, onBack }) {
               category: t.category,
               stage: t.stage,
               content: t.content,
+              detail: t.detail ?? '',
               step_order: t.stepOrder,
               is_completed: t.isCompleted,
               techstack: { name: t.techName },
@@ -225,19 +252,26 @@ export default function RecommendedLearning({ profile, onBack }) {
     } catch (e) {
       if (isCurrent()) setGenerateError(e.message)
     } finally {
-      if (isCurrent()) setGenerating(false)
+      if (isCurrent()) {
+        setGenerating(false)
+        setGenerateStatus('')
+      }
     }
   }
 
   const toggleTodo = async (todo) => {
     if (String(todo.id).startsWith('tmp-')) return // 아직 저장 전(스트리밍 중)인 항목
     const next = !todo.is_completed
-    setTodos((prev) => prev.map((t) => (t.id === todo.id ? { ...t, is_completed: next } : t)))
+    const setList = todo.study_plan_id ? setPlanTodos : setTodos // 공부 계획 할 일은 따로 들고 있다
+    setList((prev) => prev.map((t) => (t.id === todo.id ? { ...t, is_completed: next } : t)))
     const { error } = await supabase.from('learning_todo').update({ is_completed: next }).eq('id', todo.id)
     if (error) {
-      setTodos((prev) => prev.map((t) => (t.id === todo.id ? { ...t, is_completed: !next } : t)))
+      setList((prev) => prev.map((t) => (t.id === todo.id ? { ...t, is_completed: !next } : t)))
       setActionError(error.message)
+      return
     }
+    // 캘린더·오늘 할 학습·비교분석 공부계획 화면이 같은 행을 보므로 알린다(공부 계획 할 일만 — 예전 동작은 그대로)
+    if (todo.study_plan_id) window.dispatchEvent(new Event('calendar-events-changed'))
   }
 
   const closeJobDetail = () => {
@@ -250,6 +284,7 @@ export default function RecommendedLearning({ profile, onBack }) {
     setGenerateError('')
     setScheduleByTodo({})
     setScheduleOpen(false)
+    setPlanTodos([])
   }
 
   // 기술명 기준으로 묶어서 "기술 소제목 + 그 밑에 할 일 체크리스트" 형태로 보여준다.
@@ -267,15 +302,48 @@ export default function RecommendedLearning({ profile, onBack }) {
   }, [todos])
 
   const certItems = useMemo(() => (todos ?? []).filter((t) => t.category === 'certificate'), [todos])
-  const projectItems = useMemo(() => (todos ?? []).filter((t) => t.category === 'project'), [todos])
+  // 공통 과제(2026-11-07): 공고 업무를 본뜬 포트폴리오 과제 한 줄(category='project', stage='공통 과제') — 기술별 "과제" 단계가
+  // 이 과제의 구성요소를 만든다. 자격증·프로젝트 아이디어(제안)와는 따로 맨 앞 블록으로 보여준다.
+  const anchorItems = useMemo(
+    () => (todos ?? []).filter((t) => t.category === 'project' && t.stage === '공통 과제'),
+    [todos]
+  )
+  const projectItems = useMemo(
+    () => (todos ?? []).filter((t) => t.category === 'project' && t.stage !== '공통 과제'),
+    [todos]
+  )
 
-  // 과목별 블록 목록 — 기술명 하나당 블록 하나, 자격증/프로젝트는 있을 때만 블록 하나씩 더.
+  // 비교분석에서 세운 공부 계획 — 계획(=기술) 하나당 블록 하나. 캘린더 날짜는 같이 읽어 온 calendar_event에서.
+  const planBlocks = useMemo(() => {
+    const map = new Map()
+    for (const t of planTodos) {
+      if (!map.has(t.study_plan_id)) map.set(t.study_plan_id, { name: t.study_plan?.item_name || '공부', items: [] })
+      map.get(t.study_plan_id).items.push(t)
+    }
+    return [...map.entries()].map(([planId, { name, items }]) => ({
+      key: `plan:${planId}`,
+      label: `📘 ${name} 공부 계획`,
+      items,
+    }))
+  }, [planTodos])
+  const planDatesByTodo = useMemo(() => {
+    const map = {}
+    for (const t of planTodos) map[t.id] = (t.calendar_event ?? []).map((e) => e.event_date).sort()
+    return map
+  }, [planTodos])
+  const datesOf = (todo) => (todo.study_plan_id ? planDatesByTodo[todo.id] : scheduleByTodo[todo.id])
+
+  // 과목별 블록 목록 — 공부 계획 블록이 먼저, 그다음 기술명 하나당 블록 하나, 자격증/프로젝트는 있을 때만 블록 하나씩 더.
   const blocks = useMemo(() => {
-    const list = grouped.map(([techName, items]) => ({ key: `tech:${techName}`, label: techName, items }))
+    const list = [
+      ...anchorItems.map((t) => ({ key: `anchor:${t.id}`, label: `🎯 공통 과제: ${t.content}`, items: [t] })),
+      ...planBlocks,
+      ...grouped.map(([techName, items]) => ({ key: `tech:${techName}`, label: techName, items })),
+    ]
     if (certItems.length > 0) list.push({ key: 'certificate', label: '🎓 추천 자격증', items: certItems })
     if (projectItems.length > 0) list.push({ key: 'project', label: '🚀 추천 프로젝트 경험', items: projectItems })
     return list
-  }, [grouped, certItems, projectItems])
+  }, [anchorItems, planBlocks, grouped, certItems, projectItems])
 
   const activeBlock = blocks.find((b) => b.key === activeGroupKey)
   const activeTarget = targets?.find((t) => t.jobId === activeJobId)
@@ -332,17 +400,18 @@ export default function RecommendedLearning({ profile, onBack }) {
 
         {todos === null ? (
           <p className="roadmap-empty">불러오는 중...</p>
-        ) : !hasGap ? (
+        ) : !hasGap && planBlocks.length === 0 ? (
           <p className="roadmap-empty">
             이 공고는 비교분석에서 뽑아둔 부족한 기술이 없어요. 먼저 "비교분석"에서 분석을 진행해보세요.
           </p>
-        ) : generating && todos.length === 0 ? (
+        ) : generating && todos.length === 0 && planBlocks.length === 0 ? (
           <p className="roadmap-empty roadmap-loading">
-            학습 계획을 만들고 있어요<LoadingDots />
+            {generateStatus || '학습 계획을 만들고 있어요'}<LoadingDots />
           </p>
-        ) : todos.length === 0 ? (
+        ) : todos.length === 0 && planBlocks.length === 0 ? (
           <div className="learning-start">
             <p className="roadmap-empty">아직 학습 계획을 안 만들었어요.</p>
+            <DepthPicker value={depth} onChange={setDepth} disabled={generating} />
             <button type="button" onClick={() => generate(activeJobId)}>
               학습 계획 생성하기
             </button>
@@ -370,8 +439,9 @@ export default function RecommendedLearning({ profile, onBack }) {
                             onChange={() => toggleTodo(todo)}
                           />
                           <span>{todo.content}</span>
-                          <ScheduleBadge dates={scheduleByTodo[todo.id]} />
+                          <ScheduleBadge dates={datesOf(todo)} />
                         </label>
+                        <TodoDetail text={todo.detail} />
                       </li>
                     ))}
                   </ul>
@@ -389,8 +459,9 @@ export default function RecommendedLearning({ profile, onBack }) {
                             onChange={() => toggleTodo(todo)}
                           />
                       <span>{todo.content}</span>
-                          <ScheduleBadge dates={scheduleByTodo[todo.id]} />
+                          <ScheduleBadge dates={datesOf(todo)} />
                     </label>
+                    <TodoDetail text={todo.detail} />
                   </li>
                 ))}
               </ul>
@@ -416,7 +487,12 @@ export default function RecommendedLearning({ profile, onBack }) {
 
             {generating && (
               <p className="roadmap-empty roadmap-loading">
-                나머지 학습 계획을 만들고 있어요 ({grouped.length}개 기술 완료)<LoadingDots />
+                {generateStatus || '나머지 학습 계획을 만들고 있어요'} ({grouped.length}개 기술 완료)<LoadingDots />
+              </p>
+            )}
+            {planBlocks.length > 0 && (
+              <p className="learning-schedule-status">
+                📘 공부 계획은 비교분석에서 세운 것이에요. 다시 세우거나 지우는 건 비교분석의 "공부계획"에서 할 수 있어요.
               </p>
             )}
 
@@ -440,10 +516,15 @@ export default function RecommendedLearning({ profile, onBack }) {
                   일정 빼기
                 </button>
               )}
-              <button type="button" onClick={() => generate(activeJobId)} disabled={generating}>
-                다시 생성하기
-              </button>
+              {(hasGap || todos.length > 0) && (
+                <button type="button" onClick={() => generate(activeJobId)} disabled={generating}>
+                  {todos.length > 0 ? '다시 생성하기' : '추천학습 생성하기'}
+                </button>
+              )}
             </div>
+            {(hasGap || todos.length > 0) && (
+              <DepthPicker value={depth} onChange={setDepth} disabled={generating} label="다시 생성할 때 깊이" />
+            )}
 
             {scheduleOpen && (
               <LearningScheduleModal
@@ -501,6 +582,29 @@ export default function RecommendedLearning({ profile, onBack }) {
         </div>
       )}
     </section>
+  )
+}
+
+// 할 일 설명(learning_todo.detail, 2026-11-07) — "목표: …", "왜 필요한가: …", "산출물: …", "완료 기준: …", "자료: URL" 줄.
+// 자료 링크는 서버가 검증된 목록에서만 붙인 것(roadmap.py LEARNING_RESOURCES)이라 그대로 링크로 연다.
+function TodoDetail({ text }) {
+  if (!text) return null
+  return (
+    <div className="learning-todo-detail">
+      {text.split('\n').map((line, i) => {
+        const url = line.startsWith('자료: ') ? line.slice(4).trim() : ''
+        return url.startsWith('https://') ? (
+          <p key={i}>
+            자료:{' '}
+            <a href={url} target="_blank" rel="noreferrer">
+              {url}
+            </a>
+          </p>
+        ) : (
+          <p key={i}>{line}</p>
+        )
+      })}
+    </div>
   )
 }
 

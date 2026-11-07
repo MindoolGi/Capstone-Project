@@ -12,7 +12,7 @@ from types import SimpleNamespace
 import pytest
 
 import roadmap
-from test_roadmap_speed import ANALYSIS, NARRATIVE, FakeDB
+from test_roadmap_speed import ANALYSIS, NARRATIVE, FakeDB, skip_plan_review_steps
 
 
 @pytest.fixture(autouse=True)
@@ -174,6 +174,7 @@ def test_추천학습_스트리밍은_기술마다_이벤트_마지막에_저장
     monkeypatch.setattr(roadmap, "_get_or_create_accepted_profile", lambda job_id, job: "성장 중시")
     monkeypatch.setattr(roadmap, "_generate_cert_project_suggestions",
                         lambda job, profile: {"certificates": ["정보처리기사"], "projects": []})
+    skip_plan_review_steps(monkeypatch)
     lines = [
         '{"techName": "Docker", "stages": [{"stage": "학습", "todos": ["문서 읽기"]}]}\n',
         '{"techName": "없는기술", "stages": []}\n',  # 목록에 없는 이름은 버림
@@ -202,6 +203,7 @@ def test_추천학습_스트리밍_합친_기술명도_목록_이름으로(monke
     ], "job": {"title": "SE"}})
     monkeypatch.setattr(roadmap, "_db", lambda: db)
     monkeypatch.setattr(roadmap, "_get_or_create_accepted_profile", lambda job_id, job: "")
+    skip_plan_review_steps(monkeypatch)
     lines = ['{"techName": "Linux/UNIX", "stages": [{"stage": "학습", "todos": ["권한 설정"]}]}']
     monkeypatch.setattr(roadmap, "_stream_content", lambda **k: iter(lines))
 

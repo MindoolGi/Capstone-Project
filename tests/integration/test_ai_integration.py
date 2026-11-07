@@ -70,8 +70,10 @@ def ai_users(core_module, admin, target):
 # 가짜 Gemini — 어떤 프롬프트로 불렸는지에 따라 정해진 답을 준다(호출 기록도 남김)
 # ---------------------------------------------------------------------------
 def _names_after(prompt, label):
+    # "부족한 기술: A, B"(비교분석) 또는 "[부족한 기술] A, B"(추천학습, 2026-11-07부터) 둘 다
     line = next((ln for ln in prompt.splitlines() if ln.startswith(label)), "")
-    return [n.strip() for n in line.split(":", 1)[-1].split(",") if n.strip()]
+    rest = line[len(label):].lstrip(":] ")
+    return [n.strip() for n in rest.split(",") if n.strip()]
 
 
 class FakeGemini:
@@ -86,6 +88,10 @@ class FakeGemini:
             return "plan"
         if system == roadmap.CERT_PROJECT_SYSTEM_PROMPT:
             return "cert"
+        if system == roadmap.ANCHOR_PROJECT_PROMPT:  # 추천학습 공통 과제(2026-11-07)
+            return "anchor"
+        if system == roadmap.LEARNING_JUDGE_PROMPT:  # 추천학습 기준표 판정(2026-11-07)
+            return "judge"
         raise AssertionError("예상 못 한 Gemini 호출(회사 가치 분석 캐시가 없는 공고?)")
 
     def _explain(self, prompt):
@@ -94,7 +100,7 @@ class FakeGemini:
         return f"[한 줄 요약]\n• 테스트용 요약이에요.\n[우선 보완할 기술]\n• {gap[0]}은 핵심 업무에 필요해요.\n• 프로젝트 리딩 역량도 필요해요."
 
     def _plan_items(self, prompt):
-        gap = _names_after(prompt, "부족한 기술 목록:")
+        gap = _names_after(prompt, "[부족한 기술]")
         items = [{"techName": f"{gap[0]}/{gap[1]}", "stages": [{"stage": "학습", "todos": ["(1일) 개념 정리"]}]}]  # AI가 합쳐 씀
         items += [{"techName": g, "stages": [{"stage": "실습", "todos": [f"(2일) {g} 실습"]}]} for g in gap[2:]]
         items.append({"techName": "목록에없는기술", "stages": [{"stage": "학습", "todos": ["무시돼야 함"]}]})
@@ -107,6 +113,12 @@ class FakeGemini:
             text = self._explain(kwargs["contents"])
         elif kind == "plan":
             text = json.dumps(self._plan_items(kwargs["contents"]), ensure_ascii=False)
+        elif kind == "anchor":
+            gap = _names_after(kwargs["contents"], "[부족한 기술]")
+            text = json.dumps({"title": "테스트 공통 과제", "goal": "공고 업무를 본뜸",
+                               "components": [{"name": "구성요소", "skills": gap, "description": "만드는 것"}]}, ensure_ascii=False)
+        elif kind == "judge":
+            text = json.dumps({"job": 8, "level": 8, "concrete": 8, "feedback": ""})
         else:
             text = json.dumps({"certificates": ["정보처리기사"], "projects": ["포트폴리오 프로젝트"]}, ensure_ascii=False)
         return SimpleNamespace(text=text)
@@ -231,11 +243,13 @@ def test_추천학습_실제_DB에_기술별로_저장되고_합친_기술명도
     todos = res.json()["todos"]
 
     assert res.status_code == 200
-    saved = admin.table("learning_todo").select("tech_id, category, content").eq("user_id", a.id).eq("job_id", target["job_id"]).execute().data
+    saved = admin.table("learning_todo").select("tech_id, category, stage, content, detail").eq("user_id", a.id).eq("job_id", target["job_id"]).execute().data
     assert len(saved) == len(todos)
     by_cat = {c: [t for t in saved if t["category"] == c] for c in ("tech", "certificate", "project")}
     assert [t["content"] for t in by_cat["certificate"]] == ["정보처리기사"]
-    assert [t["content"] for t in by_cat["project"]] == ["포트폴리오 프로젝트"]
+    # 공통 과제(2026-11-07)는 project 한 줄(stage='공통 과제', 구성요소는 detail), 자격증·프로젝트 제안과 따로
+    assert [(t["stage"], t["content"]) for t in by_cat["project"]] == [("공통 과제", "테스트 공통 과제"), (None, "포트폴리오 프로젝트")]
+    assert "1. 구성요소" in by_cat["project"][0]["detail"]
     assert {t["tech_id"] for t in by_cat["tech"]} <= set(gap.values())  # 목록에 없는 기술은 안 들어감
     assert not any("무시돼야 함" in t["content"] for t in saved)
     first_gap = sorted(gap)[0]

@@ -109,7 +109,9 @@ export default function Calendar({ profile, jobId = null, targetLabel = '', onBa
           .order('start_time')
       const base = 'id, event_date, start_time, end_time, title, summary, learning_todo_id'
       // 비교분석에서 세운 공부 계획(29번)은 공고가 할 일이 아니라 계획(study_plan.job_id)에 있다
-      let { data, error } = await query(`${base}, learning_todo(is_completed, job_id, study_plan(job_id))`)
+      // 할 일 설명(learning_todo.detail, 29번)도 같이 — 일정 제목만으로는 그날 무엇을 할지 안 보였다(2026-11-07)
+      let { data, error } = await query(`${base}, learning_todo(is_completed, job_id, detail, study_plan(job_id))`)
+      if (error && error.message.includes('detail')) ({ data, error } = await query(`${base}, learning_todo(is_completed, job_id, study_plan(job_id))`))
       if (error && error.message.includes('study_plan')) ({ data, error } = await query(`${base}, learning_todo(is_completed, job_id)`))
       // 연결 칸(22번)이 아직 없는 DB에서도 일반 일정은 보이게
       if (error && error.message.includes('learning_todo')) {
@@ -132,6 +134,7 @@ export default function Calendar({ profile, jobId = null, targetLabel = '', onBa
           summary: row.summary ?? '',
           todoId: row.learning_todo_id ?? null, // 추천학습 할 일에서 온 일정이면 그 할 일 id
           done: Boolean(row.learning_todo?.is_completed),
+          todoDetail: row.learning_todo?.detail ?? '', // 그 할 일의 목표·산출물·완료 기준 등
           jobId: todoJobId(row.learning_todo),
         }))
       )
@@ -365,6 +368,7 @@ export default function Calendar({ profile, jobId = null, targetLabel = '', onBa
                   </p>
                   <p className="calendar-detail-time">{formatRange(ev)}</p>
                   {ev.summary && <p className="calendar-detail-summary">{ev.summary}</p>}
+                  <LearningTodoDetail text={ev.todoDetail} />
                 </div>
               </li>
             ))}
@@ -405,6 +409,33 @@ export default function Calendar({ profile, jobId = null, targetLabel = '', onBa
 }
 
 // kind: 'event'(시간이 정해진 일정) | 'task'(할 일 — 시간은 선택, taskTime)
+// 학습 일정에 연결된 할 일 설명(2026-11-07) — "목표: …", "산출물: …", "자료: URL" 같은 줄. 자료 링크는 서버가 검증된 목록에서만
+// 붙인 것이라 링크로 연다(roadmap.py LEARNING_RESOURCES). 공부 계획의 설명은 한 문단이라 그대로 보인다.
+function LearningTodoDetail({ text }) {
+  if (!text) return null
+  return (
+    <div className="calendar-todo-detail">
+      {text.split('\n').map((line, i) => {
+        const url = line.startsWith('자료: ') ? line.slice(4).trim() : ''
+        return (
+          <p key={i}>
+            {url.startsWith('https://') ? (
+              <>
+                자료:{' '}
+                <a href={url} target="_blank" rel="noreferrer">
+                  {url}
+                </a>
+              </>
+            ) : (
+              line
+            )}
+          </p>
+        )
+      })}
+    </div>
+  )
+}
+
 const EMPTY_FORM = { kind: 'event', start: '09:00', end: '10:00', taskTime: '', title: '', summary: '' }
 
 // 하루를 00시~23시 한 시간 단위 행으로 나열하고, 각 일정은 시작 시각이 속한 시간 행에 보여준다.
@@ -676,6 +707,7 @@ function DayModal({
                         {ev.end ? ` ~ ${ev.end}` : ''}
                       </p>
                       {ev.summary && <p className="calendar-hour-event-summary">{ev.summary}</p>}
+                      <LearningTodoDetail text={ev.todoDetail} />
                     </div>
                     <button
                       type="button"

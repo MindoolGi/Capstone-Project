@@ -118,3 +118,13 @@
 .today-summary-more:hover {
   text-decoration: underline;
 }
+
+/* 오늘 할 학습 — 할 일 설명(목표·산출물·완료 기준·자료, 2026-11-07) */
+.checklist-detail {
+  margin: 2px 0 4px 26px;
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--text-soft);
+  white-space: pre-wrap;
+  word-break: break-word;
+}

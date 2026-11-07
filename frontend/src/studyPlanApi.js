@@ -41,7 +41,7 @@ export async function requestStudySetup(goal, items) {
 /**
  * setup: study_setup 위젯 데이터 { goal, items } — jobId가 있으면 비교분석의 "공부 계획 세우기"(그 공고의 기술 하나, 2026-11-04):
  *        서버가 공고 내용을 보고 계획 설명까지 쓰고, 같은 공고·기술의 예전 계획은 교체한다.
- * choice: { startDate, weekdays, skipHolidays, startTime, endTime, exams: { 자격증 이름: { regStart, regEnd, examDate, resultDate } } }
+ * choice: { startDate, weekdays, skipHolidays, startTime, endTime, depth('basic'|'project'|'job'), exams: { 자격증 이름: { regStart, regEnd, examDate, resultDate } } }
  * 반환: 계획 요약(study_done 위젯 데이터)
  */
 export async function createStudyPlan(userId, setup, choice) {
@@ -65,6 +65,7 @@ export async function createStudyPlan(userId, setup, choice) {
     startTime,
     endTime: endTime || null,
     jobId: setup.jobId ?? null,
+    depth: choice.depth ?? 'project',
   })
 
   const schedule = buildStudySchedule(

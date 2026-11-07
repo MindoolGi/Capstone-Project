@@ -154,7 +154,7 @@ def test_코멘트_입력에_경력과_공고_발췌가_들어감():
 
 def test_학습계획_입력에_공고_문맥이_들어감():
     prompt = roadmap._learning_prompt({"title": "SE", "description": "[주요 업무] 가상화(HCI) 운영"}, {"HCI": 1})
-    assert "가상화(HCI)" in prompt and "부족한 기술 목록: HCI" in prompt
+    assert "가상화(HCI)" in prompt and "[부족한 기술] HCI" in prompt
 
 
 def test_경력이_바뀌면_비교분석을_다시_만든다():

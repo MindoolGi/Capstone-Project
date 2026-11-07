@@ -143,49 +143,122 @@ SYSTEM_PROMPT = """당신은 Future Drive의 취업 컨설턴트 전문가입니
 
 # 추천학습(learning_todo) 생성용 — 비교분석(roadmap)이 "무엇이 부족한지"를 보여준다면,
 # 여기는 "어떻게 공부하면 좋을지" 기술마다 구체적인 실행 항목을 만든다.
-LEARNING_PLAN_SYSTEM_PROMPT = """당신은 Future Drive의 취업 컨설턴트 전문가입니다. 지원자에게
-부족한 기술 목록이 주어지면, 기술마다 강의 계획서처럼 단계가 뚜렷하게 나뉜 학습 계획을
-세우세요.
+# 과제 중심 단계형 학습 계획(2026-11-07, docs/research/관련연구_및_평가설계.md 6-5) — 예전엔 기술마다 따로 "학습 → 실습 →
+# 미니 프로젝트"를 써서, FinOps 공고에 "게시판 만들기"처럼 공고와 무관한 튜토리얼이 나왔다(실제 생성물 점검). 이제 먼저 공고
+# 업무를 본뜬 [공통 과제]를 정하고(_generate_anchor_project), 기술마다 단계의 마지막이 그 과제의 한 부분을 만드는 일이 되게 한다.
+# 할 일마다 학습 목표·이 공고에 왜 필요한지·산출물·완료 기준을 받아 detail에 저장한다(PlanGlow: 날마다 근거·학습 목표).
+LEARNING_PLAN_SYSTEM_PROMPT = """당신은 Future Drive의 취업 컨설턴트 전문가입니다. 지원자가 [목표 공고]에 지원하려고
+[부족한 기술]을 익히는 학습 계획을, [공통 과제] 하나를 완성해 가는 흐름으로 세우세요.
 
-- 기술마다 "학습"(핵심 개념 익히기) → "실습"(손으로 직접 연습하기) → "미니 프로젝트"(작은
-  결과물 만들기) 순서로 2~3단계를 쓰세요. 아주 간단한 기술이면 "미니 프로젝트" 단계는
-  생략해도 됩니다.
-- 각 단계 안에는 1~3개의 할 일을 쓰세요. "학습" 단계 안에서도 "변수와 타입 이해하기",
-  "조건문/반복문 연습하기"처럼 작은 단위로 쪼개서 쓰세요 — 하나로 뭉뚱그리지 마세요.
-- 각 할 일 맨 앞에 대략적인 소요 기간을 "(1~2일)"처럼 괄호로 붙이세요.
-- 프로그래밍 언어/툴처럼 유명한 무료 학습 자료가 있는 기술은 생활코딩/인프런 무료 강의/
-  공식 문서처럼 실제로 존재하는 리소스를 구체적으로 짚어주세요. 확실하지 않은 특정 강의명은
-  지어내지 말고 "공식 문서", "유튜브 입문 강의" 정도로 일반적으로 쓰세요.
-- "팔로우하기", "찾아보기", "살펴보기"처럼 결과물이 안 남는 수동적인 할 일 대신, 끝나면
-  실제로 뭔가 하나 만들어지거나 명확히 이해됐다고 확인할 수 있는 작업으로 쓰세요.
-- 각 할 일은 20~45자 정도의 짧은 한 문장으로 쓰세요.
-- techName에는 [부족한 기술 목록]의 이름을 글자 그대로, 기술 하나당 계획 하나씩 쓰세요. "Linux/UNIX",
+- 기술마다 "학습"(핵심 개념 이해) → "실습"(직접 적용) → "과제"([공통 과제]에서 그 기술이 쓰이는 구성요소 만들기)
+  순서로 단계를 쓰세요. 단계마다 할 일 1~4개, "학습" 안에서도 작은 단위로 쪼개세요.
+- 기간을 먼저 정하지 말고 내용부터 세우세요. 이 기술을 [목표 공고]·[공통 과제]에 쓸 수준으로 익히는 데 필요한 것을 빠짐없이
+  할 일로 쓰고, 할 일마다 실제로 드는 시간을 hours(시간 단위 숫자)로 추정하세요. 기간(며칠)은 프로그램이 하루 공부 2시간 기준으로
+  계산합니다 — todo 문장에 "(3일)" 같은 기간 표시는 쓰지 마세요. 할 일 개수에 제한은 없습니다.
+- 내용을 빠뜨리지 않게, 먼저 이 기술에서 [목표 공고] 업무와 [공통 과제]에 실제로 쓰이는 하위 주제를 빠짐없이 떠올리고
+  하위 주제마다 "이해하기"와 "직접 해 보기" 할 일을 쓰세요([기술별 출발 수준]이 "기초 생략"이면 이미 아는 부분은 빼세요).
+- 할 일 하나는 한두 번 앉아서 끝낼 수 있는 크기(hours 4 이하)로 쪼개세요. 더 크면 나누세요. hours는 처음 해 보는 사람이 실제로
+  걸리는 시간으로 넉넉히 잡으세요(검색·오류 해결 포함). 기준: 개념 하나 이해하고 정리 2~3시간, 설정·실습 하나 3~4시간,
+  과제 기능 하나 4~8시간(나눠서). todo는 "개념 정리"처럼 뭉뚱그리지 말고 그날 할 구체적인 동작으로
+  쓰세요(예: "비용 데이터 타입 3개 정의하기").
+- [기술별 출발 수준]이 "기초 생략"인 기술은 "학습" 단계를 할 일 1개 이하로 줄이고, 이미 아는 관련 기술과
+  다른 점부터 다루세요. 처음부터 다시 가르치지 마세요.
+- "과제" 단계는 반드시 [공통 과제]의 구성요소 이름을 들어 그 부분을 만드는 일로 쓰세요. [공통 과제]에 들어가지
+  않은 기술(업무 연결 없음)은 "학습"·"실습"만 할 일 2~3개로 짧게 쓰세요.
+- [지원자 프로젝트]가 있고 그 기술을 붙여 볼 수 있으면 "실습"에서 그 프로젝트를 활용해도 됩니다.
+- 할 일마다 다섯 칸을 쓰세요.
+  todo: 20~45자 한 문장(기간 표시 없이 — 캘린더 제목에 그대로 들어갑니다)
+  hours: 이 할 일에 실제로 드는 시간(숫자)
+  goal: 학습 목표 한 문장 — "설명할 수 있다", "구현할 수 있다", "설계할 수 있다"처럼 확인할 수 있는 동사로
+  why: 이 공고에서 왜 필요한지 한 문장 — [공고 내용 발췌]의 업무나 [공통 과제]와 연결하고, 공고에 없는 내용을 지어내지 마세요
+  output: 끝나면 남는 산출물(코드 파일·화면·문서·다이어그램 등)
+  check: 다 했는지 스스로 확인하는 기준 한 문장(예: "샘플 데이터로 실행해 결과 표가 나온다")
+- 특정 강의·책·사이트 이름은 쓰지 마세요(자료 링크는 따로 붙입니다).
+- "찾아보기", "살펴보기", "팔로우하기"처럼 결과물이 안 남는 할 일은 쓰지 마세요.
+- techName에는 [부족한 기술]의 이름을 글자 그대로, 기술 하나당 계획 하나씩 쓰세요. "Linux/UNIX",
   "AWS/GCP/Azure"처럼 여러 기술을 하나로 합치지 마세요(합치면 저장할 때 연결이 안 됩니다).
 - 기술 이름이 여러 뜻으로 읽히면 [공고 내용 발췌]의 문맥대로 해석하세요. 예: 가상화·서버 인프라 공고의
   "HCI"는 UX(Human-Computer Interaction)가 아니라 하이퍼컨버지드 인프라(Hyper-Converged Infrastructure)입니다.
-- 실습과 미니 프로젝트는 [공고 내용 발췌]의 실제 업무와 이어지는 주제로 고르세요. 업무와 연결이 안 보이는
-  기술은 기초 2~3개로 짧게만 쓰세요.
+- 기술은 [부족한 기술]에 적힌 순서대로 쓰세요(과제를 만드는 순서로 정렬해 둔 것입니다).
+- [목표 깊이]에 맞추세요. 맛보기면 "과제" 단계는 할 일 1개로 짧게, 실무 대비면 하위 주제마다 테스트·예외 처리·성능·배포 같은 심화 할 일을 더하세요.
 - 기술이 6개 이상이면 기술당 할 일을 3~4개로 줄여 전체 분량이 너무 길어지지 않게 하세요.
 """
 LEARNING_PLAN_RULES = LEARNING_PLAN_SYSTEM_PROMPT
 
-# 한 번에 받는 버전(POST /api/roadmap/learning): 전체를 JSON 배열 하나로.
-LEARNING_PLAN_SYSTEM_PROMPT = LEARNING_PLAN_RULES + """- 반드시 아래 JSON 형식으로만 답하세요 — 다른 설명이나 마크다운 코드 블록 표시 없이 JSON만
+_LEARNING_TODO_JSON = '{"todo": "할 일", "hours": 3, "goal": "학습 목표", "why": "이 공고에 필요한 이유", "output": "산출물", "check": "완료 기준"}'
+
+# 한 번에 받는 버전(POST /api/roadmap/learning, 그리고 검토 뒤 다시 쓰기): 전체를 JSON 배열 하나로.
+LEARNING_PLAN_SYSTEM_PROMPT = LEARNING_PLAN_RULES + f"""- 반드시 아래 JSON 형식으로만 답하세요 — 다른 설명이나 마크다운 코드 블록 표시 없이 JSON만
   출력하세요.
 
-[{"techName": "기술명", "stages": [
-  {"stage": "학습", "todos": ["할 일1", "할 일2"]},
-  {"stage": "실습", "todos": ["할 일1"]},
-  {"stage": "미니 프로젝트", "todos": ["할 일1"]}
-]}, ...]"""
+[{{"techName": "기술명", "stages": [
+  {{"stage": "학습", "todos": [{_LEARNING_TODO_JSON}]}},
+  {{"stage": "실습", "todos": [...]}},
+  {{"stage": "과제", "todos": [...]}}
+]}}, ...]"""
 
 # 스트리밍 버전(POST /api/roadmap/learning/stream): 기술 하나가 끝날 때마다 화면에 바로 보여줄 수
 # 있게, 배열로 감싸지 않고 기술 하나당 JSON 객체 한 줄(NDJSON)로 쓰게 한다.
-LEARNING_PLAN_STREAM_PROMPT = LEARNING_PLAN_RULES + """- 기술 하나당 JSON 객체 하나를 한 줄에 쓰고 줄바꿈으로 구분하세요. 배열([ ])로 감싸지 말고,
+LEARNING_PLAN_STREAM_PROMPT = LEARNING_PLAN_RULES + f"""- 기술 하나당 JSON 객체 하나를 한 줄에 쓰고 줄바꿈으로 구분하세요. 배열([ ])로 감싸지 말고,
   객체 안에서 줄을 바꾸지 말고, 다른 설명이나 마크다운 코드 블록 표시 없이 그 줄들만 출력하세요.
 
-{"techName": "기술명", "stages": [{"stage": "학습", "todos": ["할 일1", "할 일2"]}, {"stage": "실습", "todos": ["할 일1"]}]}
-{"techName": "다른 기술명", "stages": [...]}"""
+{{"techName": "기술명", "stages": [{{"stage": "학습", "todos": [{_LEARNING_TODO_JSON}]}}, {{"stage": "실습", "todos": [...]}}, {{"stage": "과제", "todos": [...]}}]}}
+{{"techName": "다른 기술명", "stages": [...]}}"""
+
+# 목표 깊이(2026-11-07, 사용자 결정) — 사람 채점에서 "Java를 저렇게 빨리 다 공부할 수 있나? 실전으로 딥하게 가면 빡세지 않나"는 지적.
+# 계획이 어디까지 가는지(입문·과제·실무)를 밝히지 않아 '다 배운다'처럼 보였다. 사용자가 깊이를 고르고, 계획마다 "마치면 할 수 있는 것"과
+# "실무 수준까지 더 필요한 것"을 같이 보여준다.
+LEARNING_DEPTHS = {
+    "basic": ("맛보기", "핵심 개념과 작은 실습까지만 — 면접에서 개념을 설명하고 간단한 예제를 직접 돌려 볼 수 있는 수준. 과제(미니 프로젝트) 단계는 할 일 1개로 짧게."),
+    "project": ("과제 완성", "공고를 본뜬 작은 과제 하나를 직접 완성해 보는 수준(입문 + 실제 적용)."),
+    "job": ("실무 대비", "과제를 완성한 뒤 실무에서 쓰는 깊이까지 — 하위 주제마다 테스트 코드, 예외·오류 처리, 성능·보안 고려, 배포·모니터링,"
+            " 코드 정리 같은 심화 할 일을 더하세요."),
+}
+
+
+def depth_key(depth) -> str:
+    return depth if depth in LEARNING_DEPTHS else "project"
+
+
+def depth_line(depth) -> str:
+    label, rule = LEARNING_DEPTHS[depth_key(depth)]
+    return f"[목표 깊이] {label} — {rule}"
+
+
+# 1단계 — 공고 업무를 본뜬 공통 과제(Abu-Rasheed et al. 2024: 학습자가 풀 문제에서 학습 목표를 뽑음 / GenMentor: 직무 목표 → 기술)
+ANCHOR_PROJECT_PROMPT = """당신은 Future Drive의 취업 컨설턴트 전문가입니다. [목표 공고]의 주요 업무를 본뜬 포트폴리오 과제
+하나를 정하세요. 지원자가 [부족한 기술]을 익히면서 직접 만들어 이력서에 쓸 수 있는 크기(2~6주)여야 합니다.
+
+- title: 과제 이름(40자 이내)
+- goal: 이 과제가 공고의 어떤 업무를 본뜬 것인지, 완성하면 무엇을 보여줄 수 있는지 2문장 이내로
+- components: 구성요소 3~5개. 각각 name(20자 이내), skills(이 구성요소에 쓰는 [부족한 기술] 이름을 글자 그대로,
+  없으면 빈 배열), description(무엇을 만드는지 한 문장)
+- [업무 연결 없음]에 적힌 기술은 억지로 넣지 마세요. 그 밖의 [부족한 기술]은 모두 어느 구성요소엔가 들어가게 하세요.
+- 구성요소는 만드는 순서대로 쓰세요(데이터·기반 → 기능 → 화면·배포처럼).
+- 과제 크기는 [목표 깊이]에 맞추세요(맛보기면 작게, 실무 대비면 테스트·배포·운영까지).
+- outcome: [목표 깊이]까지 이 계획을 마치면 지원자가 실제로 할 수 있게 되는 것을 1~2문장으로 — 과장하지 마세요(입문이면 입문이라고).
+- beyond: 이 공고가 요구하는 실무 수준(경력자 수준)까지 이 계획 뒤에 더 필요한 것을 1~2문장으로.
+- 공고에 없는 업무를 지어내지 마세요. 공고 업무가 기술과 거의 무관하면 그 기술들을 연습할 수 있는 가장 가까운 과제로 정하세요.
+- 반드시 아래 JSON 형식으로만 답하세요 — 다른 설명이나 마크다운 코드 블록 표시 없이 JSON만 출력하세요.
+
+{"title": "과제 이름", "goal": "과제 설명", "outcome": "마치면 할 수 있는 것", "beyond": "실무 수준까지 더 필요한 것", "components": [{"name": "구성요소", "skills": ["기술명"], "description": "만드는 것"}]}"""
+
+# 5단계 — 기준표 판정(PathBuilder: 점수가 기준 미만이면 피드백을 붙여 다시 생성 / PlanGlow: 초안 → 비평 → 개선)
+LEARNING_JUDGE_PROMPT = """당신은 취업 준비 학습 계획 검토자입니다. 아래 학습 계획을 네 기준으로 1~10점 매기세요.
+
+- job: 할 일과 과제가 [목표 공고]의 실제 업무와 이어지는가(공고와 무관한 일반 튜토리얼이면 낮게)
+- level: [기술별 출발 수준]을 반영했는가(관련 기술을 이미 아는데 기초부터 반복하면 낮게)
+- concrete: 할 일마다 산출물·완료 기준이 구체적이고 확인 가능한가(막연하면 낮게)
+- time: 할 일 앞 기간(하루 2시간 공부 기준)이 [기술별 출발 수준]에서 처음 해 보는 사람에게 현실적인가(큰 주제 하나를 하루이틀에
+  몰아넣는 등 낙관적이면 낮게 — 그럴 땐 할 일을 나누고 시간을 늘리라고 쓰세요)
+
+[부족한 기술] 목록은 비교분석이 공고와 지원자 스펙을 비교해 정한 것이라 바꿀 수 없습니다. 목록 밖의 다른 기술·도구를
+배우라고 하거나 목록의 기술을 빼라고 하지 말고, 목록의 기술을 공고 업무에 어떻게 쓰는 방향으로 고칠지만 쓰세요.
+7점 미만인 기준이 있으면 feedback에 고칠 점을 기술 이름과 할 일을 들어 구체적으로 쓰세요. 다 7점 이상이면 빈 문자열.
+반드시 아래 JSON 형식으로만 답하세요 — 다른 설명이나 마크다운 코드 블록 표시 없이 JSON만 출력하세요.
+
+{"job": 0, "level": 0, "concrete": 0, "time": 0, "feedback": ""}"""
+LEARNING_JUDGE_THRESHOLD = 7
 
 # 추천학습 — 자격증/프로젝트 아이디어 추천용(2026-10 추가). jobtech처럼 공고↔자격증을 구조적
 # 으로 비교할 데이터가 없어서 "개수"는 절대 말하지 않고, accepted_profile(회사가 중시하는
@@ -1267,26 +1340,535 @@ def _learning_inputs(uid: str, job_id: int) -> tuple:
     return tech_by_name, job, accepted_profile
 
 
-def _learning_prompt(job: Optional[dict], tech_by_name: dict) -> str:
-    """학습 계획 입력 — 예전엔 기술 이름만 넘겨서 공고 문맥을 몰랐다(한화 가상화 공고의 HCI를 UX로 해석해 사용자
-    여정 지도·Figma 할 일을 만든 사례, 2026-10-25 점검). 직무명과 업무·자격 발췌를 같이 넘긴다."""
+# ---------------------------------------------------------------------------
+# 과제 중심 단계형 학습 계획 (2026-11-07) — docs/research/관련연구_및_평가설계.md 6-5
+#   0 입력(공고·부족한 기술·내 프로필) → 1 공통 과제(LLM) → 2 출발 수준(규칙) → 3 순서(규칙) → 4 단계별 할 일(LLM)
+#   → 5 코드 검사 + 기준표 판정, 미달이면 피드백 붙여 1회 다시 쓰기(LLM) → 6 검증된 자료 링크(규칙) → 7 일정은 프론트 기존 코드
+# ---------------------------------------------------------------------------
+
+# 6단계 — 공식 문서·튜토리얼 링크. 모델이 자료를 지어내지 않게(2026-10-25 점검) 코드가 붙인다(PlanGlow: 자료는 검색·검증해서
+# 붙이고 생성하지 않음). 공고에 자주 나오는 개발 도구 위주로, 2026-11-07에 전부 접속(HTTP 200) 확인 — 접속이 거부된 Photoshop·
+# MySQL·Tableau 공식 페이지는 확인할 수 없어 뺐다. 목록에 없는 기술은 링크를 안 붙인다.
+LEARNING_RESOURCES = {
+    "Python": "https://docs.python.org/ko/3/tutorial/index.html",
+    "AWS": "https://aws.amazon.com/ko/getting-started/",
+    "SQL": "https://www.postgresql.org/docs/current/tutorial-sql.html",
+    "Excel": "https://support.microsoft.com/ko-kr/excel",
+    "Figma": "https://help.figma.com/hc/en-us",
+    "Git": "https://git-scm.com/book/ko/v2",
+    "GitHub": "https://docs.github.com/ko/get-started",
+    "Notion": "https://www.notion.com/help",
+    "React": "https://ko.react.dev/learn",
+    "Docker": "https://docs.docker.com/get-started/",
+    "Java": "https://dev.java/learn/",
+    "TypeScript": "https://www.typescriptlang.org/ko/docs/handbook/intro.html",
+    "Kubernetes": "https://kubernetes.io/ko/docs/tutorials/",
+    "JavaScript": "https://developer.mozilla.org/ko/docs/Web/JavaScript/Guide",
+    "HTML": "https://developer.mozilla.org/ko/docs/Web/HTML",
+    "C++": "https://learn.microsoft.com/ko-kr/cpp/cpp/",
+    "Linux": "https://ubuntu.com/tutorials/command-line-for-beginners",
+    "Adobe Illustrator": "https://helpx.adobe.com/kr/illustrator/tutorials.html",
+    "PostgreSQL": "https://www.postgresql.org/docs/current/tutorial.html",
+    "PyTorch": "https://pytorch.org/tutorials/",
+    "TensorFlow": "https://www.tensorflow.org/tutorials?hl=ko",
+    "JIRA": "https://support.atlassian.com/jira-software-cloud/",
+    "Node.js": "https://nodejs.org/en/learn",
+    "Kotlin": "https://kotlinlang.org/docs/getting-started.html",
+    "Google Analytics": "https://support.google.com/analytics/?hl=ko",
+    "Spring Framework": "https://spring.io/guides",
+    "Spring": "https://spring.io/guides",
+    "Spring Boot": "https://docs.spring.io/spring-boot/",
+    "GCP": "https://cloud.google.com/docs/get-started?hl=ko",
+    "Azure": "https://learn.microsoft.com/ko-kr/training/azure/",
+    "Next.js": "https://nextjs.org/learn",
+    "Vue.js": "https://ko.vuejs.org/guide/introduction.html",
+    "Vue": "https://ko.vuejs.org/guide/introduction.html",
+    "Django": "https://docs.djangoproject.com/ko/5.0/intro/",
+    "FastAPI": "https://fastapi.tiangolo.com/ko/tutorial/",
+    "Terraform": "https://developer.hashicorp.com/terraform/tutorials",
+    "Redis": "https://redis.io/docs/latest/",
+    "MongoDB": "https://www.mongodb.com/docs/manual/tutorial/",
+    "Unity": "https://learn.unity.com/",
+    "Swift": "https://docs.swift.org/swift-book/documentation/the-swift-programming-language/",
+    "Flutter": "https://docs.flutter.dev/get-started",
+    "Android": "https://developer.android.com/courses",
+    "Jenkins": "https://www.jenkins.io/doc/tutorials/",
+    "Power BI": "https://learn.microsoft.com/ko-kr/training/powerplatform/power-bi",
+    "Pandas": "https://pandas.pydata.org/docs/getting_started/index.html",
+    "Go": "https://go.dev/tour/",
+    "Rust": "https://doc.rust-lang.org/book/",
+    "C#": "https://learn.microsoft.com/ko-kr/dotnet/csharp/",
+    "Elasticsearch": "https://www.elastic.co/guide/en/elasticsearch/reference/current/getting-started.html",
+    "Kafka": "https://kafka.apache.org/quickstart",
+    "Apache Spark": "https://spark.apache.org/docs/latest/quick-start.html",
+    "Airflow": "https://airflow.apache.org/docs/apache-airflow/stable/tutorial/index.html",
+    "Selenium": "https://www.selenium.dev/documentation/",
+    "Unreal Engine": "https://dev.epicgames.com/documentation/ko-kr/unreal-engine",
+}
+
+# 2단계 — 관련 기술표: 부족한 기술(키) 중 하나라도 이미 가진 기술(값)이 있으면 기초를 줄인다(PlanGlow: ZPD·스키마 이론으로
+# 이미 아는 것과 연결 / GenMentor: 익힌 것은 걸러냄). 넓게 잡지 않고 "개념이 대부분 겹치는" 쌍만 넣었다.
+RELATED_TECHS = {
+    "TypeScript": ["JavaScript"],
+    "JavaScript": ["TypeScript"],
+    "React": ["Vue.js", "Vue", "Next.js"],
+    "Next.js": ["React"],
+    "Vue.js": ["React"],
+    "Vue": ["React"],
+    "Node.js": ["JavaScript", "TypeScript"],
+    "Kotlin": ["Java"],
+    "Java": ["Kotlin", "C#"],
+    "C#": ["Java"],
+    "Spring Boot": ["Spring Framework", "Spring"],
+    "Spring Framework": ["Spring Boot", "Spring"],
+    "Kubernetes": ["Docker"],
+    "PostgreSQL": ["MySQL", "SQL", "Oracle", "MariaDB"],
+    "MySQL": ["PostgreSQL", "SQL", "Oracle", "MariaDB"],
+    "SQL": ["MySQL", "PostgreSQL", "Oracle", "MariaDB"],
+    "PyTorch": ["TensorFlow"],
+    "TensorFlow": ["PyTorch"],
+    "Django": ["FastAPI", "Flask"],
+    "FastAPI": ["Django", "Flask"],
+    "GCP": ["AWS", "Azure"],
+    "Azure": ["AWS", "GCP"],
+    "AWS": ["GCP", "Azure"],
+    "GitHub": ["Git"],
+    "GitLab": ["Git", "GitHub"],
+    "C++": ["C"],
+    "Swift": ["Kotlin"],
+}
+
+
+def _learner_profile(uid: str) -> dict:
+    """0단계 — 내 프로필: 보유 기술(+ 경력 수정에서 적은 수준·설명 usertech.level), 프로젝트, 경력 연차.
+    예전 추천학습은 이걸 전혀 안 넘겨서 JavaScript를 알아도 TypeScript를 기초부터 시켰다(2026-11-07 생성물 점검)."""
+    owned = []
+    try:
+        rows = _db().table("usertech").select("level, techstack(name)").eq("user_id", uid).execute().data or []
+        owned = [
+            {"name": (r.get("techstack") or {}).get("name"), "level": (r.get("level") or "").strip()}
+            for r in rows
+            if (r.get("techstack") or {}).get("name")
+        ]
+    except Exception as e:
+        print(f"[보유 기술 조회 실패 — 프로필 없이 진행] {type(e).__name__}: {e}")
+    try:
+        projects = _user_narrative(uid).get("projects_text", "")
+    except Exception:
+        projects = ""
+    return {"owned": owned, "projects": projects, "career": _career_text(_career_years(uid))}
+
+
+def _start_levels(gap_names: list, owned: list) -> dict:
+    """2단계 — 기술마다 출발 수준. 관련 기술을 가졌으면 "기초 생략(관련 보유: X — 적어 둔 수준)", 아니면 "입문"."""
+    owned_by_key = {_tech_key(o["name"]): o for o in owned}
+    levels = {}
+    for name in gap_names:
+        related = [
+            owned_by_key[_tech_key(r)] for r in RELATED_TECHS.get(name, []) if _tech_key(r) in owned_by_key
+        ]
+        if related:
+            desc = ", ".join(o["name"] + (f"({o['level']})" if o["level"] else "") for o in related)
+            levels[name] = f"기초 생략 — 관련 기술 보유: {desc}"
+        else:
+            levels[name] = "입문"
+    return levels
+
+
+def _check_anchor(anchor, gap_names: list, unlisted: list) -> Optional[dict]:
+    """1단계 결과 검사 — 형식이 틀리면 None(과제 없이 진행). 구성요소의 기술 이름은 부족한 기술 목록 이름으로 맞추고
+    ("Linux/UNIX" → "Linux"), 업무 연결이 있는데 어느 구성요소에도 안 들어간 기술은 uncovered로 남긴다."""
+    if not isinstance(anchor, dict) or not str(anchor.get("title") or "").strip():
+        return None
+    by_name = {n: n for n in gap_names}
+    components = []
+    for comp in anchor.get("components") or []:
+        if not isinstance(comp, dict) or not str(comp.get("name") or "").strip():
+            continue
+        skills = []
+        for s in comp.get("skills") or []:
+            matched = _match_plan_tech(str(s), by_name)
+            if matched and matched not in skills:
+                skills.append(matched)
+        components.append(
+            {"name": str(comp["name"]).strip()[:40], "skills": skills, "description": str(comp.get("description") or "").strip()}
+        )
+    if not components:
+        return None
+    covered = {s for c in components for s in c["skills"]}
+    return {
+        "title": str(anchor["title"]).strip()[:60],
+        "goal": str(anchor.get("goal") or "").strip(),
+        "outcome": str(anchor.get("outcome") or "").strip(),
+        "beyond": str(anchor.get("beyond") or "").strip(),
+        "components": components,
+        "uncovered": [n for n in gap_names if n not in covered and n not in unlisted],
+    }
+
+
+# 3단계 순서용 기술 계층(2026-11-07 평가 후) — 예전엔 과제 구성요소 순서만 봐서, 과제에 안 들어간 JPA가 AWS 배포 뒤로 가거나
+# (백엔드 공고) Ubuntu 배포를 Django API보다 먼저 배우는(프론트 공고) 순서가 나왔다. 아는 기술은 "도구 → 언어 → 프레임워크 →
+# 데이터 → 배포·인프라" 계층으로, 표에 없는 기술(직무 역량 등)은 과제 순서 그대로 둔다. 우리가 정한 경험 규칙(논문 근거 아님).
+_TECH_LAYERS = {
+    0: ["Git", "GitHub", "GitLab", "JIRA", "Notion", "Slack", "Confluence"],
+    1: ["Java", "Kotlin", "Python", "JavaScript", "TypeScript", "C", "C++", "C#", "Go", "Rust", "Swift", "PHP", "Ruby",
+        "Shell", "Powershell", "Bash", "SQL", "HTML", "CSS"],
+    2: ["Spring", "Spring Framework", "Spring Boot", "Django", "Flask", "FastAPI", "Express", "NestJS", "Node.js", "React",
+        "Vue.js", "Vue", "Next.js", "Angular", "React Native", "Flutter", "Android", "iOS", "Pandas", "PyTorch",
+        "TensorFlow", "Unity", "Unreal Engine"],
+    3: ["JPA", "Hibernate", "MyBatis", "MySQL", "PostgreSQL", "Oracle", "MariaDB", "MongoDB", "Redis", "Elasticsearch",
+        "Kafka", "Airflow", "Apache Spark", "BigQuery"],
+    4: ["AWS", "GCP", "Azure", "Docker", "Kubernetes", "Terraform", "Jenkins", "Linux", "Ubuntu", "Nginx", "CI/CD",
+        "GitHub Actions"],
+}
+_LAYER_OF = {_tech_key(n): layer for layer, names in _TECH_LAYERS.items() for n in names}
+
+# 직접 선수 관계(A를 배우기 전에 B) — 둘 다 부족한 기술에 있을 때만 쓴다. 비대칭·비반사(Liang et al. 2015)라 사이클이 없다
+# (tests/test_learning_plan_v2.py가 검사).
+TECH_PREREQS = {
+    "Kotlin": ["Java"],
+    "TypeScript": ["JavaScript"],
+    "Node.js": ["JavaScript"],
+    "React": ["JavaScript", "TypeScript"],
+    "Next.js": ["React", "JavaScript", "TypeScript"],
+    "React Native": ["React"],
+    "Express": ["JavaScript", "Node.js"],
+    "NestJS": ["TypeScript", "Node.js"],
+    "Spring Framework": ["Java", "Kotlin"],
+    "Spring Boot": ["Java", "Kotlin", "Spring Framework"],
+    "JPA": ["Java", "Kotlin", "Spring Framework", "Spring Boot"],
+    "Django": ["Python"],
+    "Flask": ["Python"],
+    "FastAPI": ["Python"],
+    "Pandas": ["Python"],
+    "PyTorch": ["Python"],
+    "TensorFlow": ["Python"],
+    "Kubernetes": ["Docker"],
+}
+_PREREQ_OF = {_tech_key(k): {_tech_key(v) for v in vs} for k, vs in TECH_PREREQS.items()}
+
+
+def _order_techs(gap_names: list, anchor: Optional[dict]) -> list:
+    """3단계 — 순서. ① 과제 구성요소 순서(처음 쓰이는 구성요소가 앞인 기술 먼저) ② 계층을 아는 기술끼리는 그 자리들 안에서
+    도구 → 언어 → 프레임워크 → 데이터 → 배포 순으로 다시 앉힘(표에 없는 기술은 자리 그대로) ③ 선수 기술이 뒤에 있으면 그 뒤로 옮김."""
+    order = list(gap_names)
+    if anchor:
+        first = {}
+        for i, comp in enumerate(anchor["components"]):
+            for s in comp["skills"]:
+                first.setdefault(s, i)
+        order.sort(key=lambda n: (first.get(n, len(anchor["components"])), gap_names.index(n)))
+    known = [i for i, n in enumerate(order) if _tech_key(n) in _LAYER_OF]
+    for slot, name in zip(known, sorted((order[i] for i in known), key=lambda n: _LAYER_OF[_tech_key(n)])):
+        order[slot] = name
+    for _ in range(len(order)):  # 선수 기술 뒤로 옮기기 — 표에 사이클이 없어서 몇 번이면 멈춘다
+        moved = False
+        for i, name in enumerate(order):
+            pre = _PREREQ_OF.get(_tech_key(name), set())
+            last = max((j for j, other in enumerate(order) if _tech_key(other) in pre), default=-1)
+            if last > i:
+                order.insert(last, order.pop(i))
+                moved = True
+                break
+        if not moved:
+            break
+    return order
+
+
+def _generate_anchor_project(
+    job: Optional[dict], gap_names: list, unlisted: list, profile: dict, depth: str = "project"
+) -> Optional[dict]:
+    """1단계 — 공고 주요 업무를 본뜬 공통 과제(LLM 1회). 실패하면 None — 과제 없이 예전처럼 기술별로 만든다."""
+    if not gap_names:
+        return None
     job = job or {}
-    return f"""직무: {job.get("title") or ""}
-공고 내용 발췌(주요 업무·자격 요건):
+    prompt = f"""[목표 공고] {job.get("title") or ""}
+[공고 내용 발췌(주요 업무·자격 요건)]
 {_job_context(job) or "없음"}
-부족한 기술 목록: {', '.join(tech_by_name.keys())}"""
+[부족한 기술] {", ".join(gap_names)}
+[업무 연결 없음] {", ".join(unlisted) or "없음"}
+[지원자 보유 기술] {", ".join(o["name"] for o in profile.get("owned", [])) or "없음"}
+{depth_line(depth)}"""
+    try:
+        response = _generate_content(
+            model=MODEL, contents=prompt, config=types.GenerateContentConfig(system_instruction=ANCHOR_PROJECT_PROMPT)
+        )
+        return _check_anchor(_parse_learning_json(response.text or ""), gap_names, unlisted)
+    except Exception as e:
+        print(f"[공통 과제 생성 실패 — 과제 없이 진행] {type(e).__name__}: {e}")
+        return None
+
+
+def _anchor_text(anchor: Optional[dict]) -> str:
+    if not anchor:
+        return "없음(기술별로 공고 업무와 이어지는 작은 결과물을 정하세요)"
+    lines = [f"{anchor['title']} — {anchor['goal']}"]
+    for i, c in enumerate(anchor["components"], 1):
+        lines.append(f"  {i}. {c['name']} (기술: {', '.join(c['skills']) or '보유 기술'}) — {c['description']}")
+    return "\n".join(lines)
+
+
+def _learning_prompt(
+    job: Optional[dict],
+    tech_by_name: dict,
+    anchor: Optional[dict] = None,
+    levels: Optional[dict] = None,
+    profile: Optional[dict] = None,
+    unlisted: Optional[list] = None,
+    order: Optional[list] = None,
+    depth: str = "project",
+) -> str:
+    """4단계 입력 — 예전엔 기술 이름만 넘겨서 공고 문맥을 몰랐다(한화 가상화 공고의 HCI를 UX로 해석해 사용자
+    여정 지도·Figma 할 일을 만든 사례, 2026-10-25 점검). 직무명과 업무·자격 발췌에 더해(2026-11-07) 공통 과제·
+    기술별 출발 수준·지원자 프로필을 같이 넘긴다."""
+    job = job or {}
+    profile = profile or {}
+    names = order or list(tech_by_name.keys())
+    level_lines = "\n".join(f"- {n}: {(levels or {}).get(n, '입문')}" for n in names)
+    return f"""[목표 공고] {job.get("title") or ""}
+[공고 내용 발췌(주요 업무·자격 요건)]
+{_job_context(job) or "없음"}
+[부족한 기술] {', '.join(names)}
+[업무 연결 없음] {', '.join(unlisted or []) or "없음"}
+[공통 과제]
+{_anchor_text(anchor)}
+[기술별 출발 수준]
+{level_lines}
+[지원자 경력] {profile.get("career") or "알 수 없음"}
+[지원자 보유 기술] {', '.join(o["name"] for o in profile.get("owned", [])) or "없음"}
+[지원자 프로젝트]
+{profile.get("projects") or "없음"}
+{depth_line(depth)}"""
+
+
+# 할 일 하나의 최대 기간(2026-11-07) — 5~10일짜리 할 일은 캘린더에 같은 제목이 날마다 반복돼 그날 뭘 할지 안 보였다.
+MAX_TODO_DAYS = 2
+_DURATION_RE = re.compile(r"^\s*\((\d+)\s*(?:[~\-]\s*(\d+))?\s*(일|주)\)")
+
+
+def _todo_days(text: str) -> int:
+    """할 일 앞 기간 "(2일)"/"(2~3일)"/"(1주)" → 일수(범위면 큰 쪽, 주는 7일, 없으면 1일) — 프론트 parseDuration과 같은 규칙."""
+    m = _DURATION_RE.match(text or "")
+    if not m:
+        return 1
+    n = int(m.group(2) or m.group(1))
+    return n * 7 if m.group(3) == "주" else n
+
+
+LEARNING_DAILY_HOURS = 2.0  # 추천학습은 공부 시간을 따로 안 받아서 하루 2시간 기준(캘린더 넣기 기본값 20:00~22:00과 같음)
+
+
+# 할 일 하나의 최소 시간(시간) — 평가(eval/learning)에서 모델이 처음 배우는 기술도 "Java 기본 문법과 JVM 정리 2일(4시간)"처럼
+# 낙관적으로 잡아서(총 기간 46 → 26일) 바닥을 둔다. 우리가 정한 경험값(논문 근거 아님). 관련 기술을 알면(기초 생략) 낮게.
+MIN_TODO_HOURS = {"입문": {"학습": 3, "실습": 4, "과제": 4}, "기초 생략": {"학습": 2, "실습": 3, "과제": 3}}
+
+
+def _min_hours(stage: Optional[str], level: str) -> float:
+    floors = MIN_TODO_HOURS["기초 생략" if (level or "").startswith("기초 생략") else "입문"]
+    return next((h for key, h in floors.items() if key in (stage or "")), 0)
+
+
+def _apply_hours(item: dict, daily_hours: float = LEARNING_DAILY_HOURS, level: str = "입문") -> dict:
+    """내용 먼저, 기간은 그다음(2026-11-07 사용자 결정) — 할 일마다 모델이 추정한 hours(단계별 최소 시간 아래면 올림)를 하루 공부
+    시간으로 나눠 일수를 정하고 todo 앞에 "(N일)"을 붙인다(캘린더 배치가 이걸 읽음). hours가 없는 예전 형식은 그대로."""
+    stages = []
+    for stage in item.get("stages") or []:
+        if not isinstance(stage, dict):
+            continue
+        todos = []
+        for todo in stage.get("todos") or []:
+            if isinstance(todo, dict) and todo.get("hours") is not None:
+                try:
+                    hours = float(todo["hours"])
+                except (TypeError, ValueError):
+                    hours = 0
+                if hours > 0:
+                    hours = max(hours, _min_hours(stage.get("stage"), level))
+                    text = _DURATION_RE.sub("", str(todo.get("todo") or "")).strip()
+                    todo = {**todo, "todo": f"({max(1, math.ceil(round(hours / daily_hours, 2)))}일) {text}", "hours": hours}
+            todos.append(todo)
+        stages.append({**stage, "todos": todos})
+    return {**item, "stages": stages}
+
+
+def _todo_parts(todo) -> dict:
+    """할 일 한 개 → {"todo", "goal", "why", "output", "check"}. 예전 형식(문자열)도 받는다."""
+    if isinstance(todo, str):
+        return {"todo": todo.strip()}
+    if isinstance(todo, dict):
+        return {k: str(todo.get(k) or "").strip() for k in ("todo", "goal", "why", "output", "check")}
+    return {"todo": ""}
+
+
+def _todo_detail(parts: dict, resource: str = "") -> str:
+    """할 일 설명(learning_todo.detail) — 목표·이 공고에 필요한 이유·산출물·완료 기준(+ 검증된 자료 링크)."""
+    labels = (("goal", "목표"), ("why", "왜 필요한가"), ("output", "산출물"), ("check", "완료 기준"))
+    lines = [f"{label}: {parts[k]}" for k, label in labels if parts.get(k)]
+    if resource:
+        lines.append(f"자료: {resource}")
+    return "\n".join(lines)
+
+
+def _validate_plan(plan_items: list, gap_names: list, anchor: Optional[dict], depth: str = "project") -> list:
+    """5단계 ① 코드 검사 — 문제 목록(빈 목록이면 통과). 판정 LLM과 같이 다시 쓰기 피드백에 들어간다."""
+    problems = []
+    planned = {item.get("techName"): item for item in plan_items}
+    missing = [n for n in gap_names if n not in planned]
+    if missing:
+        problems.append(f"계획이 빠진 기술: {', '.join(missing)}")
+    in_anchor = {s for c in (anchor or {}).get("components", []) for s in c["skills"]}
+    for name, item in planned.items():
+        stages = item.get("stages") or []
+        todos = [_todo_parts(t) for s in stages for t in (s or {}).get("todos") or []]
+        vague = [t["todo"] for t in todos if not t.get("output") or not t.get("check")]
+        if vague:
+            problems.append(f"{name}: 산출물이나 완료 기준이 없는 할 일 — {', '.join(vague[:3])}")
+        too_long = [t["todo"] for t in todos if _todo_days(t["todo"]) > MAX_TODO_DAYS]
+        if too_long:
+            problems.append(f"{name}: {MAX_TODO_DAYS}일보다 긴 할 일(하루치로 나눌 것) — {', '.join(too_long[:3])}")
+        if depth_key(depth) != "basic" and name in in_anchor and not any("과제" in ((s or {}).get("stage") or "") for s in stages):
+            problems.append(f"{name}: 공통 과제에 들어가는 기술인데 '과제' 단계가 없음")
+    return problems
+
+
+def _judge_learning_plan(
+    job: Optional[dict], plan_items: list, levels: dict, anchor: Optional[dict], depth: str = "project"
+) -> Optional[dict]:
+    """5단계 ② 기준표 판정(LLM 1회) — {"job","level","concrete","feedback","passed"}. 판정이 실패하면 None(통과로 본다 —
+    판정 때문에 계획 자체를 못 만드는 일이 없게)."""
+    job = job or {}
+    prompt = f"""[목표 공고] {job.get("title") or ""}
+[공고 내용 발췌]
+{_job_context(job, 800) or "없음"}
+[부족한 기술] {", ".join(levels)}
+[공통 과제]
+{_anchor_text(anchor)}
+[기술별 출발 수준]
+{chr(10).join(f"- {n}: {lv}" for n, lv in levels.items())}
+{depth_line(depth)}
+[학습 계획]
+{json.dumps(plan_items, ensure_ascii=False)[:6000]}"""
+    try:
+        response = _generate_content(
+            model=MODEL, contents=prompt, config=types.GenerateContentConfig(system_instruction=LEARNING_JUDGE_PROMPT)
+        )
+        result = _parse_learning_json(response.text or "")
+        scores = {k: float(result.get(k)) for k in ("job", "level", "concrete", "time") if result.get(k) is not None}
+        if len(scores) < 3:
+            raise ValueError("판정 점수 누락")
+    except Exception as e:
+        print(f"[학습 계획 판정 실패 — 통과로 처리] {type(e).__name__}: {e}")
+        return None
+    return {
+        **scores,
+        "feedback": str(result.get("feedback") or "").strip(),
+        "passed": min(scores.values()) >= LEARNING_JUDGE_THRESHOLD,
+    }
+
+
+def _rewrite_plan(
+    prompt: str, plan_items: list, problems: list, judgement: Optional[dict], tech_by_name: dict, levels: Optional[dict] = None
+) -> list:
+    """5단계 ③ 다시 쓰기(LLM 1회) — 처음 계획 + 코드 검사 문제 + 판정 피드백을 붙여 한 번만 다시 쓴다. 실패하거나 결과가
+    비면 처음 계획을 그대로 쓴다."""
+    feedback = "\n".join([*problems, *([judgement["feedback"]] if judgement and judgement.get("feedback") else [])])
+    if judgement and judgement.get("time", 10) < LEARNING_JUDGE_THRESHOLD:
+        # 시간이 빠듯하다는 판정이면 할 일을 길게 늘리지 말고 나눠서 늘리게 — 늘려 쓰면 "2일 초과" 검사에 걸려 다시 쓴 계획이
+        # 버려져서, 판정이 빠듯하다고 해도 기간이 그대로였다(2026-11-07 평가 v2)
+        feedback += (
+            f"\n기간을 늘릴 때는 할 일 하나의 hours를 {MAX_TODO_DAYS * LEARNING_DAILY_HOURS:g}시간보다 크게 하지 말고, 하위 주제를 더 잘게"
+            " 나눠 할 일을 추가하세요(예: \"Java 기본 문법\" 하나 대신 \"변수·타입·조건문\", \"반복문·배열\", \"클래스·객체\" 각각)."
+        )
+    contents = f"""{prompt}
+
+[처음 계획]
+{json.dumps(plan_items, ensure_ascii=False)[:8000]}
+
+[검토 피드백 — 이 점을 고쳐서 전체 계획을 다시 쓰세요]
+{feedback}"""
+    try:
+        response = _generate_content(
+            model=MODEL, contents=contents, config=types.GenerateContentConfig(system_instruction=LEARNING_PLAN_SYSTEM_PROMPT)
+        )
+        rewritten = []
+        for item in _parse_learning_json(response.text or ""):
+            name = _match_plan_tech((item or {}).get("techName"), tech_by_name)
+            if name and name not in {p["techName"] for p in rewritten}:
+                rewritten.append(_apply_hours({**item, "techName": name}, level=(levels or {}).get(name, "입문")))
+        return rewritten or plan_items
+    except Exception as e:
+        print(f"[학습 계획 다시 쓰기 실패 — 처음 계획 사용] {type(e).__name__}: {e}")
+        return plan_items
+
+
+def _review_plan(prompt, job, plan_items, gap_names, levels, anchor, tech_by_name, depth: str = "project") -> tuple:
+    """5단계 전체 — (최종 계획, 검토 기록). 코드 검사에 문제가 있거나 판정이 기준 미만이면 한 번 다시 쓴다."""
+    problems = _validate_plan(plan_items, gap_names, anchor, depth)
+    judgement = _judge_learning_plan(job, plan_items, levels, anchor, depth)
+    needs_rewrite = bool(problems) or (judgement is not None and not judgement["passed"])
+    review = {"problems": problems, "judgement": judgement, "rewritten": False}
+    if needs_rewrite and plan_items:
+        rewritten = _rewrite_plan(prompt, plan_items, problems, judgement, tech_by_name, levels)
+        # 다시 쓴 계획도 코드 검사를 한 번 더 — 실제 생성 확인(FinOps 공고)에서 다시 쓰다가 기술 몇 개의 "과제" 단계가
+        # 빠졌다. 검사 문제가 처음보다 많아지면 다시 쓴 계획을 버리고 처음 계획을 쓴다.
+        if rewritten is not plan_items:
+            # 다시 쓰다가 빠뜨린 기술은 처음 계획에서 그대로 채운다 — 평가(ML 공고)에서 Spring Framework가 통째로 빠졌는데,
+            # 다른 문제가 줄어서 다시 쓴 계획이 채택된 일이 있었다(2026-11-07 v2)
+            have = {it["techName"] for it in rewritten}
+            rewritten = rewritten + [it for it in plan_items if it["techName"] not in have]
+            after = _validate_plan(rewritten, gap_names, anchor, depth)
+            review["problems_after"] = after
+            if len(after) <= len(problems):
+                review["rewritten"] = True
+                plan_items = rewritten
+    print(f"[학습 계획 검토] 문제 {len(problems)}개, 판정 {judgement and {k: v for k, v in judgement.items() if k in ('job', 'level', 'concrete', 'time')}}, 다시 씀 {review['rewritten']}")
+    return plan_items, review
+
+
+def _anchor_row(uid: str, job_id: int, anchor: Optional[dict]) -> list[dict]:
+    """공통 과제 → learning_todo 한 줄(category='project', stage='공통 과제'). 구성요소는 detail에."""
+    if not anchor:
+        return []
+    head = [f"목표 깊이: {LEARNING_DEPTHS[depth_key(anchor.get('depth'))][0]}"]
+    if anchor.get("outcome"):
+        head.append(f"이 계획을 마치면: {anchor['outcome']}")
+    if anchor.get("beyond"):
+        head.append(f"실무 수준까지 더 필요한 것: {anchor['beyond']}")
+    detail = "\n".join(
+        [*head, anchor["goal"], *[f"{i}. {c['name']} — {c['description']}" for i, c in enumerate(anchor["components"], 1)]]
+    ).strip()
+    return [
+        {
+            "user_id": uid,
+            "job_id": job_id,
+            "tech_id": None,
+            "category": "project",
+            "stage": "공통 과제",
+            "content": anchor["title"],
+            "detail": detail,
+            "step_order": 0,
+            "is_completed": False,
+        }
+    ]
 
 
 def _plan_rows(uid: str, job_id: int, tech_by_name: dict, plan_items: list, start_order: int = 1) -> list[dict]:
     rows = []
     step_order = start_order
     for item in plan_items:
-        tech_id = tech_by_name.get(_match_plan_tech((item or {}).get("techName"), tech_by_name))
+        name = _match_plan_tech((item or {}).get("techName"), tech_by_name)
+        tech_id = tech_by_name.get(name)
         if not tech_id:
             continue  # 목록에 없는 기술(_match_plan_tech로도 못 찾은 이름)은 건너뜀
+        resource = LEARNING_RESOURCES.get(name, "")
         for stage_item in item.get("stages") or []:
             stage = ((stage_item or {}).get("stage") or "").strip() or None
-            for todo_text in (stage_item or {}).get("todos") or []:
+            for todo in (stage_item or {}).get("todos") or []:
+                parts = _todo_parts(todo)
+                if not parts["todo"]:
+                    continue
+                detail = _todo_detail(parts, resource)
+                resource = ""  # 자료 링크는 기술마다 첫 할 일에만
                 rows.append(
                     {
                         "user_id": uid,
@@ -1294,7 +1876,8 @@ def _plan_rows(uid: str, job_id: int, tech_by_name: dict, plan_items: list, star
                         "tech_id": tech_id,
                         "category": "tech",
                         "stage": stage,
-                        "content": todo_text,
+                        "content": parts["todo"],
+                        "detail": detail or None,  # 여러 줄을 한 번에 넣을 땐 모든 줄의 칸이 같아야 해서 빈 값도 넣는다
                         "step_order": step_order,
                         "is_completed": False,
                     }
@@ -1319,6 +1902,7 @@ def _suggestion_rows(uid: str, job_id: int, suggestions: Optional[dict], start_o
                     "category": category,
                     "stage": None,
                     "content": text,
+                    "detail": None,
                     "step_order": step_order,
                     "is_completed": False,
                 }
@@ -1332,7 +1916,17 @@ def _save_learning(uid: str, job_id: int, rows: list[dict], tech_by_name: dict) 
     _db().table("learning_todo").delete().eq("user_id", uid).eq("job_id", job_id).execute()
     if not rows:
         return []
-    inserted = _db().table("learning_todo").insert(rows).execute().data or []
+    try:
+        inserted = _db().table("learning_todo").insert(rows).execute().data or []
+    except Exception as e:
+        # 29번(learning_todo.detail)이 없는 DB — 설명 없이 저장(chat.py _insert_learning_todos와 같은 대처)
+        if "detail" not in str(e):
+            raise
+        print("[learning_todo.detail 칸 없음 — 할 일 설명 없이 저장] docs/supabase_schema.sql 29번 확인")
+        inserted = (
+            _db().table("learning_todo").insert([{k: v for k, v in r.items() if k != "detail"} for r in rows]).execute().data
+            or []
+        )
     name_by_tech_id = {tid: name for name, tid in tech_by_name.items()}
     todos = [
         {
@@ -1342,6 +1936,7 @@ def _save_learning(uid: str, job_id: int, rows: list[dict], tech_by_name: dict) 
             "category": row["category"],
             "stage": row.get("stage"),
             "content": row["content"],
+            "detail": row.get("detail") or "",
             "stepOrder": row["step_order"],
             "isCompleted": row["is_completed"],
         }
@@ -1351,38 +1946,85 @@ def _save_learning(uid: str, job_id: int, rows: list[dict], tech_by_name: dict) 
     return todos
 
 
-def generate_learning_plan(uid: str, job_id: int) -> dict:
-    """한 번에 받는 버전(POST /api/roadmap/learning). 부족한 기술마다 학습 할 일(category='tech')을,
-    그리고 회사가 중시하는 가치(acceptedprofile)에 근거해 자격증/프로젝트 아이디어(category=
-    'certificate'/'project')를 만든다. "무엇이 부족한지"는 비교분석의 역할이고 여기는 "어떻게
-    준비할지"만 맡아서, 비교분석을 먼저 돌려야 의미가 있다."""
+def _plan_context(uid: str, job: Optional[dict], tech_by_name: dict, depth: str = "project") -> dict:
+    """0~3단계 — 프로필, 업무 연결 없는 기술, 공통 과제(LLM), 출발 수준, 순서, 그리고 4단계에 넘길 프롬프트."""
+    depth = depth_key(depth)
+    gap_names = list(tech_by_name)
+    profile = _learner_profile(uid)
+    unlisted = _unlisted_in_job(gap_names, job or {})
+    anchor = _generate_anchor_project(job, gap_names, unlisted, profile, depth=depth)
+    if anchor:
+        anchor["depth"] = depth
+    levels = _start_levels(gap_names, profile["owned"])
+    order = _order_techs(gap_names, anchor)
+    return {
+        "gap_names": order,
+        "anchor": anchor,
+        "levels": levels,
+        "depth": depth,
+        "prompt": _learning_prompt(job, tech_by_name, anchor, levels, profile, unlisted, order, depth),
+    }
+
+
+def _accept_plan_item(item, tech_by_name: dict, plan_items: list, levels: Optional[dict] = None) -> Optional[dict]:
+    """모델이 쓴 기술 계획 하나를 목록 이름으로 맞춰 받는다("Linux/UNIX" → "Linux"). 이미 받은 기술이면 None."""
+    name = _match_plan_tech((item or {}).get("techName"), tech_by_name)
+    if not name or name in {p["techName"] for p in plan_items}:
+        return None
+    item = _apply_hours({**item, "techName": name}, level=(levels or {}).get(name, "입문"))
+    plan_items.append(item)
+    return item
+
+
+def _sort_plan(plan_items: list, order: list) -> list:
+    """저장 순서(=캘린더 배치 순서)를 3단계에서 정한 순서로 — 모델이 다른 순서로 써도 코드가 맞춘다."""
+    return sorted(plan_items, key=lambda it: order.index(it["techName"]) if it["techName"] in order else len(order))
+
+
+def _tech_event(item: dict) -> dict:
+    """화면용 이벤트 — 스트리밍 중엔 할 일 제목만 보여준다(설명은 저장 뒤 "done"에서). 이벤트 모양은 예전과 같다."""
+    stages = [
+        {"stage": (s or {}).get("stage"), "todos": [_todo_parts(t)["todo"] for t in (s or {}).get("todos") or []]}
+        for s in item.get("stages") or []
+    ]
+    return {"type": "tech", "techName": item["techName"], "stages": stages}
+
+
+def generate_learning_plan(uid: str, job_id: int, depth: str = "project") -> dict:
+    """한 번에 받는 버전(POST /api/roadmap/learning). 과제 중심 단계형 학습 계획(공통 과제 + 기술별 단계 할 일, 할 일마다
+    목표·근거·산출물·완료 기준)과, 회사가 중시하는 가치(acceptedprofile)에 근거한 자격증/프로젝트 아이디어(category=
+    'certificate'/'project')를 만든다. "무엇이 부족한지"는 비교분석의 역할이고 여기는 "어떻게 준비할지"만 맡아서,
+    비교분석을 먼저 돌려야 의미가 있다."""
     tech_by_name, job, accepted_profile = _learning_inputs(uid, job_id)
 
     # 둘 다 만들 재료가 없으면 Gemini를 부르지 않고 바로 빈 목록(토큰도 아낌).
     if not tech_by_name and not accepted_profile:
         return {"todos": _save_learning(uid, job_id, [], tech_by_name)}
 
-    # 기술별 학습 계획과 자격증/프로젝트 제안은 서로의 결과가 필요 없어서 Gemini를 동시에 부른다
+    # 자격증/프로젝트 제안은 학습 계획과 서로의 결과가 필요 없어서 먼저 띄워 두고 동시에 진행한다
     # (2026-10-24 속도 개선 — 예전엔 차례로 불러서 두 응답 시간이 더해졌다: 약 3.1초 + 1.2초).
-    with ThreadPoolExecutor(max_workers=2) as pool:
-        plan_future = (
-            pool.submit(
-                _generate_content,
-                model=MODEL,
-                contents=_learning_prompt(job, tech_by_name),
-                config=types.GenerateContentConfig(system_instruction=LEARNING_PLAN_SYSTEM_PROMPT),
-            )
-            if tech_by_name
-            else None
-        )
+    with ThreadPoolExecutor(max_workers=1) as pool:
         suggestions_future = (
             pool.submit(_generate_cert_project_suggestions, job, accepted_profile) if accepted_profile else None
         )
-        plan_response = plan_future.result() if plan_future else None
+        ctx = _plan_context(uid, job, tech_by_name, depth) if tech_by_name else None
+        plan_items: list[dict] = []
+        if ctx:
+            plan_response = _generate_content(
+                model=MODEL,
+                contents=ctx["prompt"],
+                config=types.GenerateContentConfig(system_instruction=LEARNING_PLAN_SYSTEM_PROMPT),
+            )
+            for item in _parse_learning_json(plan_response.text or ""):
+                _accept_plan_item(item, tech_by_name, plan_items, ctx["levels"])
+            plan_items, _review = _review_plan(
+                ctx["prompt"], job, plan_items, ctx["gap_names"], ctx["levels"], ctx["anchor"], tech_by_name, ctx["depth"]
+            )
+            plan_items = _sort_plan(plan_items, ctx["gap_names"])
         suggestions = suggestions_future.result() if suggestions_future else None
 
-    plan_items = _parse_learning_json(plan_response.text or "") if plan_response is not None else []
-    rows = _plan_rows(uid, job_id, tech_by_name, plan_items)
+    rows = _anchor_row(uid, job_id, ctx and ctx["anchor"])
+    rows += _plan_rows(uid, job_id, tech_by_name, plan_items)
     rows += _suggestion_rows(uid, job_id, suggestions, len(rows) + 1)
     return {"todos": _save_learning(uid, job_id, rows, tech_by_name)}
 
@@ -1438,14 +2080,16 @@ class _JsonLineReader:
         return items
 
 
-def _learning_events(uid: str, job_id: int) -> Iterator[dict]:
+def _learning_events(uid: str, job_id: int, depth: str = "project") -> Iterator[dict]:
     """추천학습 스트리밍(POST /api/roadmap/learning/stream)용 이벤트 생성기.
 
-        {"type": "tech", "techName": "...", "stages": [...]}   → 기술 하나의 학습 계획이 완성될 때마다
+        {"type": "status", "message": "..."}                   → 지금 하는 단계(공통 과제 정하기, 검토 중 등)
+        {"type": "tech", "techName": "...", "stages": [...]}   → 기술 하나의 학습 계획이 완성될 때마다(할 일 제목만)
         {"type": "suggestions", "certificates": [...], "projects": [...]}  → 자격증/프로젝트 제안(동시 생성)
-        {"type": "done", "todos": [...]}  → DB 저장까지 끝난 최종 목록(완료 체크용 id 포함)
+        {"type": "done", "todos": [...]}  → 검토·저장까지 끝난 최종 목록(완료 체크용 id, 할 일 설명 포함)
 
-    10초 넘게 걸리던 화면이 첫 기술부터 몇 초 만에 채워지기 시작한다(2026-10-24)."""
+    10초 넘게 걸리던 화면이 첫 기술부터 몇 초 만에 채워지기 시작한다(2026-10-24). 2026-11-07부터 앞에 공통 과제 정하기,
+    뒤에 검토(판정·필요하면 다시 쓰기)가 붙어서, 검토 뒤 계획이 바뀌면 "done"의 목록이 스트리밍 중 보인 것을 대신한다."""
     tech_by_name, job, accepted_profile = _learning_inputs(uid, job_id)
     if not tech_by_name and not accepted_profile:
         yield {"type": "done", "todos": _save_learning(uid, job_id, [], tech_by_name)}
@@ -1453,6 +2097,7 @@ def _learning_events(uid: str, job_id: int) -> Iterator[dict]:
 
     plan_items: list[dict] = []
     suggestions = None
+    ctx = None
     pool = ThreadPoolExecutor(max_workers=1)
     suggestions_future = (
         pool.submit(_generate_cert_project_suggestions, job, accepted_profile) if accepted_profile else None
@@ -1461,51 +2106,52 @@ def _learning_events(uid: str, job_id: int) -> Iterator[dict]:
     def suggestions_event(result):
         return {"type": "suggestions", "certificates": result["certificates"], "projects": result["projects"]}
 
-    def accept(item):
-        name = _match_plan_tech(item.get("techName"), tech_by_name)
-        if name and name not in {p["techName"] for p in plan_items}:
-            item = {**item, "techName": name}  # "Linux/UNIX" → "Linux": 화면 묶음·저장 모두 목록 이름 기준
-            plan_items.append(item)
-            return {"type": "tech", "techName": name, "stages": item.get("stages") or []}
-        return None
-
     try:
         if tech_by_name:
+            yield {"type": "status", "message": "공고 업무에 맞춘 공통 과제를 정하고 있어요"}
+            ctx = _plan_context(uid, job, tech_by_name, depth)
+            yield {"type": "status", "message": "기술별 학습 계획을 만들고 있어요"}
             reader = _JsonLineReader()
             full_text = []
             for delta in _stream_content(
                 model=MODEL,
-                contents=_learning_prompt(job, tech_by_name),
+                contents=ctx["prompt"],
                 config=types.GenerateContentConfig(system_instruction=LEARNING_PLAN_STREAM_PROMPT),
             ):
                 full_text.append(delta)
                 for item in reader.feed(delta):
-                    event = accept(item)
-                    if event:
-                        yield event
+                    accepted = _accept_plan_item(item, tech_by_name, plan_items, ctx["levels"])
+                    if accepted:
+                        yield _tech_event(accepted)
                 if suggestions_future and suggestions is None and suggestions_future.done():
                     suggestions = suggestions_future.result()
                     yield suggestions_event(suggestions)
             for item in reader.finish():
-                event = accept(item)
-                if event:
-                    yield event
+                accepted = _accept_plan_item(item, tech_by_name, plan_items, ctx["levels"])
+                if accepted:
+                    yield _tech_event(accepted)
             if not plan_items and full_text:
                 # 모델이 형식을 무시하고 여러 줄짜리 배열로 썼으면 끝에서 통째로 한 번 더 읽어본다.
                 try:
                     for item in _parse_learning_json("".join(full_text)):
-                        event = accept(item or {})
-                        if event:
-                            yield event
+                        accepted = _accept_plan_item(item or {}, tech_by_name, plan_items, ctx["levels"])
+                        if accepted:
+                            yield _tech_event(accepted)
                 except ValueError:
                     pass
+            yield {"type": "status", "message": "계획이 공고·내 수준에 맞는지 검토하고 있어요"}
+            plan_items, _review = _review_plan(
+                ctx["prompt"], job, plan_items, ctx["gap_names"], ctx["levels"], ctx["anchor"], tech_by_name, ctx["depth"]
+            )
+            plan_items = _sort_plan(plan_items, ctx["gap_names"])
         if suggestions_future and suggestions is None:
             suggestions = suggestions_future.result()
             yield suggestions_event(suggestions)
     finally:
         pool.shutdown(wait=False)
 
-    rows = _plan_rows(uid, job_id, tech_by_name, plan_items)
+    rows = _anchor_row(uid, job_id, ctx and ctx["anchor"])
+    rows += _plan_rows(uid, job_id, tech_by_name, plan_items)
     rows += _suggestion_rows(uid, job_id, suggestions, len(rows) + 1)
     yield {"type": "done", "todos": _save_learning(uid, job_id, rows, tech_by_name)}
 
@@ -1530,6 +2176,8 @@ class RoadmapRequest(BaseModel):
     resume_id: Optional[int] = None
     # True면 입력이 같아도 저장된 결과를 재사용하지 않고 새로 분석("다시 분석하기" 버튼).
     force: bool = False
+    # 추천학습 목표 깊이 — "basic"(맛보기) / "project"(과제 완성, 기본) / "job"(실무 대비). 비교분석엔 안 쓴다.
+    depth: Optional[str] = None
 
 
 class RoadmapStep(BaseModel):
@@ -1586,7 +2234,7 @@ class LearningPlanResponse(BaseModel):
 def learning_endpoint(req: RoadmapRequest, authorization: Optional[str] = Header(None)) -> LearningPlanResponse:
     try:
         uid = _verify_user(authorization)
-        result = generate_learning_plan(uid, req.job_id)
+        result = generate_learning_plan(uid, req.job_id, req.depth or "project")
     except HTTPException:
         raise
     except Exception as e:
@@ -1638,7 +2286,7 @@ def roadmap_stream_endpoint(req: RoadmapRequest, authorization: Optional[str] = 
 def learning_stream_endpoint(req: RoadmapRequest, authorization: Optional[str] = Header(None)) -> StreamingResponse:
     uid = _verify_user(authorization)
     return _ndjson_response(
-        lambda: _learning_events(uid, req.job_id),
+        lambda: _learning_events(uid, req.job_id, req.depth or "project"),
         "학습 계획 생성에 실패했어요. 잠시 후 다시 시도해주세요.",
         "추천학습 스트리밍",
     )

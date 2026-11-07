@@ -69,6 +69,12 @@ EMBED_DIM = 1024
 # "소 키우는 일"에 "자산관리 팀장"이 0.684로 1위였다(맞는 공고가 거의 없는 질문). 그런 건 키워드 결과와 합칠 때 순위로 밀린다.
 VECTOR_MIN_SIMILARITY = 0.65
 RRF_K = 60  # 키워드·벡터 두 순위를 합칠 때(Reciprocal Rank Fusion) 쓰는 표준 상수
+# 합칠 때 벡터 쪽 가중치(2026-11-06 평가 후 1 → 2). 키워드 결과는 관련도순이 아니라 최신순이라, 같은 비중으로 합치면 제목에
+# 단어만 걸린 무관한 공고("게임 클라이언트" → "게임 마케터")가 위로 섞였다. 질의 30개 사람·AI 채점으로 딱 맞는 공고 비율(상위 5개)
+# 74.7% → 88.0%(질의별 13승 2패, 부호검정 p=0.007). 벡터 단독·키워드 후보 재정렬과 결과가 같아서 구조를 덜 바꾸는 이 방식을 골랐다.
+# 근거·한계: eval/retrieval/README.md, docs/research/관련연구_및_평가설계.md (Bruch et al. 2023: 합칠 때 비중 조절이 중요)
+KEYWORD_WEIGHT = 1.0
+VECTOR_WEIGHT = 2.0
 
 # search_jobs(keywords, career, location)는 Gemini가 함수 시그니처를 그대로 보고 호출하는
 # 함수라 uid 같은 추가 인자를 몰래 끼워 넣을 수 없다(Gemini가 그 인자까지 채우려고 시도해서
@@ -595,13 +601,15 @@ def _vector_job_ids(query: str, career: str, locations: list, limit: int) -> lis
     return [row["id"] for row in rows if row["similarity"] >= VECTOR_MIN_SIMILARITY]
 
 
-def _rrf_merge(*rankings: list) -> list:
+def _rrf_merge(*rankings: list, weights: Optional[tuple] = None) -> list:
     """여러 순위 목록을 Reciprocal Rank Fusion으로 합친다 — 양쪽에 다 나온 공고가 위로 오고, 점수가 같으면 먼저
-    나온 목록(키워드 결과) 순서를 따른다. 키워드 결과(최신순)와 벡터 결과(유사도)는 점수 척도가 달라서 순위만 쓴다."""
+    나온 목록(키워드 결과) 순서를 따른다. 키워드 결과(최신순)와 벡터 결과(유사도)는 점수 척도가 달라서 순위만 쓴다.
+    weights를 주면 목록마다 weight/(k+순위)로 비중을 다르게 준다(가중 RRF)."""
+    weights = weights or (1.0,) * len(rankings)
     scores: dict = {}
-    for ids in rankings:
+    for ids, weight in zip(rankings, weights):
         for rank, job_id in enumerate(ids):
-            scores[job_id] = scores.get(job_id, 0.0) + 1 / (RRF_K + rank + 1)
+            scores[job_id] = scores.get(job_id, 0.0) + weight / (RRF_K + rank + 1)
     return sorted(scores, key=lambda job_id: -scores[job_id])
 
 
@@ -646,7 +654,9 @@ def search_jobs(
     missing = [job_id for job_id in vector_ids if job_id not in by_id]
     if missing:
         by_id.update({row["id"]: row for row in _fetch_jobs(missing)})
-    order = _rrf_merge([row["id"] for row in keyword_rows], vector_ids)[:MAX_JOBS]
+    order = _rrf_merge(
+        [row["id"] for row in keyword_rows], vector_ids, weights=(KEYWORD_WEIGHT, VECTOR_WEIGHT)
+    )[:MAX_JOBS]
     rows = [by_id[job_id] for job_id in order if job_id in by_id]
 
     my_tech_names = _request_ctx.get().get("userTechNames", set())
@@ -987,34 +997,163 @@ def analyze_role_requirements(role: str, keywords: list[str], query: str = "") -
 # ---------------------------------------------------------------------------
 MAX_STUDY_ITEMS = 8
 
+# 목표 깊이(2026-11-07, 사용자 결정) — 사람 채점에서 "Java를 저렇게 빨리 다 공부할 수 있나? 실전으로 딥하게 가면 빡세지 않나"는 지적.
+# 계획이 어디까지 가는지(입문·과제·실무)를 밝히지 않아 '다 배운다'처럼 보였다. 사용자가 깊이를 고르고, 계획마다 "마치면 할 수 있는 것"과
+# "실무 수준까지 더 필요한 것"을 같이 보여준다.
+LEARNING_DEPTHS = {
+    "basic": ("맛보기", "핵심 개념과 작은 실습까지만 — 면접에서 개념을 설명하고 간단한 예제를 직접 돌려 볼 수 있는 수준. 과제(미니 프로젝트) 단계는 할 일 1개로 짧게."),
+    "project": ("과제 완성", "공고를 본뜬 작은 과제 하나를 직접 완성해 보는 수준(입문 + 실제 적용)."),
+    "job": ("실무 대비", "과제를 완성한 뒤 실무에서 쓰는 깊이까지 — 하위 주제마다 테스트 코드, 예외·오류 처리, 성능·보안 고려, 배포·모니터링,"
+            " 코드 정리 같은 심화 할 일을 더하세요."),
+}
+
+
+def depth_key(depth) -> str:
+    return depth if depth in LEARNING_DEPTHS else "project"
+
+
+def depth_line(depth) -> str:
+    label, rule = LEARNING_DEPTHS[depth_key(depth)]
+    return f"[목표 깊이] {label} — {rule}"
+
+
+
 STUDY_PLAN_SYSTEM_PROMPT = """당신은 Future Drive의 취업 컨설턴트 전문가입니다. 목표 직무를 준비하는 사용자가 고른 항목(기술·자격증)마다
 공부 계획을 강의 계획서처럼 단계별로 세우세요.
 
-- 기술은 "학습"(핵심 개념) → "실습"(직접 연습) → "미니 프로젝트"(작은 결과물) 순서로 2~3단계, 단계마다 할 일 1~3개.
-- 자격증은 "개념 정리"(출제 범위 공부) → "기출 풀이"(기출문제 풀고 오답 정리) → "마무리"(모의고사·약점 복습) 순서로 3단계, 단계마다 할 일 1~2개.
+- 기간을 먼저 정하지 말고, 내용부터 세우세요. 이 항목을 [목표 직무]·[목표 공고]에 쓸 수준으로 익히는 데 필요한 것을
+  빠짐없이 단계별 할 일로 쓰고, 할 일마다 실제로 드는 시간을 hours(시간 단위 숫자)로 추정하세요. 기간(며칠)은 그 시간과
+  [공부 시간]으로 프로그램이 계산합니다 — todo 문장에 "(3일)" 같은 기간 표시는 쓰지 마세요.
+- 기술은 "학습"(핵심 개념) → "실습"(직접 연습) → "미니 프로젝트"(작은 결과물) 순서로 2~3단계.
+- 자격증은 "개념 정리"(출제 범위 공부) → "기출 풀이"(기출문제 풀고 오답 정리) → "마무리"(모의고사·약점 복습) 순서로 3단계.
   실기 시험이 따로 있는 자격증이면 "실기 대비" 단계를 하나 더 써도 됩니다.
-- 각 할 일 맨 앞에 소요 기간을 "(3일)"처럼 괄호로 붙이세요. 하루 공부 시간은 [공부 시간]입니다.
-- [공부할 수 있는 날]이 적힌 항목은 할 일 기간을 모두 더한 값이 그 일수를 넘지 않게 하세요 — 시험 전에 끝나야 합니다.
+- 할 일 하나는 한두 번 앉아서 끝낼 수 있는 크기로 쪼개세요(hours가 하루 공부 시간의 2배를 넘으면 나누세요). 할 일 개수에 제한은
+  없습니다 — 필요한 만큼 쓰세요. 예: "EC2 서버 구축" 하나 대신 "EC2 인스턴스 만들고 SSH로 접속하기"(2시간), "보안 그룹에서
+  필요한 포트만 열기"(1시간), "서버에 FastAPI 설치하고 hello API 띄우기"(3시간)처럼. 미니 프로젝트도 "구조 설계와 폴더 만들기" →
+  "핵심 기능 1 만들기" → "기능 2 붙이기" → "배포" → "결과 정리"처럼 나누세요.
+- 내용을 빠뜨리지 않게, 먼저 이 항목에서 [목표 공고](없으면 [목표 직무]) 업무에 실제로 쓰이는 하위 주제를 빠짐없이 떠올리고
+  (기술이면 보통 6~12개 — 예: AWS면 IAM·VPC·EC2·S3·RDS·Lambda·API Gateway·모니터링·비용 관리 중 업무에 필요한 것),
+  하위 주제마다 "이해하기" 할 일과 "직접 해 보기" 할 일을 쓰세요. 자격증이면 출제 과목·영역마다 개념 정리와 문제 풀이를 쓰세요.
+- hours는 [지원자 수준]에서 처음 해 보는 사람이 실제로 걸리는 시간으로 넉넉히 잡으세요(검색·오류 해결 시간 포함).
+  기준: 개념 하나 이해하고 정리 2~3시간, 설정·실습 하나 3~4시간, 프로젝트 기능 하나 4~8시간(나눠서), 기출 1회분 풀고 오답 정리 3~4시간.
+- 할 일 문장은 그날 할 구체적인 동작과 남는 결과물로 쓰세요. "개념 정리", "아키텍처 학습"처럼 뭉뚱그리지 말고
+  "EC2·S3·RDS·Lambda 차이를 표 1장으로 정리하기"처럼 쓰세요.
+- [공부할 수 있는 날]이 적힌 항목은 시험 전에 끝나야 합니다. hours 합이 (공부할 수 있는 날 × 하루 공부 시간)을 넘으면
+  덜 중요한 할 일을 빼세요(시간을 줄여 적지 마세요).
 - 시험 과목명·출제 범위는 확실할 때만 쓰고, 확실하지 않으면 "출제 기준 확인 후 과목별 개념 정리"처럼 일반적으로 쓰세요.
   특정 교재·강의 이름은 지어내지 마세요. 시험 날짜는 쓰지 마세요(날짜는 따로 넣습니다).
 - 각 할 일(todo)은 20~45자 정도의 짧은 한 문장으로, 끝나면 무언가 만들어지거나 확인할 수 있는 작업으로 쓰세요.
 - 할 일마다 detail에 50~120자로 자세한 설명을 쓰세요: 무엇을 어떤 순서로 하는지, 끝나면 무엇이 남거나 어떻게 확인하는지.
+- [목표 깊이]에 맞추세요. 맛보기면 미니 프로젝트를 짧게, 실무 대비면 하위 주제마다 테스트·예외 처리·성능·배포 같은 심화 할 일을 더하세요.
 - 항목마다 overview에 2~3문장으로 계획 설명을 쓰세요: 이 항목이 목표에 왜 필요한지, 계획이 어떤 흐름으로 가는지.
+- 항목마다 outcome에 [목표 깊이]까지 이 계획을 마치면 실제로 할 수 있게 되는 것을 1~2문장으로 쓰세요(과장하지 말고, 입문이면 입문이라고).
+  beyond에 [목표 직무]·[목표 공고]가 요구하는 실무 수준까지 이 계획 뒤에 더 필요한 것을 1~2문장으로 쓰세요.
   [목표 공고]가 주어지면 그 공고의 업무·자격 요건과 연결해서 쓰되, 공고에 없는 내용을 지어내지 마세요.
 - name에는 [고른 항목]의 이름을 글자 그대로, 항목 하나당 계획 하나씩 쓰세요.
 - 반드시 아래 JSON 형식으로만 답하세요 — 다른 설명이나 마크다운 코드 블록 표시 없이 JSON만 출력하세요.
 
-[{"name": "항목 이름", "overview": "계획 설명", "stages": [{"stage": "학습", "todos": [{"todo": "(2일) 할 일1", "detail": "자세한 설명"}, ...]}, ...]}, ...]"""
+[{"name": "항목 이름", "overview": "계획 설명", "outcome": "마치면 할 수 있는 것", "beyond": "실무 수준까지 더 필요한 것", "stages": [{"stage": "학습", "todos": [{"todo": "할 일1", "hours": 2, "detail": "자세한 설명"}, ...]}, ...]}, ...]"""
 
-# 모델이 어떤 항목을 빠뜨렸을 때 넣는 기본 할 일 — 고른 항목이 계획에서 조용히 사라지지 않게
+# 모델이 어떤 항목을 빠뜨렸을 때 넣는 기본 할 일 — 고른 항목이 계획에서 조용히 사라지지 않게.
+# 하루 분량(최대 2일)으로(2026-11-07 — 할 일 하나가 5~10일이라 캘린더에 같은 제목이 날마다 반복돼 막막했다)
 _FALLBACK_TODOS = {
-    "tech": [("학습", "(2일) {name} 공식 문서로 핵심 개념 정리하기"), ("실습", "(3일) {name}로 작은 예제 직접 만들어 보기")],
+    "tech": [
+        ("학습", "(1일) {name} 공식 문서의 시작 가이드 따라 하기"),
+        ("학습", "(1일) {name} 핵심 개념 5가지를 노트 1장으로 정리하기"),
+        ("실습", "(2일) {name}로 작은 예제 하나 직접 만들어 보기"),
+    ],
     "cert": [
-        ("개념 정리", "(7일) {name} 출제 기준 확인 후 과목별 개념 정리하기"),
-        ("기출 풀이", "(5일) {name} 기출문제 풀고 오답 노트 만들기"),
-        ("마무리", "(2일) {name} 모의고사로 약점 과목 복습하기"),
+        ("개념 정리", "(1일) {name} 출제 기준 확인하고 과목별 목차 만들기"),
+        ("개념 정리", "(2일) {name} 1과목 핵심 개념 정리하기"),
+        ("개념 정리", "(2일) {name} 나머지 과목 핵심 개념 정리하기"),
+        ("기출 풀이", "(2일) {name} 최근 기출 1회분 풀고 오답 노트 만들기"),
+        ("기출 풀이", "(2일) {name} 기출 1회분 더 풀고 틀린 유형 정리하기"),
+        ("마무리", "(1일) {name} 모의고사로 약점 과목 복습하기"),
     ],
 }
+
+# 할 일 하나의 최대 기간 — 넘으면 하루치로 나눠 다시 쓰게 한다(roadmap.py MAX_TODO_DAYS와 같은 값)
+MAX_TODO_DAYS = 2
+_DURATION_RE = re.compile(r"^\s*\((\d+)\s*(?:[~\-]\s*(\d+))?\s*(일|주)\)")
+
+
+def todo_days(text: str) -> int:
+    """할 일 앞 기간 "(2일)"/"(2~3일)"/"(1주)" → 일수(범위면 큰 쪽, 주는 7일, 없으면 1일) — 프론트 learningSchedule.js parseDuration과 같은 규칙."""
+    m = _DURATION_RE.match(text or "")
+    if not m:
+        return 1
+    n = int(m.group(2) or m.group(1))
+    return n * 7 if m.group(3) == "주" else n
+
+
+DEFAULT_DAILY_HOURS = 2.0  # 끝 시간을 안 정했을 때 하루 공부 시간으로 볼 값
+
+
+def daily_study_hours(start_time: str, end_time: Optional[str]) -> float:
+    """하루 공부 시간(시간) — "20:00"~"22:00" → 2.0. 끝 시간이 없거나 이상하면 DEFAULT_DAILY_HOURS."""
+    try:
+        sh, sm = (int(x) for x in start_time.split(":")[:2])
+        eh, em = (int(x) for x in (end_time or "").split(":")[:2])
+    except (ValueError, AttributeError):
+        return DEFAULT_DAILY_HOURS
+    minutes = (eh * 60 + em) - (sh * 60 + sm)
+    return round(minutes / 60, 2) if minutes > 0 else DEFAULT_DAILY_HOURS
+
+
+# 할 일 하나의 최소 시간(처음 배우는 학생 기준) — 모델이 "Java 기본 문법과 JVM 정리 4시간"처럼 낙관적으로 잡아서(2026-11-07
+# eval/learning 평가) 단계별 바닥을 둔다. 우리가 정한 경험값(논문 근거 아님), roadmap.py MIN_TODO_HOURS["입문"]과 같은 값.
+STUDY_MIN_HOURS = {"학습": 3, "실습": 4, "미니 프로젝트": 4, "과제": 4, "개념 정리": 3, "기출 풀이": 3, "실기 대비": 3, "마무리": 2}
+
+
+def _study_min_hours(stage) -> float:
+    return next((h for key, h in STUDY_MIN_HOURS.items() if key in str(stage or "")), 0)
+
+
+def apply_study_hours(plans: list, daily_hours: float) -> list:
+    """내용 먼저, 기간은 그다음(2026-11-07 사용자 결정 "기간을 정해두고 분배하지 말고, 학습 계획을 만들고 그에 따른 기간을").
+    모델이 할 일마다 추정한 hours를 하루 공부 시간으로 나눠 일수를 정하고, 할 일 앞에 "(N일)"을 붙인다(캘린더 배치가 이걸 읽음).
+    hours가 없는 예전 형식(문장에 "(2일)"이 이미 있음)은 그대로 둔다. 원래 plans는 안 바꾸고 새 목록을 돌려준다."""
+    out = []
+    for plan in plans:
+        if not isinstance(plan, dict):
+            out.append(plan)
+            continue
+        stages = []
+        for stage in plan.get("stages") or []:
+            if not isinstance(stage, dict):
+                continue
+            todos = []
+            for todo in stage.get("todos") or []:
+                if isinstance(todo, dict) and todo.get("hours") is not None:
+                    try:
+                        hours = float(todo["hours"])
+                    except (TypeError, ValueError):
+                        hours = 0
+                    if hours > 0:
+                        hours = max(hours, _study_min_hours(stage.get("stage")))
+                        text = _DURATION_RE.sub("", str(todo.get("todo") or "")).strip()
+                        days = max(1, math.ceil(round(hours / daily_hours, 2)))
+                        todo = {**todo, "todo": f"({days}일) {text}", "hours": hours}
+                todos.append(todo)
+            stages.append({**stage, "todos": todos})
+        out.append({**plan, "stages": stages})
+    return out
+
+
+def study_total_days(plans: list) -> int:
+    return sum(todo_days(t) for t in long_study_todos(plans, limit=0))
+
+
+def long_study_todos(plans: list, limit: int = MAX_TODO_DAYS) -> list[str]:
+    """모델 계획에서 limit일을 넘는 할 일 문장들(문자열·{"todo"} 둘 다). limit=0이면 모든 할 일."""
+    found = []
+    for plan in plans:
+        for stage in (plan or {}).get("stages") or [] if isinstance(plan, dict) else []:
+            for todo in (stage or {}).get("todos") or [] if isinstance(stage, dict) else []:
+                text = todo.get("todo") if isinstance(todo, dict) else todo
+                if isinstance(text, str) and todo_days(text) > limit:
+                    found.append(text)
+    return found
 
 
 def clean_study_items(items: list) -> list[dict]:
@@ -1047,7 +1186,7 @@ def study_setup_answer(goal: str, items: list[dict]) -> str:
 
 
 def _study_plan_prompt(
-    goal: str, items: list[dict], start_time: str, end_time: Optional[str], job_context: str = ""
+    goal: str, items: list[dict], start_time: str, end_time: Optional[str], job_context: str = "", depth: str = "project"
 ) -> str:
     lines = []
     for item in items:
@@ -1056,7 +1195,10 @@ def _study_plan_prompt(
         limit = f" — 공부할 수 있는 날 {days}일" if item.get("deadline") and days else " — 기한 없음"
         lines.append(f"- [{kind}] {item['name']}{limit}")
     hours = f"{start_time}~{end_time}" if end_time else f"{start_time}부터"
-    prompt = f"목표 직무: {goal}\n공부 시간: 하루 {hours}\n\n[고른 항목]\n" + "\n".join(lines)
+    prompt = (
+        f"[목표 직무] {goal}\n[공부 시간] 하루 {hours} (약 {daily_study_hours(start_time, end_time):g}시간)\n"
+        f"[지원자 수준] 처음 배우는 학생(신입 준비)\n{depth_line(depth)}\n\n[고른 항목]\n" + "\n".join(lines)
+    )
     return f"{prompt}\n\n[목표 공고]\n{job_context}" if job_context else prompt
 
 
@@ -1092,14 +1234,25 @@ def _plans_by_name(plans: list) -> dict:
     return by_key
 
 
-def study_overviews(items: list[dict], plans: list) -> dict:
-    """항목 이름 → 모델이 쓴 계획 설명(overview). 없거나 비면 빠진다."""
+def study_overviews(items: list[dict], plans: list, depth: str = "project") -> dict:
+    """항목 이름 → 계획 설명. 모델이 쓴 overview 뒤에 목표 깊이·"마치면 할 수 있는 것"·"실무 수준까지 더 필요한 것"을 줄로 붙인다
+    (2026-11-07 — 계획이 어디까지 가는지 밝히지 않아 '다 배운다'처럼 보였다). 다 비면 빠진다."""
     by_key = _plans_by_name(plans)
     result = {}
     for item in items:
-        overview = _one_line((by_key.get(_cert_key(item["name"])) or {}).get("overview"), 400)
-        if overview:
-            result[item["name"]] = overview
+        plan = by_key.get(_cert_key(item["name"])) or {}
+        overview = _one_line(plan.get("overview"), 400)
+        outcome, beyond = _one_line(plan.get("outcome"), 200), _one_line(plan.get("beyond"), 200)
+        if not (overview or outcome or beyond):
+            continue
+        lines = [overview] if overview else []
+        if outcome or beyond:  # 모델이 깊이 설명을 안 줬으면 예전처럼 설명만
+            lines.append(f"목표 깊이: {LEARNING_DEPTHS[depth_key(depth)][0]}")
+        if outcome:
+            lines.append(f"이 계획을 마치면: {outcome}")
+        if beyond:
+            lines.append(f"실무 수준까지 더 필요한 것: {beyond}")
+        result[item["name"]] = "\n".join(lines)
     return result
 
 
@@ -1132,6 +1285,40 @@ def build_study_todos(items: list[dict], plans: list) -> list[dict]:
     return todos
 
 
+def _split_long_todos(plans: list, goal, items, start_time, end_time, job, depth: str = "project") -> list:
+    """MAX_TODO_DAYS를 넘는 할 일이 있으면 그 할 일만 더 작게 나누게 한 번 다시 쓰게 한다(2026-11-07 — "(7일) EC2 서버 구축"
+    하나가 캘린더에 7일 내내 같은 제목으로 떠서 그날 뭘 할지 안 보였다). 나눌 때 시간(hours)을 줄이지 말라고 하고, 다시 쓴 계획의
+    총 일수가 처음보다 크게 줄면(80% 미만) 버린다 — 나누라고 하면 내용·기간을 같이 줄여 버린 일이 있었다(34일 → 11일)."""
+    long_todos = long_study_todos(plans)
+    if not long_todos:
+        return plans
+    feedback = [f"아래 할 일은 하루 공부 시간 기준 {MAX_TODO_DAYS}일보다 깁니다. 이 할 일들만 더 작은 할 일 여러 개로 나누고,"
+                " 나눈 할 일들의 hours 합이 원래 할 일의 hours와 같게 하세요. 나머지 할 일과 전체 내용은 그대로 두세요:"]
+    feedback += [f"- {t}" for t in long_todos[:15]]
+    contents = (
+        _study_plan_prompt(goal, items, start_time, end_time, (job or {}).get("context", ""), depth)
+        + f"\n\n[처음 계획]\n{json.dumps(plans, ensure_ascii=False)[:8000]}"
+        + "\n\n[검토 피드백 — 이 점을 고쳐서 전체 계획을 다시 쓰세요]\n" + "\n".join(feedback)
+    )
+    try:
+        response = _generate_content(
+            model=MODEL, contents=contents, config=types.GenerateContentConfig(system_instruction=STUDY_PLAN_SYSTEM_PROMPT)
+        )
+        rewritten = _parse_json_array(response.text)
+    except Exception as e:
+        print(f"[공부 계획 나누기 실패 — 처음 계획 사용] {type(e).__name__}: {e}")
+        return plans
+    if not rewritten:
+        return plans
+    rewritten = apply_study_hours(rewritten, daily_study_hours(start_time, end_time))
+    before_days, after_days = study_total_days(plans), study_total_days(rewritten)
+    if len(long_study_todos(rewritten)) >= len(long_todos) or after_days < before_days * 0.8:
+        print(f"[공부 계획 나누기 취소] 긴 할 일 {len(long_todos)} → {len(long_study_todos(rewritten))}, 총 {before_days}일 → {after_days}일")
+        return plans
+    print(f"[공부 계획 나누기] 긴 할 일 {len(long_todos)}개 → {len(long_study_todos(rewritten))}개, 총 {before_days}일 → {after_days}일")
+    return rewritten
+
+
 def _insert_learning_todos(db, rows: list[dict]) -> list:
     """할 일 저장 — detail 칸(29번)이 없는 DB면 설명만 빼고 다시 넣는다(챗봇 직무 준비 계획은 29번 없이도 동작해야 해서)."""
     try:
@@ -1151,6 +1338,7 @@ def create_study_plan(
     start_time: str,
     end_time: Optional[str],
     job: Optional[dict] = None,
+    depth: str = "project",
 ) -> dict:
     """job(job_plan_context 결과)을 주면 비교분석의 "공부 계획 세우기"(2026-11-04) — 그 공고의 기술 하나에 대한 계획이라
     study_plan에 job_id·item_name·overview(29번)를 같이 저장하고, 같은 공고·같은 기술의 예전 계획은 새 계획이 저장된 뒤 지운다
@@ -1158,7 +1346,7 @@ def create_study_plan(
     삭제가 그 공고의 할 일을 통째로 지우는 기존 코드에 같이 휘말린다(목표기업 삭제 시엔 core.py가 계획을 따로 지움)."""
     response = _generate_content(
         model=MODEL,
-        contents=_study_plan_prompt(goal, items, start_time, end_time, (job or {}).get("context", "")),
+        contents=_study_plan_prompt(goal, items, start_time, end_time, (job or {}).get("context", ""), depth),
         config=types.GenerateContentConfig(system_instruction=STUDY_PLAN_SYSTEM_PROMPT),
     )
     try:
@@ -1166,8 +1354,12 @@ def create_study_plan(
     except ValueError:
         print(f"[공부 계획 JSON 파싱 실패 — 기본 할 일로 채움] {(response.text or '')[:200]}")
         plans = []
+    daily = daily_study_hours(start_time, end_time)
+    plans = apply_study_hours(plans, daily)
+    plans = _split_long_todos(plans, goal, items, start_time, end_time, job, depth)
+    print(f"[공부 계획] 하루 {daily:g}시간 기준, 할 일 {len(long_study_todos(plans, limit=0))}개, 총 {study_total_days(plans)}일")
     todos = build_study_todos(items, plans)
-    overviews = study_overviews(items, plans)
+    overviews = study_overviews(items, plans, depth)
 
     db = _db()
     plan_payload = {"user_id": uid, "goal": goal, "weekdays": weekdays, "skip_holidays": skip_holidays}
@@ -1419,6 +1611,7 @@ class StudyPlanRequest(BaseModel):
     startTime: str
     endTime: Optional[str] = None
     jobId: Optional[int] = None  # 비교분석에서 그 공고의 기술 하나로 세우는 계획(2026-11-04) — 이때는 항목이 하나여야 함
+    depth: Optional[str] = None  # 목표 깊이 "basic"(맛보기) / "project"(과제 완성, 기본) / "job"(실무 대비) — 2026-11-07
 
 
 _TIME = re.compile(r"^([01]\d|2[0-3]):[0-5]\d$")
@@ -1487,7 +1680,9 @@ def study_plan_endpoint(req: StudyPlanRequest, authorization: Optional[str] = He
             if not job:
                 raise HTTPException(status_code=404, detail="공고를 찾을 수 없어요.")
             goal = job["label"]
-        result = create_study_plan(uid, goal, items, weekdays, req.skipHolidays, req.startTime, req.endTime, job)
+        result = create_study_plan(
+            uid, goal, items, weekdays, req.skipHolidays, req.startTime, req.endTime, job, depth_key(req.depth)
+        )
     except HTTPException:
         raise
     except Exception as e:

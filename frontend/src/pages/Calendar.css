@@ -770,3 +770,22 @@
     padding-right: 16px;
   }
 }
+
+/* 학습 일정에 연결된 할 일 설명(목표·산출물·완료 기준·자료, 2026-11-07) */
+.calendar-todo-detail {
+  margin-top: 4px;
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--text-soft);
+}
+
+.calendar-todo-detail p {
+  margin: 0;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+.calendar-todo-detail a {
+  color: inherit;
+  text-decoration: underline;
+}

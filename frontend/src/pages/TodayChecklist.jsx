@@ -213,6 +213,7 @@ export default function TodayChecklist({ profile, jobId = null, targetLabel = ''
                       <span>{item.title}</span>
                       {item.time && <span className="checklist-time">{item.time}</span>}
                     </label>
+                    {item.detail && <p className="checklist-detail">{item.detail}</p>}
                   </li>
                 ))}
               </ul>

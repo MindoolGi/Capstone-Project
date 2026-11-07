@@ -78,6 +78,14 @@ ANALYSIS = {
 NARRATIVE = {"bio": "안녕하세요", "projects_text": "P1"}
 
 
+def skip_plan_review_steps(monkeypatch):
+    """과제 중심 학습 계획(2026-11-07)의 새 LLM 단계(공통 과제·판정·다시 쓰기)와 프로필 조회를 끈다 — 이 테스트들은 예전부터
+    있던 흐름(동시 호출·스트리밍 이벤트·저장)만 본다. 새 단계는 test_learning_plan_v2.py가 따로 검사한다."""
+    monkeypatch.setattr(roadmap, "_generate_anchor_project", lambda *a, **k: None)
+    monkeypatch.setattr(roadmap, "_review_plan", lambda prompt, job, items, *a: (items, {}))
+    monkeypatch.setattr(roadmap, "_learner_profile", lambda uid: {"owned": [], "projects": "", "career": ""})
+
+
 @pytest.fixture
 def setup(monkeypatch):
     """비교분석에 필요한 앞 단계(이력서 확인, 갭 분석, 회사 가치, 자기소개)를 고정값으로."""
@@ -230,6 +238,7 @@ def test_추천학습_Gemini_두_번을_동시에_부름(monkeypatch):
 
     monkeypatch.setattr(roadmap, "_generate_content", slow_plan)
     monkeypatch.setattr(roadmap, "_generate_cert_project_suggestions", slow_suggestions)
+    skip_plan_review_steps(monkeypatch)
 
     started = time.perf_counter()
     result = roadmap.generate_learning_plan("u", 10)

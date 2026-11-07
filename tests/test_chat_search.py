@@ -181,9 +181,15 @@ def hybrid(monkeypatch):
     return calls
 
 
+def test_가중치를_주면_비중이_큰_목록이_앞선다():
+    # 키워드 [1,2], 벡터 [3,4] — 같은 비중이면 1이 먼저지만, 벡터 ×2면 벡터 1등(3)이 키워드 1등(1)보다 위
+    assert chat._rrf_merge([1, 2], [3, 4], weights=(1.0, 2.0)) == [3, 4, 1, 2]
+
+
 def test_제목에_없는_공고도_벡터_검색으로_찾음(hybrid):
     jobs = chat.search_jobs(["데이터"], "", "", 5, query="데이터로 서비스 개선하는 일")["jobs"]
-    assert [j["id"] for j in jobs] == [2, 1, 3]  # 양쪽에 다 나온 2번이 맨 위
+    # 양쪽에 다 나온 2번이 맨 위, 그다음은 벡터만 찾은 3번이 키워드만 찾은 1번보다 위(벡터 가중치 2, 2026-11-06)
+    assert [j["id"] for j in jobs] == [2, 3, 1]
     assert hybrid["fetch"] == [3]  # 키워드 검색에서 이미 가져온 공고는 다시 조회하지 않음
 
 
