@@ -5080,3 +5080,16 @@ Claude Code로 작업한 요청(질문)·답변·수정 내용·시간을 시간
 - `tests/test_learning_plan_v2.py`, `tests/test_chat_study.py` — 깊이 테스트, 가짜 함수 인자 맞춤
 - `CLAUDE.md`, `docs/research/관련연구_및_평가설계.md`
 
+
+## 2026-11-08 00:20 — 커밋·푸시
+
+**질문**
+> 일단 커밋 고고
+
+**답변 요약**
+- 지금까지 작업(가중 RRF·검색 평가, 과제 중심 학습 계획·평가, 시간 기반 기간, 목표 깊이, 추천학습 공부 계획 표시 등)을 커밋 `bc090b8`로 main에 푸시.
+- 제외: `Capstone-Project/`(저장소 안의 옛 복사본 폴더), `c63_fetch.json`·`search_out.json`(10-13 임시 파일), `.vscode/settings.json`(개인 에디터 설정) — 커밋 안 함.
+- 조원(정민수) 코드 수정분(chat.py 공부 계획·RRF, CompareStudyPlans, Calendar, learningAgenda, ChatStudyWidgets, studyPlanApi) 공유 필요.
+
+**수정 내용**
+- `DEVLOG.md` — 이 항목
