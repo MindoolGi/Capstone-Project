@@ -45,20 +45,39 @@ SERVICE_KEY = os.environ["SUPABASE_SERVICE_KEY"]
 HEADERS = {"apikey": SERVICE_KEY, "Authorization": f"Bearer {SERVICE_KEY}", "Content-Type": "application/json"}
 
 
-def get_all(path, select, extra_params=None, page_size=1000):
+def get_all(path, select, extra_params=None, page_size=1000, key=None):
+    """전부 읽기. key(예: "id")를 주면 그 컬럼 순서로 이어 읽는다(keyset).
+
+    2026-11-08: 공고가 17,000건을 넘자 job 본문(raw)을 offset 11000부터 읽을 때 DB 시간 초과(500)가 났다 —
+    offset은 앞의 행을 매번 다시 훑어서 뒤로 갈수록 느려진다. 정렬 없는 offset은 페이지 사이에 행이
+    빠지거나 겹칠 수도 있어서, 큰 테이블은 key 순서로 "마지막 값보다 큰 것"을 읽는다.
+    """
     rows = []
     offset = 0
+    last = None
     while True:
-        params = {"select": select, "limit": page_size, "offset": offset}
+        params = {"select": select, "limit": page_size}
+        if key:
+            params["order"] = f"{key}.asc"
+            if last is not None:
+                params[key] = f"gt.{last}"
+        else:
+            params["offset"] = offset
         if extra_params:
             params.update(extra_params)
-        r = requests.get(f"{SUPABASE_URL}/rest/v1/{path}", params=params, headers=HEADERS)
+        for attempt in range(3):
+            r = requests.get(f"{SUPABASE_URL}/rest/v1/{path}", params=params, headers=HEADERS)
+            if r.status_code < 500:
+                break
+            time.sleep(2 * (attempt + 1))
         r.raise_for_status()
         batch = r.json()
         rows.extend(batch)
         if len(batch) < page_size:
             break
         offset += page_size
+        if key:
+            last = batch[-1][key]
     return rows
 
 
@@ -86,6 +105,10 @@ STOPWORDS = {
     # 2차 샘플에서도 너무 광범위하게 걸린 것들 — 특정 기술이 아니라 거의 모든 공고의
     # 복지/안내 문구 등에서 우연히 걸리는 일반 단어
     "기계", "이벤트", "인프라", "유지보수", "구조 분석", "EMR", "전기",
+    # 2026-11-08 공고 최신화 때 원티드 기술 태그로 사전에 새로 들어온 일반 단어 — 본문 대조 미리보기에서
+    # "협업"이 새 공고 3,864건 중 1,938건에 걸리는 등 거의 모든 공고에 나와서 요구 기술로 볼 수 없었다.
+    "협업", "문제 해결", "행동", "규정", "예산", "세금", "통계", "공장", "배송", "PC", "Flow", "Layout",
+    "네트워킹", "법학", "경영학", "도매",
 }
 
 
@@ -148,11 +171,12 @@ def main():
 
     print("job 전체 로딩(description 포함)...")
     t0 = time.time()
-    jobs = get_all("job", "id,title,raw->job->detail")
+    jobs = get_all("job", "id,title,raw->job->detail", page_size=500, key="id")
     print(f"  {len(jobs)}건, {time.time() - t0:.1f}초")
 
     print("기존 jobtech 로딩(이전/이후 비교용)...")
-    existing_links = get_all("jobtech", "job_id,techstack_id")
+    # 정렬을 정해 둬야 offset 페이지 사이에 행이 빠지거나 겹치지 않는다
+    existing_links = get_all("jobtech", "job_id,techstack_id", {"order": "job_id.asc,techstack_id.asc"})
     existing_by_job = {}
     for row in existing_links:
         existing_by_job.setdefault(row["job_id"], set()).add(row["techstack_id"])

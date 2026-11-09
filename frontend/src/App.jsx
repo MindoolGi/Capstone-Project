@@ -5,6 +5,7 @@ import Login from './pages/Login.jsx'
 import Signup from './pages/Signup.jsx'
 import FindPassword from './pages/FindPassword.jsx'
 import Dashboard from './pages/Dashboard.jsx'
+import { setNavOwner, useNavLayer } from './navHistory.js'
 
 // 이 두 화면은 진행 중에 verifyOtp가 임시 세션을 만드는데, 폼이 끝나기 전에
 // 대시보드로 보내면 안 되니 세션 유무와 상관없이 그대로 붙잡아둔다.
@@ -44,6 +45,11 @@ export default function App() {
   useEffect(() => {
     if (session === null) setDashboardView('home')
   }, [session])
+
+  // 브라우저 뒤로가기(2026-11-08, navHistory.js) — 로그인 전 화면 이동도 방문 기록 스택에 쌓는다.
+  // 사용자 id는 그릴 때마다 넘겨서(자식 화면의 복원보다 먼저) 다른 계정의 화면 기록을 건너뛰게 한다.
+  setNavOwner(session?.user?.id ?? null)
+  useNavLayer('a', view, setView, { def: 'start' })
 
   if (session === undefined) return null // 세션 확인 중엔 깜빡임 방지용으로 아무것도 안 그린다
 

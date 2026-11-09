@@ -1,4 +1,5 @@
-﻿# 로컬 개발용 서버 6개를 각각 새 PowerShell 창으로 띄운다.
+﻿# 로컬 개발용 서버 6개를 띄운다. 기본은 창 하나(dev_all.py — 줄 앞에 [chat]·[core] 이름표, Ctrl+C로 전부 끔, 2026-11-08).
+# 예전처럼 서버마다 창을 따로 띄우려면: .\dev-start.ps1 -Separate
 # ⚠️ 이 파일은 "UTF-8 with BOM"으로 저장해야 한다 — Windows PowerShell 5.1은 BOM이 없으면 한글을
 #    깨뜨려 읽어서 "The string is missing the terminator" 파싱 에러가 난다(2026-10-28 실제 발생).
 #   - frontend/api/chat.py       (8000) — AI 챗봇
@@ -19,9 +20,11 @@
 # Python은 이 창에서 한 번 찾은 절대 경로를 새 창에 넘긴다 — 새 창에서 "python"을 다시 찾으면 PowerShell
 # 프로필의 conda 자동 실행이 base 환경을 켜서 다른 Python이 잡힐 수 있기 때문(2026-10-28).
 #
-# 각 서버는 독립된 창에서 뜨니까, 끄고 싶은 서버만 그 창을 닫으면 된다.
+# -Separate면 각 서버가 독립된 창에서 뜨니까, 끄고 싶은 서버만 그 창을 닫으면 된다.
 # (.env에 GEMINI_API_KEY/SUPABASE_URL/SUPABASE_SERVICE_KEY가 미리 채워져 있어야 함 —
 #  .env.example 참고. 패키지 안 깔려있으면 먼저 `pip install -r frontend/requirements.txt`)
+
+param([switch]$Separate)
 
 $root = $PSScriptRoot
 
@@ -31,6 +34,12 @@ if (-not $python -or -not (Test-Path $python)) {
     exit 1
 }
 Write-Host "사용할 Python: $python"
+
+if (-not $Separate) {
+    # 창 하나 — 서버 목록을 바꾸면 dev_all.py의 SERVERS도 같이 바꿀 것
+    & $python (Join-Path $root 'dev_all.py')
+    exit $LASTEXITCODE
+}
 
 function Start-DevWindow($title, $workDir, $command) {
     Start-Process powershell -ArgumentList @(

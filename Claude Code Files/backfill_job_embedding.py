@@ -27,6 +27,7 @@ import sys
 import time
 from collections import deque
 from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
 
 import requests
 from dotenv import load_dotenv
@@ -38,6 +39,8 @@ if hasattr(sys.stdout, "reconfigure"):
     sys.stdout.reconfigure(encoding="utf-8", line_buffering=True)
 
 load_dotenv()
+# 이 폴더의 .env엔 Supabase 키만 있어서(크롤러용) Gemini 키는 프로젝트 루트 .env에서 읽는다(이미 있는 값은 안 덮음)
+load_dotenv(Path(__file__).resolve().parent.parent / ".env")
 
 EMBED_MODEL = "gemini-embedding-001"
 EMBED_DIM = 1024

@@ -219,3 +219,68 @@ def test_남의_이력서_저장은_404(monkeypatch, client):
     res = client.put("/api/core/resume/99", headers={"Authorization": "Bearer x"}, json={"skills": [{"period": "Java"}]})
     assert res.status_code == 404
     assert db.requests == ["/resume?select=id&id=eq.99"]  # 확인 조회 말고는 아무 요청도 안 감
+
+
+# ---------------------------------------------------------------------------
+# 회원 탈퇴 (2026-11-08)
+# ---------------------------------------------------------------------------
+class _Res:
+    def __init__(self, status, body=None):
+        self.status_code, self._body, self.text = status, body or {}, ""
+
+    def json(self):
+        return self._body
+
+
+def _withdraw_setup(monkeypatch, password_ok=True, delete_status=200):
+    calls = []
+    monkeypatch.setattr(core, "_auth", lambda authorization: ("uid-1", None))
+    monkeypatch.setattr(core, "_supabase_url", lambda: "https://x.supabase.co")
+    monkeypatch.setattr(core, "_anon_key", lambda: "anon")
+    monkeypatch.setattr(core, "_service_headers", lambda: {"apikey": "svc", "Authorization": "Bearer svc"})
+    monkeypatch.setattr(core._http, "get", lambda url, **k: _Res(200, {"id": "uid-1", "email": "a@b.c"}))
+
+    def post(url, **k):
+        calls.append(("POST", url, k.get("json")))
+        return _Res(200, {"user": {"id": "uid-1"}}) if password_ok else _Res(400, {"error": "invalid_grant"})
+
+    def request(method, url, **k):
+        calls.append((method, url, k.get("json")))
+        return _Res(200)
+
+    def delete(url, **k):
+        calls.append(("DELETE", url, None))
+        return _Res(delete_status)
+
+    monkeypatch.setattr(core._http, "post", post)
+    monkeypatch.setattr(core._http, "request", request)
+    monkeypatch.setattr(core._http, "delete", delete)
+    return calls
+
+
+def test_탈퇴는_비밀번호_확인_후_사진과_계정을_지운다(monkeypatch, client):
+    calls = _withdraw_setup(monkeypatch)
+    res = client.request("DELETE", "/api/core/user/me", json={"password": "pw"}, headers={"Authorization": "Bearer t"})
+    assert res.status_code == 200
+    assert calls[0] == ("POST", "https://x.supabase.co/auth/v1/token?grant_type=password", {"email": "a@b.c", "password": "pw"})
+    assert calls[1] == ("DELETE", "https://x.supabase.co/storage/v1/object/avatars", {"prefixes": ["uid-1/avatar"]})
+    assert calls[2] == ("DELETE", "https://x.supabase.co/auth/v1/admin/users/uid-1", None)
+
+
+def test_탈퇴_비밀번호가_틀리면_403이고_아무것도_안_지운다(monkeypatch, client):
+    calls = _withdraw_setup(monkeypatch, password_ok=False)
+    res = client.request("DELETE", "/api/core/user/me", json={"password": "틀림"}, headers={"Authorization": "Bearer t"})
+    assert res.status_code == 403
+    assert [c[0] for c in calls] == ["POST"]
+
+
+def test_탈퇴_빈_비밀번호는_400(monkeypatch, client):
+    calls = _withdraw_setup(monkeypatch)
+    res = client.request("DELETE", "/api/core/user/me", json={"password": ""}, headers={"Authorization": "Bearer t"})
+    assert res.status_code == 400 and calls == []
+
+
+def test_탈퇴_계정_삭제가_실패하면_502(monkeypatch, client):
+    _withdraw_setup(monkeypatch, delete_status=500)
+    res = client.request("DELETE", "/api/core/user/me", json={"password": "pw"}, headers={"Authorization": "Bearer t"})
+    assert res.status_code == 502

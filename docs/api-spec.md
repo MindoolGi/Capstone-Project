@@ -47,6 +47,7 @@ access_token>` 헤더가 필요하다(명시된 예외 없음).
 | GET | `/user/summary` | 대시보드 사이드바용 — 내 스펙/자격증/프로젝트/커리어 요약 |
 | PATCH | `/user/name` | 이름 변경 |
 | PUT | `/user/profile-image` | 프로필 사진 업로드(Supabase Storage `avatars` 버킷 프록시) |
+| DELETE | `/user/me` | 회원 탈퇴 — 바디 `{password}`로 비밀번호 재확인(틀리면 403) 후 프로필 사진·Auth 계정 삭제, 개인 데이터는 FK cascade. **core.py 전용**(2026-11-08, Spring Boot엔 없음), service_role 키 필요 |
 
 **`GET /user/summary` 응답**
 ```json

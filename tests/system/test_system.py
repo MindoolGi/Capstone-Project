@@ -262,7 +262,8 @@ def test_S10_채팅_기록을_다시_열면_대화와_카드가_복원된다(pag
 
 
 def test_S11_카드를_누르면_그_공고로_비교분석이_만들어진다(page, user):
-    page.locator(".chat-job-card").first.click()
+    # 카드 가운데를 누르면 공고에 따라 원티드 링크 줄(새 창으로 열림, 카드 클릭으로 안 올라감)에 걸릴 수 있어 제목을 누른다(2026-11-09)
+    page.locator(".chat-job-card .chat-job-card-title").first.click()
     _wait_analysis(page)
     assert page.locator(".roadmap-step").count() > 0  # 배울 기술 + 이미 가진 기술 체크리스트
     assert page.locator(".roadmap-comment-heading").count() >= 3  # [한 줄 요약]/[강점]/[보완] 같은 항목 형식
@@ -409,4 +410,7 @@ def test_S22_로그아웃하면_로그인_화면으로_가고_새로고침해도
     page.locator(".login-title").wait_for()
     assert page.locator(".profile-name").count() == 0
     page.reload()
-    page.get_by_role("button", name="지금 시작하기").wait_for()  # 세션이 남아 있었다면 바로 메인으로 들어갔을 것
+    # 세션이 남아 있었다면 바로 메인으로 들어갔을 것. 새로고침하면 보던 화면(로그인)에 머문다(2026-11-08 navHistory —
+    # 예전엔 첫 화면 "지금 시작하기"로 돌아갔다)
+    page.locator(".login-title").wait_for()
+    assert page.locator(".profile-name").count() == 0

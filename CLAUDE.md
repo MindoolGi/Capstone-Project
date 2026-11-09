@@ -373,6 +373,8 @@ Capstone-Project/
 │                        #   점수는 내부 품질 지표라 6번 "점수 비노출" 원칙과 무관. chat()의 trace 인자가 근거/호출 인자를 넘겨줌
 │                        #   eval/retrieval/(2026-11-06): 공고 검색 정확도 — 키워드/벡터/RRF 상위 5개를 모아 사람이 0/1/2 채점 →
 │                        #   P@5·NDCG@5·kappa. 채점 시트·순위 스냅샷(runs.json)은 커밋 대상(재실행하면 채점 무효). 설계: docs/research/
+├── dev-start.ps1 / dev_all.py  # 로컬 서버 6개 실행 — 기본은 창 하나(dev_all.py, 줄마다 [chat]·[core] 이름표, Ctrl+C로 전부 끔, 2026-11-08),
+│                    #   `.\dev-start.ps1 -Separate`면 예전처럼 서버마다 창. 서비스를 늘리면 SERVERS·Start-DevWindow·vite 프록시 셋 다 맞출 것
 ├── frontend/            # React + Vite — Vercel 배포(Root Directory = frontend)
 │   ├── api/chat.py      # AI 챗봇 API(FastAPI + Gemini 자동 함수호출, Vercel Python 함수). POST /api/chat —
 │   │                    #   취업 컨설턴트 역할, 공고 질문이면 search_jobs로 job 테이블을 조회해 최대 10개 나열
@@ -397,6 +399,15 @@ Capstone-Project/
 **동작 확인됨**: capture → OCR → Gemini 분석 파이프라인 end-to-end로 실제 채용공고(웹젠 예시)에 대해 검증됨.
 원티드 크롤러(`collect_wanted.py`)로 채용공고 12,061건을 실제 DB(`company`/`job`/`jobtech`/`techstack`)에
 수집 완료 (2026-09) — 더 이상 "URL 1개씩 수동 입력하는 PoC 수준"이 아님.
+
+**채용공고 최신화 (2026-11-08, 9/23 이후 첫 재수집)** — 순서: ① `Claude Code Files/refresh_wanted.py`(원티드 진행 중 목록 전체와 비교 →
+목록에 없는 공고를 상세 API로 20건 표본 확인 후 `--apply`로 `is_closed=true`·`status='close'`, 지우지 않음 — 목표기업·채팅 카드가 가리키므로.
+되돌리기 목록 `closed_YYYY-MM-DD.json`) ② `collect_wanted.py`(새 공고만, 4~5시간) ③ `backfill_jobtech.py`(먼저 `--dry-run`/`--sample 5`로 엉뚱한
+단어가 걸리는지 확인 — 수집 때 원티드 태그로 사전에 "협업" 같은 일반 단어가 새로 들어옴, 걸리면 STOPWORDS에 추가) ④ `backfill_job_embedding.py`
+(**프로젝트 루트에서** 실행, 무료 키는 하루 1,000건). 결과: 5,852건 마감, 5,185건 추가 → 전체 17,248건(진행 중 약 11,400), jobtech +19,362건(564건 빔).
+임베딩은 무료 키로 960건(하루 한도) → 11/9 조원 유료 키(실행 환경 변수로만 넘김, .env 미저장)로 나머지 4,227건 7분 — 전체 17,248건 빈 임베딩 0. **최신화 후 점검(11/9)**: pytest 353·통합 34·E2E 11·시스템 22 전부 통과, 실제 검색 5개(신입·지역·벡터) 마감 공고 0건·신입 조건 위반 0건, 새 공고 빈 값 0건, 진행 중 jobtech 96.7%. 시스템 테스트 2개는 테스트 쪽 수정: S11 카드 가운데 클릭이 원티드 링크 줄에 걸림 → 제목 클릭, S22 새로고침하면 로그인 화면에 머무는 게 navHistory 이후 정상. E2E `test_chat_card_compare.py`(3개) 추가.
+마감 공고는 챗봇 검색·`match_jobs`·추천 공고·공고 검색 API에서 빠진다. 평가(eval/retrieval·RAGAS)를 다시 돌리면 이전 결과와 직접 비교 불가(RAGAS job_detail의 11411은 마감).
+크롤러가 0년/0년 공고를 "신입" 대신 "0년(신입)"으로 저장하게 고침(신입 필터가 연차 0 시작 규칙이라).
 
 **jobtech 커버리지 문제 발견 + 보정 (2026-10)**: 원티드 API의 `skill_tags` 필드(jobtech의
 유일한 원천)를 회사가 안 채운 공고가 많아서, 실제로는 12,061건 중 25.8%(3,111건)만
@@ -428,6 +439,12 @@ backfill_jobtech.py`로 jobtech가 0건인 공고만 골라 description을 techs
   로드맵 화면에서 가장 최근에 만든 로드맵의 공고를 그대로 보여줌(2026-10) — 클릭하면 로드맵 화면으로.
   예전에 있던 고정값(75%) "예상 달성률" 도넛차트와 더미 Contact(SNS) 목록은 실제 데이터가 없는
   목업이라 제거함.
+- **회원 탈퇴 (2026-11-08, 사용자 요청)**: 사이드바 로그아웃 아래 "회원 탈퇴"(로그아웃과 같은 알약 버튼)(데스크톱·모바일 메뉴 공용 `sidebarFooter`, 처음엔 마이페이지 맨 아래였다가 사용자 요청으로 옮김) → 창(`pages/WithdrawModal.jsx`)(경고 + 비밀번호 + "모든 데이터가 지워지는 것을 확인" 체크) →
+  `DELETE /api/core/user/me`(core.py 전용, Spring Boot엔 없음)가 토큰 + **비밀번호 재확인**(틀리면 403) 후 프로필 사진(Storage `avatars/<uid>/avatar`)을
+  지우고 service_role로 Auth 계정을 삭제 → `public.user`와 개인 테이블 전부가 FK `on delete cascade`로 같이 지워진다(스키마의 user_id FK가 전부 cascade인 것
+  확인). 공유 사전(techstack/certificate)·공고·acceptedprofile은 남음. 성공하면 프론트가 `signOut({scope:'local'})` → 첫 화면. core.py가 이제
+  `SUPABASE_SERVICE_KEY`도 씀(Vercel엔 이미 있음). 테스트: 단위 4개(`tests/test_core.py`), 실제 DB 통합 1개(`tests/integration/test_withdraw_integration.py` —
+  9개 테이블·사진 삭제, 남은 토큰 401, 다른 사용자 영향 없음). 화면은 브라우저 미확인.
 - **채용공고 DB(`AdminJobs.jsx`)**: 크롤링된 12,000여 건의 채용공고를 검색/필터/페이지네이션으로
   둘러보는 관리자용 탭.
 - **AI 챗봇 + 채팅 기록 (2026-10)**: 메인 화면 채팅이 `frontend/api/chat.py`에 연결됨. 배포에선
@@ -697,9 +714,17 @@ backfill_jobtech.py`로 jobtech가 0건인 공고만 골라 description을 techs
   고침. 그런 기술은 `missingInResume`로 따로 돌려주고 "이력서에 추가해보세요" 안내만 한다.
   기술명 비교도 id 외에 대소문자/공백/점/하이픈 무시한 키(`_tech_key`)로 같이 함.
 - 라우팅 라이브러리 없음 — `App.jsx`가 세션 유무로 Login/Signup/FindPassword/Dashboard를 state로 전환,
-  `Dashboard.jsx` 내부는 `view` state로 mypage/career/admin-jobs/home을 전환. 그래서 **브라우저 뒤로가기가
-  앱 화면 사이를 이동시켜주지 않고 사이트 밖으로 나가버리는 문제가 있음**(알려진 이슈, 발표 후
-  `react-router-dom` 도입 검토 예정 — 10번 항목 참고). 화면이 늘어날수록(로드맵 추가로 더) 더더욱 필요.
+  `Dashboard.jsx` 내부는 `view` state로 mypage/career/admin-jobs/home을 전환. 예전엔 그래서 브라우저 뒤로가기가 사이트 밖으로 나갔는데,
+  **2026-11-08 `frontend/src/navHistory.js`로 해결**(react-router 대신 — state 구조는 그대로 두고 방문 기록 스택만 맞춤):
+  화면 state가 바뀌면 `history.pushState`로 스냅샷(`{i, owner, a, v, 'v.compare', ...}`)을 한 칸 쌓고, `popstate`(뒤로가기)면 꺼낸 칸대로
+  각 화면 state를 되돌린다. 화면마다 `useNavLayer(key, value, restore, {def, guard, ready})` 한 줄 — 층: `a`(App 로그인 전 화면) /
+  `v`(Dashboard 메뉴 화면) / `v.compare`·`v.compare.d`(비교분석 공고 상세·공부계획) / `v.learning`·`v.learning.g`(추천학습 목표기업·과목) /
+  `v.mypage`(이력서 목록·편집, 편집 중이면 확인창 — 취소하면 다시 쌓아 제자리). 점(.)은 부모-자식(부모가 바뀌면 자식 키를 지움).
+  앱 안 "뒤로" 버튼처럼 바로 아래 칸과 같은 화면으로 가면 push 대신 `history.back()` → 앱 버튼과 브라우저 뒤로가기가 스택 하나를 씀
+  (탭 안 기록은 sessionStorage에 저장해 비교). `v` 키 칸엔 사용자 id(owner)를 넣어 다른 계정·로그아웃 전 기록은 건너뛰고(로그아웃 시
+  지금 칸에서 지움), 새로고침하면 지금 칸 위치로 복원(비교분석 상세는 openTarget이 저장된 분석 재사용). 모바일 탭 전환·모달은 쌓지 않음.
+  E2E `tests/e2e/test_back_navigation.py`(4개: 뒤로/앞으로, 앱 뒤로 버튼과 같은 스택, 새로고침 유지, 로그아웃 후 뒤로) — 스택 쌓기를 끄면
+  3개 실패 확인. 경력 수정·캘린더 하루 보기 등 화면 안 펼침/모달은 대상 아님.
 
 **미착수**: 이력서 PDF 스캔본 OCR. 그 외 Spring Boot 백엔드·FastAPI AI 서버(Match API 포함)는
 2026-10 기준 19개 엔드포인트 구현 완료(`docs/api-spec.md` 참고). DB(Supabase)는
@@ -1213,3 +1238,6 @@ Supabase/Gemini는 절대 안 부르고 monkeypatch로 가짜를 끼운다(인�
   `react-router-dom` 도입을 미루고 알려진 이슈로만 남겨둠 — "왜 고치기 쉬운데 안 고쳤는가"에 대한
   답은 "발표 임박 시점에 화면 전환 로직 전체를 건드리는 건 리스크 대비 이득이 적다고 판단"했기
   때문.
+  → **2026-11-08 해결**: react-router로 전면 교체하는 대신, 브라우저 방문 기록이 스택이라는 점을 이용해 기존 state 전환은 그대로 두고
+  화면이 바뀔 때 push·뒤로가기 때 pop 처리만 덧붙임(`navHistory.js`, 화면마다 한 줄). 앱 "뒤로" 버튼도 같은 스택을 쓰게 해서 두 뒤로가기가
+  어긋나지 않게 했고, 로그아웃 뒤 이전 계정 화면이 뒤로가기로 보이지 않게 사용자 id로 칸을 구분함. 상세는 8번 "라우팅 라이브러리 없음".

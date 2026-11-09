@@ -601,6 +601,58 @@ def roadmap_delete(job_id: int, authorization: Optional[str] = Header(None)) -> 
     return Response(status_code=200)
 
 
+# ---------------------------------------------------------------------------
+# 회원 탈퇴 (2026-11-08, 사용자 요청) — Spring Boot엔 없는 core.py 전용 API
+# ---------------------------------------------------------------------------
+class WithdrawRequest(BaseModel):
+    password: str
+
+
+def _service_headers() -> dict:
+    # Auth 계정 삭제는 관리자 API라 service_role 키가 필요하다(chat.py·roadmap.py와 같은 환경 변수). 브라우저엔 절대 안 보낸다.
+    key = _require_env("SUPABASE_SERVICE_KEY")
+    return {"apikey": key, "Authorization": f"Bearer {key}"}
+
+
+@app.delete("/api/core/user/me")
+def user_withdraw(req: WithdrawRequest, authorization: Optional[str] = Header(None)) -> Response:
+    """로그인 토큰 + 비밀번호를 다시 확인하고 Supabase Auth 계정을 지운다.
+
+    public.user가 auth.users를 on delete cascade로 참조하고, 개인 테이블(이력서·마스터 풀·로드맵·추천학습·채팅·캘린더·공부 계획 등)은
+    전부 user를 on delete cascade로 참조해서(docs/supabase_schema.sql) 계정 하나만 지우면 개인 데이터가 같이 지워진다.
+    공유 사전(techstack/certificate)·공고·회사 가치 분석(acceptedprofile)은 개인 데이터가 아니라 남는다.
+    Storage는 DB cascade 대상이 아니라 프로필 사진(avatars/<uid>/avatar)을 먼저 따로 지운다.
+    """
+    uid, _db = _auth(authorization)
+    token = authorization.removeprefix("Bearer ")
+    me = _http.get(_supabase_url() + "/auth/v1/user", headers={"apikey": _anon_key(), "Authorization": f"Bearer {token}"}).json()
+    email = me.get("email")
+    if not email or not req.password:
+        raise HTTPException(status_code=400, detail="비밀번호를 입력해주세요.")
+
+    # 토큰만으로 지우면 잠깐 자리를 비운 사이 누가 눌러도 탈퇴된다 — 비밀번호를 한 번 더 확인한다.
+    check = _http.post(
+        _supabase_url() + "/auth/v1/token?grant_type=password",
+        json={"email": email, "password": req.password},
+        headers={"apikey": _anon_key()},
+    )
+    if check.status_code != 200 or check.json().get("user", {}).get("id") != uid:
+        raise HTTPException(status_code=403, detail="비밀번호가 맞지 않아요.")
+
+    service = _service_headers()
+    photo = _http.request(
+        "DELETE", f"{_supabase_url()}/storage/v1/object/avatars", json={"prefixes": [f"{uid}/avatar"]}, headers=service
+    )
+    if photo.status_code >= 400:  # 사진이 없거나 버킷 문제 — 탈퇴 자체는 계속한다
+        print(f"[탈퇴 사진 삭제 실패] {photo.status_code} {photo.text[:200]}")
+
+    res = _http.delete(f"{_supabase_url()}/auth/v1/admin/users/{uid}", headers=service)
+    if res.status_code >= 400:
+        print(f"[탈퇴 실패] {res.status_code} {res.text[:300]}")
+        raise HTTPException(status_code=502, detail="탈퇴 처리에 실패했어요. 잠시 후 다시 시도해주세요.")
+    return Response(status_code=200)
+
+
 if __name__ == "__main__":
     import uvicorn
 

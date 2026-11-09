@@ -200,6 +200,28 @@
   color: var(--text-inverse);
 }
 
+/* 회원 탈퇴 창(2026-11-08, WithdrawModal.jsx) */
+.withdraw-warning {
+  margin: 0;
+  max-width: 320px;
+  font-size: 13px;
+  line-height: 1.6;
+  color: #d3455b;
+}
+
+.withdraw-agree {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
+  color: var(--text-soft);
+}
+
+.avatar-modal-actions button.primary.withdraw-confirm {
+  background: #d3455b;
+  color: #fff;
+}
+
 .avatar-modal-actions button:disabled {
   opacity: 0.4;
   cursor: default;

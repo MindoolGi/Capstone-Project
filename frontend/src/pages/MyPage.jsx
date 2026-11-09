@@ -4,6 +4,7 @@ import { springFetch } from '../springApi.js'
 import { CalendarIcon, ResumeIcon } from '../components/icons.jsx'
 import Resume from './Resume.jsx'
 import ResumeList from './ResumeList.jsx'
+import { useNavLayer } from '../navHistory.js'
 import './MyPage.css'
 
 const NAME_RE = /^[A-Za-z가-힣]{2,10}$/
@@ -36,6 +37,13 @@ export default function MyPage({
     if (shouldSwitch) setResumeView('list')
     onResumeListOpened?.()
   }, [resumeListRequest])
+  // 브라우저 뒤로가기(2026-11-08, navHistory.js) — 이력서 목록 → 편집을 스택에 쌓는다. 편집 중에 뒤로가기면
+  // 메뉴로 이력서 목록을 열 때처럼 먼저 묻고, 취소하면 그 화면에 머문다.
+  useNavLayer('v.mypage', resumeView, setResumeView, {
+    guard: () =>
+      typeof resumeView !== 'number' ||
+      window.confirm('지금 편집 중인 이력서가 저장되지 않았을 수 있어요. 이 화면을 나갈까요?'),
+  })
   const [avatar, setAvatar] = useState(null) // user.avatar_url
   const [modalOpen, setModalOpen] = useState(false)
   const [preview, setPreview] = useState(null)

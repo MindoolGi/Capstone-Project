@@ -180,7 +180,9 @@ def parse_detail(job_id: int, data: dict) -> Optional[dict]:
     annual_from = job.get("annual_from") if job.get("annual_from") is not None else 0
     annual_to = job.get("annual_to")
     if annual_from == 0 and annual_to in (0, None):
-        career = "신입"
+        # "신입"만 쓰면 신입 검색 규칙(career like '0%' — chat.py·AdminJobs.jsx·match_jobs RPC)에서 빠진다(2026-11-08).
+        # 기존 데이터엔 이 값이 0건이었지만 재크롤링 전에 맞춰 둠. match.py는 "신입" 글자로 (0, 0)년으로 읽는다.
+        career = "0년(신입)"
     elif annual_to is None or (isinstance(annual_to, int) and annual_to >= 100):
         career = f"{annual_from}년 이상"
     else:

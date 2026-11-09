@@ -5,6 +5,7 @@ import { postNdjson } from '../ndjsonStream.js'
 import { fromDateKey } from '../learningSchedule.js'
 import LearningScheduleModal from './LearningScheduleModal.jsx'
 import DepthPicker, { DEFAULT_DEPTH } from './DepthPicker.jsx'
+import { useNavLayer } from '../navHistory.js'
 import './Roadmap.css'
 import './RecommendedLearning.css'
 
@@ -286,6 +287,10 @@ export default function RecommendedLearning({ profile, onBack }) {
     setScheduleOpen(false)
     setPlanTodos([])
   }
+
+  // 브라우저 뒤로가기(2026-11-08, navHistory.js) — 목표기업 블록 → 과목 블록 → 체크리스트를 스택에 쌓는다
+  useNavLayer('v.learning', activeJobId, (id) => (id == null ? closeJobDetail() : openTarget(id)), { ready: !!profile?.id })
+  useNavLayer('v.learning.g', activeGroupKey, setActiveGroupKey)
 
   // 기술명 기준으로 묶어서 "기술 소제목 + 그 밑에 할 일 체크리스트" 형태로 보여준다.
   // 자격증/프로젝트(category='certificate'/'project')는 기술에 안 묶이는 별도 제안이라

@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import { useNavLayer } from '../navHistory.js'
 import { supabase } from '../supabaseClient'
 import { springFetch } from '../springApi.js'
 import { postNdjson } from '../ndjsonStream.js'
@@ -428,6 +429,11 @@ export default function Compare({ profile, openJobId, onOpenJobIdConsumed, onBac
     setPlanTech(null)
     plansJobRef.current = null
   }
+
+  // 브라우저 뒤로가기(2026-11-08, navHistory.js) — 목록 → 목표기업 상세 → 공부계획을 스택에 쌓는다.
+  // 상세로 되돌아올 땐 openTarget(입력이 같으면 저장된 분석을 바로 재사용)으로 다시 연다.
+  useNavLayer('v.compare', activeJobId, (id) => (id == null ? closeDetail() : openTarget(id)), { ready: !!profile?.id })
+  useNavLayer('v.compare.d', detailView, setDetailView, { def: 'analysis' })
 
   const activeTarget = targets?.find((t) => t.jobId === activeJobId)
   const planMap = plansByTech(plans)

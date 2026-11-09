@@ -13,11 +13,13 @@ import TodayChecklist, { TodayLearningSummary } from './TodayChecklist.jsx'
 import ChatStudyWidget from './ChatStudyWidgets.jsx'
 import ChatbotButton from '../components/ChatbotButton.jsx'
 import AiQuotaModal from '../components/AiQuotaModal.jsx'
+import WithdrawModal from './WithdrawModal.jsx'
 import { reportQuota } from '../aiQuota.js'
 import { createStudyPlan, deleteStudyPlan, requestStudySetup, studyDoneAnswer } from '../studyPlanApi.js'
 import { shortDate, weekdaysLabel } from '../studySchedule.js'
 import useFitScale from '../useFitScale.js'
 import useIsMobile from '../useIsMobile.js'
+import { useNavLayer } from '../navHistory.js'
 import './Dashboard.css'
 
 const MENU = [
@@ -86,6 +88,7 @@ export default function Dashboard({ onChangePassword, view, onViewChange }) {
   const menuPaneRef = useRef(null)
   const [question, setQuestion] = useState('')
   const [messages, setMessages] = useState([])
+  const [withdrawOpen, setWithdrawOpen] = useState(false) // 회원 탈퇴 창(2026-11-08)
   const [theme, setTheme] = useState(() => localStorage.getItem('theme') || 'light')
   const [bio, setBio] = useState(DEFAULT_BIO)
   const [bioEditing, setBioEditing] = useState(false)
@@ -235,6 +238,18 @@ export default function Dashboard({ onChangePassword, view, onViewChange }) {
     onViewChange(nextView)
     setMobileTab(nextView === 'home' ? 'chat' : 'menu')
   }
+
+  // 브라우저 뒤로가기(2026-11-08) — 메뉴 화면 이동을 방문 기록 스택에 쌓고, 뒤로가기면 그 화면으로 되돌린다.
+  // 모바일 탭 전환 자체는 쌓지 않는다(앱 탭바처럼 — 탭마다 쌓이면 뒤로가기를 여러 번 눌러야 함).
+  useNavLayer(
+    'v',
+    view,
+    (next) => {
+      onViewChange(next)
+      setMobileTab(next === 'home' ? 'chat' : 'menu')
+    },
+    { def: 'home' }
+  )
 
   const handleTabClick = (tab) => {
     // 탭바의 "메뉴"는 언제 누르든 메뉴 목록부터 보여준다 — 다른 탭에 다녀왔을 때 아까 보던
@@ -592,6 +607,11 @@ export default function Dashboard({ onChangePassword, view, onViewChange }) {
         <LogoutIcon />
         로그아웃
       </button>
+      <button type="button" className="theme-toggle" onClick={() => setWithdrawOpen(true)}>
+        <WithdrawIcon />
+        회원 탈퇴
+      </button>
+      {withdrawOpen && <WithdrawModal onClose={() => setWithdrawOpen(false)} />}
     </div>
   )
 
@@ -1219,6 +1239,21 @@ function HistoryIcon() {
     <svg width="16" height="16" viewBox="0 0 24 24" fill="none" aria-hidden="true">
       <circle cx="12" cy="12" r="8.5" stroke="currentColor" strokeWidth="1.9" />
       <path d="M12 7.5V12l3 2" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" />
+    </svg>
+  )
+}
+
+// 회원 탈퇴 — 사람 + 빼기 표시(LogoutIcon과 같은 크기·선 굵기)
+function WithdrawIcon() {
+  return (
+    <svg width="17" height="17" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+      <path
+        d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2M9 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8M17 11h6"
+        stroke="currentColor"
+        strokeWidth="1.8"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
     </svg>
   )
 }
