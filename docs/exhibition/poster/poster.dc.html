@@ -1,0 +1,171 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<title>Future Drive 포스터</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Noto+Sans+KR:wght@400;500;700;900&amp;display=swap" rel="stylesheet">
+<style>
+body{margin:0}
+a{color:#1f3a5f}a:hover{color:#142842}
+</style>
+</helmet>
+<div style="width: 1188px; height: 1682px; box-sizing: border-box; padding: 52px 60px 44px; background: #ffffff; font-family: 'Noto Sans KR', sans-serif; color: #1c2430; display: flex; flex-direction: column; justify-content: space-between; gap: 24px">
+
+  <div style="display: flex; flex-direction: column; align-items: center; gap: 10px; padding-bottom: 24px; border-bottom: 4px solid {{accent}}">
+    <p style="margin: 0; font-size: 22px; font-weight: 500; color: #4a5566; letter-spacing: 2px">AI 기반 취업 역량 분석 및 직무 추천 시스템</p>
+    <h1 style="margin: 0; font-size: 92px; font-weight: 900; color: {{accent}}; letter-spacing: -2px">Future Drive</h1>
+    <p style="margin: 0; font-size: 22px; color: #4a5566">강남대학교 ICT융합공학부 소프트웨어전공 · 정민수 · 김현중</p>
+  </div>
+
+  <div style="display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 24px 28px">
+
+    <section style="display: flex; flex-direction: column; gap: 12px">
+      <div style="display: flex; align-items: center; gap: 12px">
+        <span style="background: {{point}}; color: #ffffff; font-size: 20px; font-weight: 700; padding: 6px 14px; border-radius: 6px">01</span>
+        <h2 style="margin: 0; font-size: 28px; font-weight: 700">개발 동기</h2>
+      </div>
+      <p style="margin: 0; font-size: 19px; line-height: 1.6; color: #333d4b">채용 사이트는 공고만 보여줄 뿐, “이 회사에 가려면 내가 뭐가 부족한지”는 알려주지 않습니다. 취업 준비생은 무엇을, 어떤 순서로 준비해야 할지 막막합니다.</p>
+    </section>
+
+    <section style="display: flex; flex-direction: column; gap: 12px">
+      <div style="display: flex; align-items: center; gap: 12px">
+        <span style="background: {{point}}; color: #ffffff; font-size: 20px; font-weight: 700; padding: 6px 14px; border-radius: 6px">02</span>
+        <h2 style="margin: 0; font-size: 28px; font-weight: 700">개발 목표</h2>
+      </div>
+      <p style="margin: 0; font-size: 19px; line-height: 1.6; color: #333d4b">내 스펙과 목표 공고를 AI가 비교해 부족한 역량을 짚어 주고, 학습 계획과 매일의 할 일까지 만들어 꾸준히 준비하도록 돕습니다.</p>
+    </section>
+
+    <section style="display: flex; flex-direction: column; gap: 12px">
+      <div style="display: flex; align-items: center; gap: 12px">
+        <span style="background: {{point}}; color: #ffffff; font-size: 20px; font-weight: 700; padding: 6px 14px; border-radius: 6px">03</span>
+        <h2 style="margin: 0; font-size: 28px; font-weight: 700">기존 서비스와 차별점</h2>
+      </div>
+      <div style="display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); font-size: 17px; border: 1px solid #d5dbe3; border-radius: 8px; overflow: hidden">
+        <div style="padding: 10px 12px; background: #eef2f7; font-weight: 700">항목</div>
+        <div style="padding: 10px 12px; background: #eef2f7; font-weight: 700">기존 채용 사이트</div>
+        <div style="padding: 10px 12px; background: #eef2f7; font-weight: 700; color: {{accent}}">Future Drive</div>
+        <div style="padding: 10px 12px; border-top: 1px solid #d5dbe3">스펙 비교</div>
+        <div style="padding: 10px 12px; border-top: 1px solid #d5dbe3">평균·지원자 통계</div>
+        <div style="padding: 10px 12px; border-top: 1px solid #d5dbe3; font-weight: 500">공고별 AI 진단</div>
+        <div style="padding: 10px 12px; border-top: 1px solid #d5dbe3">학습 계획</div>
+        <div style="padding: 10px 12px; border-top: 1px solid #d5dbe3">없음</div>
+        <div style="padding: 10px 12px; border-top: 1px solid #d5dbe3; font-weight: 500">자동 생성</div>
+        <div style="padding: 10px 12px; border-top: 1px solid #d5dbe3">할 일 관리</div>
+        <div style="padding: 10px 12px; border-top: 1px solid #d5dbe3">없음</div>
+        <div style="padding: 10px 12px; border-top: 1px solid #d5dbe3; font-weight: 500">캘린더·오늘 할 일</div>
+      </div>
+    </section>
+
+    <section style="display: flex; flex-direction: column; gap: 12px">
+      <div style="display: flex; align-items: center; gap: 12px">
+        <span style="background: {{point}}; color: #ffffff; font-size: 20px; font-weight: 700; padding: 6px 14px; border-radius: 6px">04</span>
+        <h2 style="margin: 0; font-size: 28px; font-weight: 700">시스템 구조</h2>
+      </div>
+      <div style="display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: 17px; font-weight: 500">
+        <div style="flex: 1; text-align: center; padding: 18px 8px; border: 2px solid {{accent}}; border-radius: 10px">React<br>화면</div>
+        <span style="font-size: 24px; color: #7a8594" aria-hidden="true">→</span>
+        <div style="flex: 1; text-align: center; padding: 18px 8px; border: 2px solid {{accent}}; border-radius: 10px">FastAPI<br>서버 5개</div>
+        <span style="font-size: 24px; color: #7a8594" aria-hidden="true">→</span>
+        <div style="flex: 1; display: flex; flex-direction: column; gap: 8px">
+          <div style="text-align: center; padding: 8px; background: #eef2f7; border-radius: 8px">Supabase DB</div>
+          <div style="text-align: center; padding: 8px; background: #eef2f7; border-radius: 8px">Gemini AI</div>
+        </div>
+      </div>
+      <p style="margin: 0; font-size: 16px; color: #4a5566">Vercel 배포 · 원티드 채용공고 수집 · pgvector 벡터 검색</p>
+    </section>
+  </div>
+
+  <section style="display: flex; flex-direction: column; gap: 14px; padding: 22px 24px; background: #f4f7fb; border-radius: 14px">
+    <div style="display: flex; align-items: center; gap: 12px">
+      <span style="background: {{point}}; color: #ffffff; font-size: 20px; font-weight: 700; padding: 6px 14px; border-radius: 6px">05</span>
+      <h2 style="margin: 0; font-size: 28px; font-weight: 700">핵심 기능 — 공고 찾기부터 매일의 할 일까지</h2>
+    </div>
+    <div style="display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 16px">
+      <div style="display: flex; flex-direction: column; gap: 8px">
+        <div style="height: 250px; border: 2px dashed #9aa6b5; border-radius: 10px; background: #ffffff; display: flex; align-items: center; justify-content: center; text-align: center; font-size: 16px; color: #6b7685">[화면 캡처]<br>챗봇 공고 카드</div>
+        <p style="margin: 0; font-size: 18px; font-weight: 700">① AI 챗봇</p>
+        <p style="margin: 0; font-size: 16px; line-height: 1.5; color: #333d4b">말로 물으면 조건에 맞는 공고를 카드로 추천</p>
+      </div>
+      <div style="display: flex; flex-direction: column; gap: 8px">
+        <div style="height: 250px; border: 2px dashed #9aa6b5; border-radius: 10px; background: #ffffff; display: flex; align-items: center; justify-content: center; text-align: center; font-size: 16px; color: #6b7685">[화면 캡처]<br>비교분석</div>
+        <p style="margin: 0; font-size: 18px; font-weight: 700">② 비교분석</p>
+        <p style="margin: 0; font-size: 16px; line-height: 1.5; color: #333d4b">가진 기술·부족한 기술과 AI 조언</p>
+      </div>
+      <div style="display: flex; flex-direction: column; gap: 8px">
+        <div style="height: 250px; border: 2px dashed #9aa6b5; border-radius: 10px; background: #ffffff; display: flex; align-items: center; justify-content: center; text-align: center; font-size: 16px; color: #6b7685">[화면 캡처]<br>학습 계획</div>
+        <p style="margin: 0; font-size: 18px; font-weight: 700">③ 학습 계획</p>
+        <p style="margin: 0; font-size: 16px; line-height: 1.5; color: #333d4b">공고 업무에 맞춘 단계별 할 일 자동 생성</p>
+      </div>
+      <div style="display: flex; flex-direction: column; gap: 8px">
+        <div style="height: 250px; border: 2px dashed #9aa6b5; border-radius: 10px; background: #ffffff; display: flex; align-items: center; justify-content: center; text-align: center; font-size: 16px; color: #6b7685">[화면 캡처]<br>캘린더·오늘 할 일</div>
+        <p style="margin: 0; font-size: 18px; font-weight: 700">④ 캘린더</p>
+        <p style="margin: 0; font-size: 16px; line-height: 1.5; color: #333d4b">날짜별 일정, 못 한 학습은 자동으로 다음 날로</p>
+      </div>
+    </div>
+  </section>
+
+  <div style="display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 24px 28px">
+    <section style="display: flex; flex-direction: column; gap: 12px">
+      <div style="display: flex; align-items: center; gap: 12px">
+        <span style="background: {{point}}; color: #ffffff; font-size: 20px; font-weight: 700; padding: 6px 14px; border-radius: 6px">06</span>
+        <h2 style="margin: 0; font-size: 28px; font-weight: 700">데이터와 AI</h2>
+      </div>
+      <ul style="margin: 0; padding-left: 22px; font-size: 18px; line-height: 1.7; color: #333d4b">
+        <li>원티드 채용공고 17,248건 직접 수집·정제</li>
+        <li>제목 키워드 + 의미(벡터) 검색을 합쳐 공고 추천</li>
+        <li>회사가 중시하는 가치를 AI로 분석해 조언에 반영</li>
+      </ul>
+    </section>
+
+    <section style="display: flex; flex-direction: column; gap: 12px">
+      <div style="display: flex; align-items: center; gap: 12px">
+        <span style="background: {{point}}; color: #ffffff; font-size: 20px; font-weight: 700; padding: 6px 14px; border-radius: 6px">07</span>
+        <h2 style="margin: 0; font-size: 28px; font-weight: 700">결과</h2>
+      </div>
+      <div style="display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px">
+        <div style="padding: 14px 16px; border: 1px solid #d5dbe3; border-radius: 10px">
+          <p style="margin: 0; font-size: 15px; color: #4a5566">검색 정확도(딱 맞는 공고 비율)</p>
+          <p style="margin: 4px 0 0; font-size: 30px; font-weight: 900; color: {{accent}}">74.7% → 88.0%</p>
+        </div>
+        <div style="padding: 14px 16px; border: 1px solid #d5dbe3; border-radius: 10px">
+          <p style="margin: 0; font-size: 15px; color: #4a5566">비교분석 다시 열기</p>
+          <p style="margin: 4px 0 0; font-size: 30px; font-weight: 900; color: {{accent}}">6.02초 → 0.27초</p>
+        </div>
+        <div style="padding: 14px 16px; border: 1px solid #d5dbe3; border-radius: 10px">
+          <p style="margin: 0; font-size: 15px; color: #4a5566">자동 테스트</p>
+          <p style="margin: 4px 0 0; font-size: 30px; font-weight: 900; color: {{accent}}">420개 통과</p>
+        </div>
+        <div style="padding: 14px 16px; border: 1px solid #d5dbe3; border-radius: 10px">
+          <p style="margin: 0; font-size: 15px; color: #4a5566">학습 계획 품질(5점 척도)</p>
+          <p style="margin: 4px 0 0; font-size: 30px; font-weight: 900; color: {{accent}}">2.95 → 4.32</p>
+        </div>
+      </div>
+    </section>
+  </div>
+
+  <section style="display: flex; align-items: center; gap: 20px; padding: 20px 24px; border-radius: 14px; background: {{accent}}; color: #ffffff">
+    <span style="background: #ffffff; color: {{accent}}; font-size: 20px; font-weight: 700; padding: 6px 14px; border-radius: 6px">08</span>
+    <h2 style="margin: 0; font-size: 28px; font-weight: 700; white-space: nowrap">기대 효과</h2>
+    <p style="margin: 0; font-size: 19px; line-height: 1.5">공고를 보는 데서 끝나지 않고, 부족한 역량을 매일 조금씩 채우며 목표 기업에 맞춰 준비하는 취업 준비 습관을 만듭니다.</p>
+  </section>
+
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"accent":{"editor":"color","default":"#1f3a5f","options":["#1f3a5f","#0f5c4d","#5b2a86","#8a3b12"]},"point":{"editor":"color","default":"#d9622b","options":["#d9622b","#c0392b","#1f7a5a","#2e5aac"]},"$preview":{"width":1188,"height":1682}}'>
+class Component extends DCLogic {
+  renderVals() {
+    return {
+      accent: this.props.accent ?? '#1f3a5f',
+      point: this.props.point ?? '#d9622b'
+    };
+  }
+}
+</script>
+</body>
+</html>
