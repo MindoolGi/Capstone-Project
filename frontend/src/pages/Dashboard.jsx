@@ -14,11 +14,22 @@ import ChatStudyWidget from './ChatStudyWidgets.jsx'
 import ChatbotButton from '../components/ChatbotButton.jsx'
 import AiQuotaModal from '../components/AiQuotaModal.jsx'
 import WithdrawModal from './WithdrawModal.jsx'
+import {
+  AwardIcon,
+  BriefcaseIcon,
+  ChecklistIcon,
+  CodeIcon,
+  DatabaseIcon,
+  FolderIcon,
+  RouteIcon,
+  SparkIcon,
+  TargetIcon,
+  UserIcon,
+} from '../components/uiIcons.jsx'
 import { reportQuota } from '../aiQuota.js'
 import { createStudyPlan, deleteStudyPlan, requestStudySetup, studyDoneAnswer } from '../studyPlanApi.js'
 import { shortDate, weekdaysLabel } from '../studySchedule.js'
-import useFitScale from '../useFitScale.js'
-import useIsMobile from '../useIsMobile.js'
+import { COMPACT_QUERY, useMediaQuery } from '../useIsMobile.js'
 import { useNavLayer } from '../navHistory.js'
 import './Dashboard.css'
 
@@ -26,6 +37,7 @@ const MENU = [
   {
     // 그룹 제목("내 정보") 자체는 눌러도 아무 데도 안 가고, 마이페이지는 하위 "정보 수정"으로만 들어간다
     label: '내 정보',
+    Icon: UserIcon,
     items: [
       { label: '정보 수정', view: 'mypage' },
       { label: '경력 수정', view: 'career' },
@@ -34,9 +46,24 @@ const MENU = [
       { label: '간단 요약', action: 'summary' },
     ],
   },
-  { label: '취업 로드맵', items: [{ label: '비교분석', view: 'compare' }, { label: '추천학습', view: 'learning' }] },
-  { label: 'TO-DO LIST', items: [{ label: '캘린더', view: 'calendar' }, { label: '체크리스트', view: 'checklist' }] },
-  { label: '채용공고 DB', view: 'admin-jobs', items: [] },
+  {
+    label: '취업 로드맵',
+    Icon: RouteIcon,
+    items: [{ label: '비교분석', view: 'compare' }, { label: '추천학습', view: 'learning' }],
+  },
+  {
+    label: 'TO-DO LIST',
+    Icon: ChecklistIcon,
+    items: [{ label: '캘린더', view: 'calendar' }, { label: '체크리스트', view: 'checklist' }],
+  },
+  { label: '채용공고 DB', Icon: DatabaseIcon, view: 'admin-jobs', items: [] },
+]
+
+// 채팅 첫 화면의 추천 질문(2026-11-12) — 누르면 입력칸에 채워만 준다(바로 보내지 않음, 고쳐서 보낼 수 있게)
+const SUGGESTED_QUESTIONS = [
+  '내 스펙에 맞는 신입 공고 찾아줘',
+  '백엔드 개발자가 되려면 뭘 준비해야 해?',
+  '서울 데이터 분석가 공고 보여줘',
 ]
 
 const DEFAULT_BIO = '이곳에 자기소개를 해주세요!'
@@ -79,8 +106,11 @@ const MOBILE_TABS = [
 ]
 
 export default function Dashboard({ onChangePassword, view, onViewChange }) {
-  useFitScale(1600)
-  const isMobile = useIsMobile()
+  // 창 폭에 따라 배치를 바꾼다(2026-11-12 — 예전엔 1600px보다 좁으면 화면 전체를 zoom으로 축소해서 글자가 작아졌다).
+  // 1023px 이하는 하단 탭바 화면(isMobile — 이름은 예전 그대로, 태블릿·좁은 PC 창도 포함), 1024~1279px은 3단 중
+  // 오른쪽 요약을 서랍(summaryOpen)으로 빼고, 1280px 이상은 3단. 글자 크기는 어느 폭에서나 그대로.
+  const isMobile = useMediaQuery(COMPACT_QUERY)
+  const [summaryOpen, setSummaryOpen] = useState(false) // 1024~1279px의 요약 서랍(그보다 넓으면 CSS가 무시)
   // 모바일에서 지금 보고 있는 탭. "메뉴" 탭은 view가 'home'이면 메뉴 목록을, 아니면 그 화면
   // (마이페이지/비교분석 등)을 보여준다. 데스크톱에선 쓰이지 않는다.
   const [mobileTab, setMobileTab] = useState(() => (view === 'home' ? 'chat' : 'menu'))
@@ -231,6 +261,7 @@ export default function Dashboard({ onChangePassword, view, onViewChange }) {
   // 모바일에서 채팅으로 갈 땐 view는 그대로 두고 탭만 옮긴다 — 메뉴 탭은 어차피 탭바로 다시
   // 들어올 때 handleTabClick이 메뉴 목록으로 되돌린다.
   const goTo = (nextView) => {
+    setSummaryOpen(false) // 요약 서랍 안의 바로가기를 눌렀으면 서랍은 닫고 그 화면으로
     if (nextView === 'home' && isMobile) {
       setMobileTab('chat')
       return
@@ -250,6 +281,16 @@ export default function Dashboard({ onChangePassword, view, onViewChange }) {
     },
     { def: 'home' }
   )
+
+  // 요약 서랍은 Esc로도 닫는다
+  useEffect(() => {
+    if (!summaryOpen) return
+    const onKey = (e) => {
+      if (e.key === 'Escape') setSummaryOpen(false)
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [summaryOpen])
 
   const handleTabClick = (tab) => {
     // 탭바의 "메뉴"는 언제 누르든 메뉴 목록부터 보여준다 — 다른 탭에 다녀왔을 때 아까 보던
@@ -507,7 +548,10 @@ export default function Dashboard({ onChangePassword, view, onViewChange }) {
             className={view === group.view ? 'menu-group-title active' : 'menu-group-title'}
             onClick={() => group.view && goTo(group.view)}
           >
-            <span>{group.label}</span>
+            <span className="menu-group-label">
+              {group.Icon && <group.Icon className="menu-group-icon" />}
+              {group.label}
+            </span>
             {group.items.length > 0 && <span className="menu-chevron" aria-hidden="true" />}
           </button>
           {/* 하위 항목은 평소엔 접혀 있다가 그룹에 마우스를 올리거나(포커스 포함) 펼쳐진다 — Dashboard.css 참고.
@@ -528,7 +572,8 @@ export default function Dashboard({ onChangePassword, view, onViewChange }) {
                         }
                         if (item.action === 'summary') {
                           e.preventDefault()
-                          setMobileTab('summary')
+                          setMobileTab('summary') // 탭바 화면
+                          setSummaryOpen(true) // 1024~1279px 서랍(3단에선 요약이 늘 보여서 CSS가 무시)
                           return
                         }
                         if (!item.view) return // 아직 화면 없는 자리(의도된 placeholder)
@@ -684,11 +729,14 @@ export default function Dashboard({ onChangePassword, view, onViewChange }) {
   const summary = (
     <>
       <div className="profile-row">
+        {/* 사진이 없으면 이름 첫 글자(예전엔 /avatar.png 기본 이미지 — 파일이 없는 환경에선 분홍 빈 원으로 보였다) */}
         <div
           className="profile-avatar"
           style={profile?.avatar_url ? { backgroundImage: `url(${profile.avatar_url})` } : undefined}
-        />
-        <div>
+        >
+          {!profile?.avatar_url && <span aria-hidden="true">{profile?.name?.trim()?.[0] ?? ''}</span>}
+        </div>
+        <div className="profile-text">
           <h2 className="profile-name">{profile?.name ?? '불러오는 중...'}</h2>
           {bioEditing ? (
             <div className="bio-editor">
@@ -727,7 +775,9 @@ export default function Dashboard({ onChangePassword, view, onViewChange }) {
       </div>
 
       <div className="sidebar-block">
-        <h3 className="section-label">🎯 목표 기업</h3>
+        <h3 className="section-label">
+          <TargetIcon className="section-icon" />목표 기업
+        </h3>
         {targets === null ? (
           <p className="sidebar-empty">불러오는 중...</p>
         ) : targets.length === 0 ? (
@@ -765,7 +815,9 @@ export default function Dashboard({ onChangePassword, view, onViewChange }) {
       />
 
       <div className="sidebar-block">
-        <h3 className="section-label">💼 내 커리어</h3>
+        <h3 className="section-label">
+          <BriefcaseIcon className="section-icon" />내 커리어
+        </h3>
         {careerHistory === null ? (
           <p className="sidebar-empty">불러오는 중...</p>
         ) : careerHistory.length === 0 ? (
@@ -775,9 +827,11 @@ export default function Dashboard({ onChangePassword, view, onViewChange }) {
         ) : (
           careerHistory.map((entry, i) => (
             <div className="project" key={i}>
-              <span className="project-period">
-                {entry.period || '?'} — {entry.periodSub || '재직중'}
-              </span>
+              {(entry.period || entry.periodSub) && (
+                <span className="project-period">
+                  {entry.period || '?'} — {entry.periodSub || '재직중'}
+                </span>
+              )}
               <div className="project-body">
                 <h4>{entry.title}</h4>
                 {entry.note && <p>{entry.note}</p>}
@@ -788,7 +842,9 @@ export default function Dashboard({ onChangePassword, view, onViewChange }) {
       </div>
 
       <div className="sidebar-block">
-        <h3 className="section-label">🛠️ 내 스펙</h3>
+        <h3 className="section-label">
+          <CodeIcon className="section-icon" />내 스펙
+        </h3>
         {careerSkills === null ? (
           <p className="sidebar-empty">불러오는 중...</p>
         ) : careerSkills.length === 0 ? (
@@ -805,7 +861,9 @@ export default function Dashboard({ onChangePassword, view, onViewChange }) {
       </div>
 
       <div className="sidebar-block">
-        <h3 className="section-label">🏅 내 자격증</h3>
+        <h3 className="section-label">
+          <AwardIcon className="section-icon" />내 자격증
+        </h3>
         {careerCerts === null ? (
           <p className="sidebar-empty">불러오는 중...</p>
         ) : careerCerts.length === 0 ? (
@@ -825,7 +883,9 @@ export default function Dashboard({ onChangePassword, view, onViewChange }) {
       </div>
 
       <div className="sidebar-block">
-        <h3 className="section-label">📁 내 프로젝트</h3>
+        <h3 className="section-label">
+          <FolderIcon className="section-icon" />내 프로젝트
+        </h3>
         {careerProjects === null ? (
           <p className="sidebar-empty">불러오는 중...</p>
         ) : careerProjects.length === 0 ? (
@@ -835,9 +895,12 @@ export default function Dashboard({ onChangePassword, view, onViewChange }) {
         ) : (
           careerProjects.map((project) => (
             <div className="project" key={project.title}>
-              <span className="project-period">
-                {project.start_date || '?'} — {project.end_date || '진행중'}
-              </span>
+              {/* 날짜를 하나도 안 넣었으면 "? — 진행중" 대신 기간 줄을 뺀다 */}
+              {(project.start_date || project.end_date) && (
+                <span className="project-period">
+                  {project.start_date || '?'} — {project.end_date || '진행중'}
+                </span>
+              )}
               <div className="project-body">
                 <h4>{project.title}</h4>
                 {project.description && <p>{project.description}</p>}
@@ -857,7 +920,9 @@ export default function Dashboard({ onChangePassword, view, onViewChange }) {
       <div className="m-shell">
         <header className="m-header">
           <button type="button" className="m-brand" onClick={() => goTo('home')}>
-            <span className="m-brand-logo" />
+            <span className="m-brand-logo" aria-hidden="true">
+              FD
+            </span>
             <span className="m-brand-name">Future Drive</span>
           </button>
           {mobileTab === 'chat' && (
@@ -929,17 +994,20 @@ export default function Dashboard({ onChangePassword, view, onViewChange }) {
 
   return (
     <>
-    <div className="dashboard">
+    <div className={summaryOpen ? 'dashboard summary-open' : 'dashboard'}>
       <aside className="panel side-left">
+        {/* 로고는 로그인 화면과 같은 "FD" 표시(예전 /logo.png 원형 이미지는 파일이 없는 환경에서 큰 빈 원으로 보였다) */}
         <button type="button" className="brand-row" onClick={() => goTo('home')}>
-          <div className="brand-logo" />
-          <div>
-            <h1 className="brand-name">Future Drive</h1>
-            <p className="brand-tagline">당신의 꿈을 현실로!</p>
-          </div>
+          <span className="brand-logo" aria-hidden="true">
+            FD
+          </span>
+          <span className="brand-text">
+            <span className="brand-name">Future Drive</span>
+            <span className="brand-tagline">당신의 꿈을 현실로!</span>
+          </span>
         </button>
 
-        <h2 className="section-label">MENU</h2>
+        <h2 className="section-label">메뉴</h2>
         {menuList}
         {chatHistory}
         {sidebarFooter}
@@ -947,11 +1015,31 @@ export default function Dashboard({ onChangePassword, view, onViewChange }) {
 
       <main className="center">{pageView ?? homeView}</main>
 
-      <aside className="panel side-right">{summary}</aside>
+      <aside className="panel side-right" aria-label="내 요약">
+        {/* 1024~1279px에서 서랍으로 열렸을 때만 보이는 닫기 버튼(CSS) */}
+        <button type="button" className="summary-close" onClick={() => setSummaryOpen(false)} aria-label="요약 닫기">
+          ×
+        </button>
+        {summary}
+      </aside>
+
+      {/* 1024~1279px — 오른쪽 요약을 여는 탭과 서랍 뒤 배경(그보다 넓으면 CSS가 숨김) */}
+      {summaryOpen && <div className="summary-backdrop" onClick={() => setSummaryOpen(false)} />}
     </div>
 
-    {/* zoom이 걸린 .dashboard 밖에 둬서 화면 배율과 무관하게 오른쪽 아래에 고정 */}
-    <ChatbotButton />
+    <button
+      type="button"
+      className="summary-toggle"
+      onClick={() => setSummaryOpen((open) => !open)}
+      aria-expanded={summaryOpen}
+    >
+      <SummaryIcon />
+      <span>요약</span>
+    </button>
+
+    {/* 오른쪽 아래에 고정. 예전엔 눌러도 아무 동작이 없었고 채팅 화면에서도 떠 있었다 — 다른 화면에서만 보이고
+        누르면 채팅으로 간다(2026-11-12). */}
+    {pageView && <ChatbotButton onClick={() => goTo('home')} />}
     <AiQuotaModal />
     </>
   )
@@ -1091,8 +1179,11 @@ function Home({ question, setQuestion, messages, sending, awaitingHere, onAsk, n
       <section className={`panel cream welcome${hasMessages ? '' : ' welcome-empty'}`}>
         {!hasMessages && (
           <>
-            <h2 className="welcome-title">WELCOME</h2>
-            <p className="welcome-subtitle">무엇이든 물어보세요!</p>
+            <span className="welcome-mark" aria-hidden="true">
+              <SparkIcon />
+            </span>
+            <h2 className="welcome-title">무엇을 도와드릴까요?</h2>
+            <p className="welcome-subtitle">공고 찾기, 내 스펙 비교, 공부 계획까지 — 무엇이든 물어보세요.</p>
           </>
         )}
 
@@ -1146,6 +1237,24 @@ function Home({ question, setQuestion, messages, sending, awaitingHere, onAsk, n
             <ArrowIcon />
           </button>
         </form>
+
+        {!hasMessages && (
+          <div className="welcome-suggestions">
+            {SUGGESTED_QUESTIONS.map((q) => (
+              <button
+                key={q}
+                type="button"
+                className="welcome-suggestion"
+                onClick={() => {
+                  setQuestion(q)
+                  inputRef.current?.focus()
+                }}
+              >
+                {q}
+              </button>
+            ))}
+          </div>
+        )}
       </section>
     </>
   )

@@ -1,20 +1,21 @@
 .dashboard {
-  /* 좁은 해상도에서는 배치를 바꾸는 대신 화면 전체를 통째로 축소한다.
-     배율은 useFitScale 이 --ui-scale 로 내려준다. */
-  zoom: var(--ui-scale, 1);
-  /* min-height였을 땐 채팅이 길어지면 .dashboard 자체가 계속 늘어나서 페이지 전체가
+  /* 예전엔 1600px보다 좁으면 화면 전체를 zoom으로 통째로 축소해서(useFitScale) 글자까지 작아졌다 — 2026-11-12에 없애고
+     폭에 따라 배치를 바꾼다: 1280px 이상 3단(양쪽 폭은 창에 맞춰 조금씩), 1024~1279px은 오른쪽 요약을 서랍으로(아래 미디어 쿼리),
+     1023px 이하는 Dashboard.jsx가 하단 탭바 화면(.m-shell)을 그린다. 글자 크기는 그대로.
+     min-height였을 땐 채팅이 길어지면 .dashboard 자체가 계속 늘어나서 페이지 전체가
      스크롤됐다(사이드바도 같이 늘어나 보임) — height로 뷰포트 높이에 고정하고 넘치는
      건 각 패널(.answer-area/.side-left/.side-right) 안에서만 스크롤되게 한다. */
-  height: var(--ui-viewport-h, 100vh);
-  padding: 28px;
+  height: 100vh;
+  height: 100dvh;
+  padding: 24px;
   display: grid;
-  grid-template-columns: 420px minmax(0, 1fr) 400px;
+  grid-template-columns: clamp(244px, 19vw, 320px) minmax(0, 1fr) clamp(290px, 23vw, 380px);
   /* minmax(0, 1fr)가 핵심 — auto(기본값)면 행이 자식 콘텐츠 크기에 맞춰 커져버려서
      .dashboard의 height가 무용지물이 되고(그 안의 모든 overflow-y:auto가 먹통이 된다),
      0을 하한으로 주면 행 자체가 .dashboard 높이 밖으로 못 나간다 — "flex/grid 자식이
      내용 때문에 끝없이 늘어나서 내부 스크롤이 안 먹는" 문제의 정석적인 해결법. */
   grid-template-rows: minmax(0, 1fr);
-  gap: 36px;
+  gap: 24px;
   align-items: stretch;
   background: var(--bg-canvas);
   overflow: hidden;
@@ -22,7 +23,8 @@
 
 .panel {
   background: var(--panel-bg);
-  border-radius: 18px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
   padding: 32px;
   box-shadow: var(--shadow-panel);
 }
@@ -33,7 +35,7 @@
 
 /* ── 왼쪽 패널 ───────────────────────────────── */
 .side-left {
-  padding: 32px 36px 48px;
+  padding: 26px 22px 22px;
   display: flex;
   flex-direction: column;
   /* .dashboard가 이제 고정 높이라, 메뉴+채팅 기록이 많아져서 내용이 넘치면 사이드바
@@ -45,10 +47,11 @@
 .brand-row {
   display: flex;
   align-items: center;
-  gap: 24px;
-  margin-bottom: 56px;
-  padding: 0;
+  gap: 12px;
+  margin: 0 0 30px;
+  padding: 4px 6px;
   border: none;
+  border-radius: var(--radius);
   background: none;
   text-align: left;
   cursor: pointer;
@@ -56,32 +59,60 @@
   color: inherit;
 }
 
-.brand-logo {
+/* 로그인 화면과 같은 "FD" 로고(예전 180px 원형 /logo.png 자리) */
+.brand-logo,
+.m-brand-logo {
   flex: none;
-  width: 180px;
-  height: 180px;
-  border-radius: 50%;
-  background: #f4f4f4 url('/logo.png') center / cover no-repeat;
-  box-shadow: var(--shadow-md);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 40px;
+  height: 40px;
+  border-radius: 12px;
+  background: var(--menu-hover-bg);
+  box-shadow: 0 4px 12px rgba(13, 148, 136, 0.3);
+  font-size: 14px;
+  font-weight: 800;
+  letter-spacing: -0.02em;
+  color: #fff;
+}
+
+.brand-text {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
 }
 
 .brand-name {
-  margin: 0 0 24px;
-  font-size: 24px;
-  font-weight: 500;
+  font-size: 17px;
+  font-weight: 700;
+  letter-spacing: -0.01em;
+  color: var(--text-strong);
 }
 
 .brand-tagline {
-  margin: 0;
-  font-size: 15px;
-  color: var(--text-soft);
+  font-size: 12.5px;
+  color: var(--text-faint);
 }
 
+/* 작은 회색 구역 이름(메뉴·채팅 기록). 오른쪽 요약의 소제목은 아래 .side-right .section-label이 따로 */
 .section-label {
-  margin: 0 0 12px;
-  font-size: 16px;
-  font-weight: 400;
-  color: var(--text-strong);
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0 0 10px;
+  padding: 0 6px;
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  color: var(--text-faint);
+}
+
+.section-icon {
+  flex: none;
+  width: 16px;
+  height: 16px;
+  color: var(--brand);
 }
 
 /* 좌측 메뉴 — 그룹에 마우스를 올리면(키보드 포커스 포함) 청록색 카드로 바뀌고 하위 항목이 펼쳐진다.
@@ -89,8 +120,8 @@
 .menu {
   display: flex;
   flex-direction: column;
-  gap: 6px;
-  margin: 0 0 40px;
+  gap: 4px;
+  margin: 0 0 28px;
   padding: 0;
   list-style: none;
   color: var(--text);
@@ -98,27 +129,21 @@
 
 .menu-group {
   position: relative;
-  border-radius: 14px;
+  border-radius: var(--radius);
   isolation: isolate;
-  transition: box-shadow 0.3s ease, transform 0.3s ease;
 }
 
-/* 그라데이션 배경은 transition이 안 돼서, 배경을 가상요소에 깔고 opacity로 페이드 */
+/* 펼쳐진 그룹 배경 — 2026-11-12에 진한 청록 그라데이션 카드에서 옅은 청록 면으로(글자는 진한 청록).
+   배경을 가상요소에 깔고 opacity로 페이드 */
 .menu-group::before {
   content: '';
   position: absolute;
   inset: 0;
   z-index: -1;
   border-radius: inherit;
-  background: var(--menu-hover-bg);
+  background: var(--brand-soft);
   opacity: 0;
-  transition: opacity 0.3s ease;
-}
-
-.menu-group:hover,
-.menu-group:has(:focus-visible) {
-  box-shadow: var(--menu-hover-shadow);
-  transform: translateX(2px);
+  transition: opacity 0.25s ease;
 }
 
 .menu-group:hover::before,
@@ -131,29 +156,46 @@
   align-items: center;
   justify-content: space-between;
   width: 100%;
-  padding: 11px 16px;
+  padding: 10px 12px;
   border: none;
   background: none;
   font-family: inherit;
-  font-size: 15px;
+  font-size: 14.5px;
   font-weight: 600;
-  color: var(--text);
+  color: var(--text-soft);
   text-align: left;
   cursor: pointer;
-  transition: color 0.25s ease;
+  transition: color 0.2s ease;
+}
+
+.menu-group-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.menu-group-icon {
+  flex: none;
+  width: 18px;
+  height: 18px;
+  color: var(--text-faint);
+  transition: color 0.2s ease;
 }
 
 .menu-group-title:focus-visible {
   outline: none;
 }
 
-.menu-group-title.active {
-  color: var(--menu-active-text);
+.menu-group-title.active,
+.menu-group-title.active .menu-group-icon {
+  color: var(--brand);
 }
 
 .menu-group:hover .menu-group-title,
-.menu-group:has(:focus-visible) .menu-group-title {
-  color: var(--menu-hover-text);
+.menu-group:has(:focus-visible) .menu-group-title,
+.menu-group:hover .menu-group-icon,
+.menu-group:has(:focus-visible) .menu-group-icon {
+  color: var(--brand-strong);
 }
 
 .menu-chevron {
@@ -186,7 +228,7 @@
 .menu-sub > ul {
   min-height: 0;
   margin: 0;
-  padding: 0 8px;
+  padding: 0 8px 0 36px;
   overflow: hidden;
   list-style: none;
 }
@@ -227,44 +269,31 @@
 .menu-sub a {
   display: flex;
   align-items: center;
-  gap: 10px;
   padding: 7px 10px;
-  border-radius: 9px;
-  font-size: 14px;
-  color: var(--menu-hover-text);
+  border-radius: var(--radius-sm);
+  font-size: 13.5px;
+  color: var(--text-muted);
   text-decoration: none;
-  opacity: 0.85;
-  transition: background-color 0.2s ease, opacity 0.2s ease;
-}
-
-.menu-sub a::before {
-  content: '';
-  width: 5px;
-  height: 5px;
-  border-radius: 50%;
-  background: currentColor;
-  opacity: 0.6;
+  transition: background-color 0.2s ease, color 0.2s ease;
 }
 
 .menu-sub a:hover,
 .menu-sub a:focus-visible {
   outline: none;
-  background: rgba(255, 255, 255, 0.18);
-  opacity: 1;
+  background: var(--panel-bg);
+  color: var(--text-strong);
 }
 
 .menu-sub a.active {
+  background: var(--panel-bg);
   font-weight: 700;
-  opacity: 1;
-}
-
-.menu-sub a.active::before {
-  opacity: 1;
+  color: var(--brand-strong);
+  box-shadow: var(--shadow-sm);
 }
 
 /* 채팅 기록 */
 .chat-history {
-  margin-bottom: 40px;
+  margin-bottom: 24px;
 }
 
 .chat-history-head {
@@ -279,28 +308,27 @@
 }
 
 .chat-history-new {
-  padding: 6px 14px;
-  border: none;
-  border-radius: 14px;
-  background: var(--accent-soft);
-  box-shadow: var(--shadow-sm);
+  padding: 5px 12px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--surface-raised);
   font-family: inherit;
-  font-size: 13px;
+  font-size: 12.5px;
+  font-weight: 600;
   color: var(--text-soft);
   cursor: pointer;
-  transition: background 0.15s ease, box-shadow 0.15s ease;
+  transition: border-color 0.15s ease, color 0.15s ease;
 }
 
 .chat-history-new:hover {
-  background: var(--accent-soft-hover);
-  box-shadow: var(--shadow-md);
+  border-color: var(--brand);
+  color: var(--brand-strong);
 }
 
 .chat-history-empty {
   margin: 0;
   padding: 12px 14px;
-  border: 1px dashed var(--border-dashed);
-  border-radius: 12px;
+  border-radius: var(--radius);
   background: var(--surface-muted);
   font-size: 13px;
   line-height: 1.6;
@@ -376,33 +404,40 @@
   color: #d3455b;
 }
 
+/* 다크 모드·로그아웃·회원 탈퇴 — 2026-11-12에 그림자 있는 알약 버튼 3개에서 구분선 아래 한 줄짜리 목록으로 */
 .sidebar-footer {
   margin-top: auto;
+  padding-top: 14px;
+  border-top: 1px solid var(--border);
   display: flex;
   flex-direction: column;
-  align-items: flex-start;
-  gap: 8px;
+  gap: 2px;
 }
 
 .theme-toggle {
   display: flex;
   align-items: center;
   gap: 10px;
-  padding: 10px 18px;
+  width: 100%;
+  padding: 9px 12px;
   border: none;
-  border-radius: 22px;
-  background: var(--accent-soft);
-  box-shadow: var(--shadow-sm);
+  border-radius: var(--radius-sm);
+  background: none;
   font-family: inherit;
-  font-size: 14px;
-  color: var(--text-soft);
+  font-size: 13.5px;
+  color: var(--text-muted);
+  text-align: left;
   cursor: pointer;
-  transition: background 0.15s ease, box-shadow 0.15s ease;
+  transition: background 0.15s ease, color 0.15s ease;
 }
 
 .theme-toggle:hover {
-  background: var(--accent-soft-hover);
-  box-shadow: var(--shadow-md);
+  background: var(--surface-muted);
+  color: var(--text-strong);
+}
+
+.theme-toggle:last-of-type:hover {
+  color: var(--danger);
 }
 
 /* ── 가운데 ─────────────────────────────────── */
@@ -457,19 +492,65 @@
   max-width: 560px;
 }
 
+.welcome-mark {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 52px;
+  height: 52px;
+  margin-bottom: 18px;
+  border-radius: 16px;
+  background: var(--brand-soft);
+  color: var(--brand);
+}
+
+.welcome-mark svg {
+  width: 26px;
+  height: 26px;
+}
+
 .welcome-title {
   margin: 0 0 8px;
   text-align: center;
-  font-size: 22px;
-  font-weight: 500;
-  letter-spacing: 1px;
+  font-size: 26px;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  color: var(--text-strong);
 }
 
 .welcome-subtitle {
-  margin: 0 0 22px;
+  margin: 0 0 28px;
   text-align: center;
-  font-size: 14px;
+  font-size: 14.5px;
+  color: var(--text-faint);
+}
+
+/* 추천 질문 — 누르면 입력칸에 채워진다 */
+.welcome-suggestions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 8px;
+  max-width: 600px;
+  margin-top: 16px;
+}
+
+.welcome-suggestion {
+  padding: 8px 14px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--surface-raised);
+  font-family: inherit;
+  font-size: 13px;
   color: var(--text-soft);
+  cursor: pointer;
+  transition: border-color 0.15s ease, color 0.15s ease, background 0.15s ease;
+}
+
+.welcome-suggestion:hover {
+  border-color: var(--brand);
+  background: var(--brand-soft);
+  color: var(--brand-strong);
 }
 
 /* 예전엔 배경/그림자가 있는 "박스 안의 박스"였는데, 메시지가 패널 배경 위에 바로 쌓이도록
@@ -517,9 +598,8 @@
 .chat-bubble {
   margin: 0;
   max-width: 100%;
-  padding: 12px 16px;
+  padding: 11px 15px;
   border-radius: 16px;
-  box-shadow: var(--shadow-sm);
   white-space: pre-wrap;
   word-break: break-word;
 }
@@ -532,12 +612,12 @@
 
 .chat-row.ai .chat-bubble {
   border-top-left-radius: 4px;
-  background: var(--panel-bg);
+  background: var(--surface-muted);
   color: var(--text);
 }
 
 .chat-row.ai.error .chat-bubble {
-  color: #d3455b;
+  color: var(--danger);
 }
 
 .chat-bubble a {
@@ -607,8 +687,8 @@
 
 .chat-job-card:hover,
 .chat-job-card:focus-visible {
-  border-color: var(--menu-active-text);
-  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.06);
+  border-color: var(--brand);
+  box-shadow: var(--shadow-md);
   outline: none;
 }
 
@@ -676,24 +756,35 @@
   color: var(--text-soft);
 }
 
+/* 입력창 — 2026-11-12에 "안이 파인 라벤더 입력칸 + 따로 떨어진 버튼"에서 테두리 상자 하나 안에 입력칸과 보내기 버튼을
+   넣은 모양으로(포커스 시 청록 테두리) */
 .ask-row {
-  margin-top: 22px;
+  margin-top: 18px;
   display: flex;
   align-items: flex-end;
-  gap: 16px;
+  gap: 8px;
+  padding: 7px 7px 7px 16px;
+  border: 1px solid var(--border);
+  border-radius: 18px;
+  background: var(--surface-raised);
+  box-shadow: var(--shadow-sm);
+  transition: border-color 0.15s ease, box-shadow 0.15s ease;
+}
+
+.ask-row:focus-within {
+  border-color: var(--brand);
+  box-shadow: var(--focus-ring);
 }
 
 .ask-row textarea {
   flex: 1;
-  min-height: 44px;
+  min-height: 40px;
   max-height: 160px;
-  padding: 12px 20px;
+  padding: 10px 0;
   border: none;
-  border-radius: 22px;
-  background: var(--accent-soft);
-  box-shadow: inset 0 2px 5px rgba(17, 17, 17, 0.09);
+  background: none;
   font-family: inherit;
-  font-size: 14px;
+  font-size: 14.5px;
   line-height: 20px;
   color: var(--text-strong);
   outline: none;
@@ -707,28 +798,30 @@
 
 .ask-button {
   flex: none;
-  width: 105px;
-  height: 44px;
+  width: 40px;
+  height: 40px;
   border: none;
-  border-radius: 22px;
-  background: var(--accent);
-  box-shadow: var(--shadow-sm);
-  color: var(--text-strong);
+  border-radius: 12px;
+  background: var(--menu-hover-bg);
+  color: #fff;
   cursor: pointer;
   display: flex;
   align-items: center;
   justify-content: center;
-  transition: background 0.15s ease, box-shadow 0.15s ease, transform 0.15s ease;
+  transition: filter 0.15s ease, transform 0.15s ease;
+}
+
+.ask-button svg {
+  width: 20px;
+  height: 20px;
 }
 
 .ask-button:hover {
-  background: var(--accent-hover);
-  box-shadow: var(--shadow-md);
+  filter: brightness(1.06);
   transform: translateY(-1px);
 }
 
 .ask-button:active {
-  box-shadow: inset 0 2px 5px rgba(0, 0, 0, 0.25);
   transform: translateY(0);
 }
 
@@ -741,7 +834,7 @@
 
 /* ── 오른쪽 패널 ─────────────────────────────── */
 .side-right {
-  padding: 32px 36px 44px;
+  padding: 26px 24px 28px;
   /* .side-left와 같은 이유 — 프로필/스펙/프로젝트가 많아지면 내용이 밖으로 잘리지 않고
      이 패널 안에서만 스크롤되게 한다. */
   min-height: 0;
@@ -750,35 +843,49 @@
 
 .profile-row {
   display: flex;
-  gap: 22px;
-  margin-bottom: 40px;
+  align-items: flex-start;
+  gap: 16px;
+  margin-bottom: 26px;
+  padding-bottom: 22px;
+  border-bottom: 1px solid var(--border);
 }
 
+/* 사진이 없으면 이름 첫 글자를 보여준다(예전 기본값은 /avatar.png + 분홍 배경) */
 .profile-avatar {
   flex: none;
-  width: 96px;
-  height: 96px;
+  display: grid;
+  place-items: center;
+  width: 64px;
+  height: 64px;
   border-radius: 50%;
-  background: #f4c9c9 url('/avatar.png') center / cover no-repeat;
-  box-shadow: var(--shadow-md);
+  background: var(--brand-soft) center / cover no-repeat;
+  font-size: 24px;
+  font-weight: 700;
+  color: var(--brand);
+}
+
+.profile-text {
+  min-width: 0;
+  flex: 1;
 }
 
 .profile-name {
-  margin: 0 0 12px;
-  font-size: 21px;
-  font-weight: 500;
+  margin: 4px 0 4px;
+  font-size: 18px;
+  font-weight: 700;
+  letter-spacing: -0.01em;
 }
 
 .profile-desc {
-  margin: 0;
+  margin: 0 0 0 -4px;
   padding: 2px 4px;
   border: none;
   border-radius: 6px;
   background: none;
   font-family: inherit;
-  font-size: 14px;
-  line-height: 1.65;
-  color: var(--text);
+  font-size: 13.5px;
+  line-height: 1.6;
+  color: var(--text-muted);
   text-align: left;
   cursor: pointer;
 }
@@ -844,25 +951,30 @@
   cursor: default;
 }
 
+/* 요약 소제목 — 2026-11-12에 "검은 세로 막대 + 이모지"에서 청록 선 아이콘 + 굵은 글자로 */
 .side-right .section-label {
-  margin-bottom: 14px;
-  padding-left: 12px;
-  border-left: 3px solid var(--text-strong);
+  margin-bottom: 12px;
+  padding: 0;
+  font-size: 14px;
+  font-weight: 700;
+  letter-spacing: -0.01em;
+  color: var(--text-strong);
 }
 
 .sidebar-block {
-  margin-bottom: 32px;
+  margin-bottom: 26px;
 }
 
 .sidebar-block:last-child {
   margin-bottom: 0;
 }
 
+/* 빈 상태 — 점선 상자 대신 옅은 면 */
 .sidebar-empty {
   margin: 0;
-  padding: 14px 16px;
-  border: 1px dashed var(--border-dashed);
-  border-radius: 12px;
+  padding: 12px 14px;
+  border: 1px solid transparent;
+  border-radius: var(--radius);
   background: var(--surface-muted);
   font-size: 13px;
   line-height: 1.6;
@@ -872,32 +984,36 @@
 .sidebar-empty-button {
   display: block;
   width: 100%;
-  border: 1px dashed var(--border-dashed);
-  background: var(--surface-muted);
   font: inherit;
+  font-size: 13px;
   text-align: left;
-  color: var(--text-faint);
   cursor: pointer;
+  transition: border-color 0.15s ease, background 0.15s ease, color 0.15s ease;
 }
 
 .sidebar-empty-button:hover {
-  border-color: var(--text-strong);
-  background: var(--accent-soft-hover);
-  color: var(--text-soft);
+  border-color: var(--brand);
+  background: var(--brand-soft);
+  color: var(--brand-strong);
 }
 
-/* 비교분석(Compare.jsx) 상단의 .roadmap-select와 같은 느낌 — 이미 생성해둔 목표기업들
-   중에서 고르면 바로 그 공고의 비교분석으로 이동한다. */
+/* 현재 목표기업 선택 — 이미 생성해둔 목표기업들 중에서 고른다 */
 .sidebar-target-select {
   width: 100%;
   border: 1px solid var(--border);
   background: var(--surface-raised);
   color: var(--text);
-  border-radius: 12px;
-  padding: 12px 16px;
-  font-size: 14px;
+  border-radius: var(--radius);
+  padding: 10px 12px;
+  font-size: 13.5px;
   font-family: inherit;
   cursor: pointer;
+}
+
+.sidebar-target-select:focus {
+  outline: none;
+  border-color: var(--brand);
+  box-shadow: var(--focus-ring);
 }
 
 /* 현재 목표기업 선택 + 비교분석 바로가기 (2026-10-24) */
@@ -931,54 +1047,161 @@
 }
 
 .career li {
-  padding: 6px 14px;
+  padding: 5px 12px;
+  border: 1px solid var(--border);
   border-radius: 999px;
-  background: var(--surface-muted);
-  font-size: 13px;
-  color: var(--text-strong);
+  background: var(--surface-raised);
+  font-size: 12.5px;
+  font-weight: 500;
+  color: var(--text-soft);
 }
 
+/* 경력·프로젝트 카드 — 회색 면 대신 테두리 카드, 기간은 제목 위 작은 글자 */
 .project {
   display: flex;
-  gap: 20px;
-  padding: 14px 16px;
-  border-radius: 12px;
-  background: var(--surface-muted);
+  flex-direction: column;
+  gap: 4px;
+  padding: 12px 14px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--surface-raised);
 }
 
 .project + .project {
-  margin-top: 12px;
+  margin-top: 8px;
 }
 
 .project-period {
-  width: 92px;
-  flex: none;
-  font-size: 13px;
-  color: var(--text-muted);
+  font-size: 12px;
+  color: var(--text-faint);
 }
 
 .project-body h4 {
-  margin: 0 0 8px;
-  font-size: 15px;
-  font-weight: 500;
+  margin: 0 0 4px;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--text-strong);
 }
 
 .project-body p {
   margin: 0;
-  font-size: 14px;
-  line-height: 1.6;
-  color: var(--text-soft);
+  font-size: 13px;
+  line-height: 1.55;
+  color: var(--text-muted);
 }
 
-/* 축소 하한(1600 x --ui-scale 0.6 = 960px)보다 좁으면 더 줄여도 읽을 수 없으므로 세로로 쌓는다.
-   미디어 쿼리는 zoom 과 무관하게 실제 뷰포트 폭으로 판정된다. */
-@media (max-width: 960px) {
+/* ── 오른쪽 요약 서랍 (1024~1279px) ─────────────────────────────
+   3단을 다 펼치면 가운데가 너무 좁아지는 폭 — 메뉴 + 가운데 2단으로 두고, 요약은 화면 오른쪽 "요약" 탭(또는 메뉴 > 간단 요약)으로
+   여닫는 서랍이 된다. 1280px 이상에선 서랍 관련 요소(.summary-toggle/-close/-backdrop)를 전부 숨긴다. */
+.summary-toggle,
+.summary-close,
+.summary-backdrop {
+  display: none;
+}
+
+@media (max-width: 1279px) {
   .dashboard {
-    grid-template-columns: 1fr;
+    grid-template-columns: clamp(232px, 24vw, 300px) minmax(0, 1fr);
+    gap: 20px;
+    padding: 20px;
+  }
+
+  /* .dashboard 안의 것만 — 탭바 화면(.m-shell)의 요약 탭도 .side-right를 쓰는데 그쪽은 서랍이 아니다 */
+  .dashboard .side-right {
+    position: fixed;
+    top: 12px;
+    right: 12px;
+    bottom: 12px;
+    z-index: 60;
+    width: min(380px, calc(100vw - 24px));
+    box-shadow: var(--shadow-md), 0 24px 60px rgba(15, 23, 42, 0.25);
+    transform: translateX(calc(100% + 24px));
+    visibility: hidden;
+    transition: transform 0.28s cubic-bezier(0.4, 0, 0.2, 1), visibility 0.28s;
+  }
+
+  .dashboard.summary-open .side-right {
+    transform: none;
+    visibility: visible;
+  }
+
+  .dashboard .side-right .profile-row {
+    padding-right: 36px; /* 닫기 버튼 자리 */
+  }
+
+  .summary-backdrop {
+    display: block;
+    position: fixed;
+    inset: 0;
+    z-index: 55;
+    background: rgba(15, 23, 42, 0.3);
+    animation: summary-fade 0.2s ease-out;
+  }
+
+  @keyframes summary-fade {
+    from {
+      opacity: 0;
+    }
+  }
+
+  .summary-close {
+    display: block;
+    position: absolute;
+    top: 14px;
+    right: 14px;
+    width: 32px;
+    height: 32px;
+    padding: 0;
+    border: none;
+    border-radius: 50%;
+    background: var(--surface-muted);
+    font-size: 20px;
+    line-height: 1;
+    color: var(--text-muted);
+    cursor: pointer;
+  }
+
+  /* 화면 오른쪽 가장자리에 붙은 세로 탭 */
+  .summary-toggle {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 4px;
+    position: fixed;
+    top: 50%;
+    right: 0;
+    z-index: 50;
+    padding: 12px 8px 12px 10px;
+    border: 1px solid var(--border);
+    border-right: none;
+    border-radius: 12px 0 0 12px;
+    background: var(--panel-bg);
+    box-shadow: var(--shadow-md);
+    font-family: inherit;
+    font-size: 12px;
+    font-weight: 700;
+    color: var(--brand-strong);
+    cursor: pointer;
+    transform: translateY(-50%);
+  }
+
+  .summary-toggle svg {
+    width: 20px;
+    height: 20px;
+  }
+
+  .summary-toggle:hover {
+    background: var(--brand-soft);
   }
 }
 
-/* ── 모바일 레이아웃 (768px 이하, useIsMobile) ─────────────────────
+@media (prefers-reduced-motion: reduce) {
+  .dashboard .side-right {
+    transition: none;
+  }
+}
+
+/* ── 탭바 화면 (1023px 이하 — 휴대폰·태블릿·좁은 PC 창, useIsMobile.js의 COMPACT_QUERY) ─────────────────────
    .dashboard(3단 그리드) 대신 Dashboard.jsx가 .m-shell을 그린다 — 위에 헤더, 가운데에 탭 하나의
    내용, 아래에 "메뉴 / 챗봇 / 요약" 탭바. 각 탭 안의 내용은 데스크톱과 같은 컴포넌트/클래스라서
    여기서는 크기·여백·hover 의존 동작만 모바일에 맞게 덮어쓴다. */
@@ -1012,28 +1235,27 @@
   cursor: pointer;
 }
 
+/* 모양은 위 .brand-logo와 같은 "FD" 로고, 크기만 작게 */
 .m-brand-logo {
-  width: 34px;
-  height: 34px;
-  border-radius: 50%;
-  background: #f4f4f4 url('/logo.png') center / cover no-repeat;
-  box-shadow: var(--shadow-sm);
+  width: 32px;
+  height: 32px;
+  border-radius: 10px;
+  font-size: 12px;
 }
 
 .m-brand-name {
   font-size: 17px;
-  font-weight: 600;
+  font-weight: 700;
 }
 
 .m-header-button {
   display: flex;
   align-items: center;
   gap: 6px;
-  padding: 8px 14px;
-  border: none;
-  border-radius: 18px;
-  background: var(--accent-soft);
-  box-shadow: var(--shadow-sm);
+  padding: 7px 12px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--surface-raised);
   font-family: inherit;
   font-size: 13px;
   color: var(--text-soft);
@@ -1110,7 +1332,6 @@
 
 .m-shell .ask-row {
   margin-top: 12px;
-  gap: 10px;
 }
 
 /* 16px 미만이면 iOS Safari가 입력창에 포커스할 때 화면을 확대해버린다 */
@@ -1118,14 +1339,6 @@
   font-size: 16px;
 }
 
-.m-shell .ask-button {
-  width: 52px;
-}
-
-.m-shell .ask-button svg {
-  width: 24px;
-  height: 24px;
-}
 
 /* 채팅 기록 — 아래에서 올라오는 시트 */
 .m-sheet-backdrop {
@@ -1226,7 +1439,7 @@
 }
 
 .m-shell .menu-sub > ul {
-  padding: 0 0 10px;
+  padding: 0 0 10px 28px;
 }
 
 .m-shell .menu-sub li {
@@ -1264,11 +1477,10 @@
 
 .m-shell .menu-sub a.active {
   color: var(--menu-active-text);
+  box-shadow: none;
 }
 
 .m-shell .sidebar-footer {
-  flex-direction: row;
-  flex-wrap: wrap;
   margin-top: 0;
 }
 

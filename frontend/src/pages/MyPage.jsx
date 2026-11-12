@@ -251,7 +251,7 @@ export default function MyPage({
 
   return (
     <section className="panel cream mypage">
-      <h2 className="mypage-title">MYPAGE</h2>
+      <h2 className="mypage-title">마이페이지</h2>
 
       {resumeView === 'list' ? (
         <ResumeList profile={profile} onOpen={(id) => setResumeView(id)} onBack={() => setResumeView(null)} />

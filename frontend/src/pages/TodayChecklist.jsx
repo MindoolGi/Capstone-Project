@@ -12,6 +12,7 @@ import {
   splitTasks,
 } from '../calendarTasks.js'
 import { TaskItem, TaskQuickAdd } from './CalendarTaskItem.jsx'
+import { ChecklistIcon } from '../components/uiIcons.jsx'
 import './Roadmap.css'
 import './TodayChecklist.css'
 
@@ -286,7 +287,9 @@ export function TodayLearningSummary({ profile, jobId = null, onOpenChecklist, o
 
   return (
     <div className="sidebar-block">
-      <h3 className="section-label">📋 오늘 할 학습</h3>
+      <h3 className="section-label">
+        <ChecklistIcon className="section-icon" />오늘 할 학습
+      </h3>
       {agenda === null ? (
         <p className="sidebar-empty">불러오는 중...</p>
       ) : agenda.todayTotal === 0 ? (

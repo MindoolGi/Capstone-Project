@@ -64,14 +64,14 @@ def _reload_home(page):
 
 def test_로그인하면_메인화면에_내_이름과_빈_상태_안내가_보인다(page):
     assert page.locator(".profile-name").first.inner_text() == "E2E 사용자"
-    sidebar = page.locator(".sidebar-block", has_text="🎯 목표 기업").first
+    sidebar = page.locator(".sidebar-block", has_text="목표 기업").first
     sidebar.get_by_text("아직 설정한 목표 기업이 없어요").wait_for()  # "불러오는 중..."이 끝나길 기다림
-    page.locator(".sidebar-block", has_text="📋 오늘 할 학습").get_by_text("오늘은 학습 일정이 없어요").wait_for()
+    page.locator(".sidebar-block", has_text="오늘 할 학습").get_by_text("오늘은 학습 일정이 없어요").wait_for()
 
 
 def test_사이드바에서_오늘_할_학습을_체크하면_DB에_저장된다(page, user, target):
     _reload_home(page)  # 로그인 후에 넣은 목표기업·일정을 불러오게
-    summary = page.locator(".sidebar-block", has_text="📋 오늘 할 학습").first
+    summary = page.locator(".sidebar-block", has_text="오늘 할 학습").first
     item = summary.locator("label", has_text="Docker: Dockerfile 작성해보기")
     item.wait_for()
     assert "2개 중 0개 완료" in summary.inner_text()
@@ -97,9 +97,9 @@ def test_캘린더_칸에는_과목명만_한_번_보이고_아래_목록엔_전
 
 def test_목표기업을_삭제하면_새로고침_없이_사이드바와_오늘_할_학습에서_사라지고_DB_일정도_지워진다(page, user, target):
     _reload_home(page)
-    sidebar_target = page.locator(".sidebar-block", has_text="🎯 목표 기업").first
+    sidebar_target = page.locator(".sidebar-block", has_text="목표 기업").first
     sidebar_target.locator("option", has_text=target["job"]["title"]).wait_for(state="attached")
-    page.locator(".sidebar-block", has_text="📋 오늘 할 학습").locator("label", has_text="Dockerfile").wait_for()
+    page.locator(".sidebar-block", has_text="오늘 할 학습").locator("label", has_text="Dockerfile").wait_for()
 
     _go(page, "취업 로드맵", "비교분석")
     page.once("dialog", lambda d: d.accept())  # "목표기업을 삭제할까요?" 확인창
@@ -108,7 +108,7 @@ def test_목표기업을_삭제하면_새로고침_없이_사이드바와_오늘
     # 새로고침 없이 바로 반영(예전엔 F5 전까지 사이드바에 남았다 — 2026-10-25 사용자 보고)
     # (같은 문구가 비교분석 화면 본문에도 있어서 반드시 사이드바 블록 안에서만 찾는다)
     sidebar_target.get_by_text("아직 설정한 목표 기업이 없어요").wait_for()
-    page.locator(".sidebar-block", has_text="📋 오늘 할 학습").get_by_text("오늘은 학습 일정이 없어요").wait_for()
+    page.locator(".sidebar-block", has_text="오늘 할 학습").get_by_text("오늘은 학습 일정이 없어요").wait_for()
 
     # 실제 DB에서도 할 일과 캘린더 일정이 지워졌는지(예전엔 roadmap만 지워져 일정이 남았다)
     assert user.select("roadmap", f"job_id=eq.{target['job']['id']}") == []
