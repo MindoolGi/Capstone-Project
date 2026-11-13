@@ -5657,3 +5657,34 @@ Claude Code로 작업한 요청(질문)·답변·수정 내용·시간을 시간
 **수정 내용**
 - `docs/exhibition/README.md` — 새 문서
 - `docs/exhibition/poster/poster.dc.html`, `docs/exhibition/poster/canvas.json` — 포스터 시안 사본
+
+## 2026-11-12 10:06 — 논문을 적용한 부분 정리
+
+**질문**
+> 이 프로젝트 폴더에서 논문을 적용한 부분이 뭐야?
+
+**답변 요약**
+- `docs/research/관련연구_및_평가설계.md`와 코드 주석(`chat.py`, `roadmap.py`, `eval/`)을 찾아 정리: ① 챗봇 공고 검색의 RRF 합치기(Cormack 2009, k=60) + 가중 RRF(Bruch 2023) ② 평가 방법(NDCG — Järvelin & Kekäläinen 2002, RAGAS — Es 2024, LLM 채점자 — Zheng 2023, kappa) ③ 추천학습 "과제 중심 단계형 학습 계획"(GenMentor·PlanGlow·PathBuilder·Abu-Rasheed·Frej, 선수 관계 성질 — Liang 2015) ④ 목표 깊이 선택(GenMentor·PlanGlow 목표 명료화).
+- 그 외 설명 가능한 추천·SkillSpan·채용 추천 서베이 등은 코드 적용이 아니라 이미 만든 설계의 근거로만 인용. 최소 시간·기술 계층 등은 문서에 "논문 근거 아님(경험값)"으로 구분돼 있음.
+- 검증: 문서·코드 읽기만 함(실행 없음).
+
+**수정 내용**
+- 없음
+
+## 2026-11-12 10:10 — 공고 적합도 평가 xlsx 파일 찾기
+
+**질문**
+> 공고 적합도 평가 방법 파일이 여기 있어?
+> xlsx파일이래
+
+**답변 요약**
+- 저장소 전체와 git 기록(모든 브랜치), 바탕화면·다운로드·문서 폴더에서 .xlsx/.xls를 찾았지만 없음. 비슷한 것은 공고 검색 채점용 CSV(eval/retrieval/labels/ — 엑셀로 열어 채점하던 파일, 사람 채점본 human_현중.csv)와 채점 기준·결과(eval/retrieval/README.md, score.md).
+- 추천 공고(match.py) 적합도 평가(가상 프로필 20개)는 docs/research 2-1에 계획만 있고 파일은 아직 없음. 조원이 따로 만든 xlsx일 수 있어 받아야 함.
+- 검증: 파일 검색만 함.
+- (추가) 사용자 정정 "csv 파일이래" → 있음: eval/retrieval/labels/ 의 CSV 6개(template.csv 채점 시트 274줄, claude.csv Claude 전체 채점, human_sample.csv 사람 확인용 무작위 50줄, human_현중.csv 김현중 채점본, to_label_variants.csv·claude_variants.csv 개선안 비교용). 채점 기준은 eval/retrieval/README.md "채점 기준" 절, 계산은 score.py → score.md.
+
+**질문(추가)**
+> csv 파일이래
+
+**수정 내용**
+- 없음
