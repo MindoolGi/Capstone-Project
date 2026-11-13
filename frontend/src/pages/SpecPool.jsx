@@ -424,7 +424,7 @@ export default function SpecPool({ profile, onBack }) {
 
   return (
     <section className="panel cream mypage">
-      <h2 className="mypage-title">MYPAGE</h2>
+      <h2 className="mypage-title">마이페이지</h2>
       <div className="spec-pool">
         <div className="spec-pool-head">
           <h3 className="spec-pool-title">경력 수정</h3>

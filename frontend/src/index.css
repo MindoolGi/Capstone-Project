@@ -2,80 +2,100 @@
   box-sizing: border-box;
 }
 
+/* 화면 전체의 기준값(2026-11-12 디자인 개편). 예전엔 강조색이 라벤더(버튼)·청록(메뉴)·파랑(챗봇 버튼)으로 섞여
+   있어서, 로그인 화면과 같은 청록 하나를 강조색으로 정하고 바탕은 흰색·연회색으로 통일했다(가운데 크림색 패널도 흰색).
+   대부분 화면이 아래 변수 이름을 그대로 쓰니 값만 바꿔도 전체가 따라온다 — 이름(accent, panel-cream 등)은 예전 그대로. */
 :root {
-  --bg-app: #f6f7f9;
-  --bg-canvas: #f0f0f0;
+  --bg-app: #f3f5f8;
+  --bg-canvas: #eef1f5;
   --panel-bg: #fff;
-  --panel-cream: #fbfbea;
-  --surface-sunken: #f0f0f0;
-  --surface-muted: #f2f2f2;
+  --panel-cream: #fff;
+  --surface-sunken: #f3f5f7;
+  --surface-muted: #f4f6f8;
   --surface-raised: #fff;
 
-  --text-strong: #111;
-  --text: #222;
-  --text-soft: #333;
-  --text-muted: #555;
-  --text-faint: #777;
-  --text-placeholder: #8a8f98;
+  --text-strong: #111827;
+  --text: #1f2937;
+  --text-soft: #374151;
+  --text-muted: #4b5563;
+  --text-faint: #6b7280;
+  --text-placeholder: #9ca3af;
   --text-inverse: #fff;
 
-  --border: #ddd;
-  --border-strong: #c9c9c9;
-  --border-dashed: #b5b5b5;
+  --border: #e5e7eb;
+  --border-strong: #d1d5db;
+  --border-dashed: #cbd2da;
 
-  --accent: #e6d5fb;
-  --accent-hover: #dbc4fa;
-  --accent-soft: #f0eef7;
-  --accent-soft-hover: #e6e1f5;
-  --accent-check: #a78bfa;
+  /* 예전 라벤더 자리 — 버튼·말풍선 같은 "강조 면"은 옅은 청록, 체크 표시는 진한 청록 */
+  --accent: #ccf0ea;
+  --accent-hover: #b6e9e1;
+  --accent-soft: #f0faf8;
+  --accent-soft-hover: #e0f4f0;
+  --accent-check: #0d9488;
+
+  --brand: #0d9488;
+  --brand-strong: #0f766e;
+  --brand-soft: rgba(13, 148, 136, 0.1);
+  --focus-ring: 0 0 0 4px rgba(13, 148, 136, 0.18);
+  --danger: #d3455b;
 
   --menu-hover-bg: linear-gradient(135deg, #14b8a6, #0d9488);
   --menu-hover-text: #fff;
   --menu-hover-shadow: 0 6px 16px rgba(13, 148, 136, 0.28);
   --menu-active-text: #0d9488;
 
-  --shadow-sm: 0 2px 5px rgba(17, 17, 17, 0.12);
-  --shadow-md: 0 4px 12px rgba(17, 17, 17, 0.12);
-  --shadow-panel: 0 1px 2px rgba(17, 17, 17, 0.05), 0 8px 24px rgba(17, 17, 17, 0.08);
-  --shadow-inset: inset 0 2px 6px rgba(17, 17, 17, 0.1);
+  --radius-sm: 8px;
+  --radius: 12px;
+  --radius-lg: 20px;
+
+  --shadow-sm: 0 1px 2px rgba(15, 23, 42, 0.06), 0 1px 3px rgba(15, 23, 42, 0.06);
+  --shadow-md: 0 4px 12px rgba(15, 23, 42, 0.08);
+  --shadow-panel: 0 1px 2px rgba(15, 23, 42, 0.04), 0 8px 24px rgba(15, 23, 42, 0.06);
+  --shadow-inset: inset 0 1px 3px rgba(15, 23, 42, 0.08);
 }
 
 :root[data-theme='dark'] {
-  --bg-app: #14161a;
-  --bg-canvas: #14161a;
-  --panel-bg: #1e2126;
-  --panel-cream: #23242a;
-  --surface-sunken: #16181c;
-  --surface-muted: #282b31;
-  --surface-raised: #2d3038;
+  --bg-app: #111317;
+  --bg-canvas: #111317;
+  --panel-bg: #1b1e23;
+  --panel-cream: #1b1e23;
+  --surface-sunken: #14161a;
+  --surface-muted: #23272d;
+  --surface-raised: #262a31;
 
-  --text-strong: #f2f3f5;
-  --text: #dfe1e5;
-  --text-soft: #c8ccd2;
-  --text-muted: #a2a8b0;
+  --text-strong: #f3f4f6;
+  --text: #e2e4e8;
+  --text-soft: #c9cdd3;
+  --text-muted: #a3a9b1;
   --text-faint: #8b919a;
-  --text-placeholder: #757b85;
-  --text-inverse: #14161a;
+  --text-placeholder: #6f7680;
+  --text-inverse: #111317;
 
-  --border: #3a3f46;
-  --border-strong: #3f444c;
-  --border-dashed: #4b5058;
+  --border: #31353c;
+  --border-strong: #3b4048;
+  --border-dashed: #474d56;
 
-  --accent: #5b4589;
-  --accent-hover: #6d539f;
-  --accent-soft: #2e2b3a;
-  --accent-soft-hover: #393549;
-  --accent-check: #a78bfa;
+  --accent: #134e48;
+  --accent-hover: #17605a;
+  --accent-soft: #182a29;
+  --accent-soft-hover: #1e3534;
+  --accent-check: #2dd4bf;
+
+  --brand: #2dd4bf;
+  --brand-strong: #5eead4;
+  --brand-soft: rgba(45, 212, 191, 0.12);
+  --focus-ring: 0 0 0 4px rgba(45, 212, 191, 0.2);
+  --danger: #ff7a8c;
 
   --menu-hover-bg: linear-gradient(135deg, #0f9488, #0b7268);
   --menu-hover-text: #f2fffd;
   --menu-hover-shadow: 0 6px 16px rgba(0, 0, 0, 0.45);
   --menu-active-text: #2dd4bf;
 
-  --shadow-sm: 0 2px 5px rgba(0, 0, 0, 0.4);
+  --shadow-sm: 0 1px 3px rgba(0, 0, 0, 0.4);
   --shadow-md: 0 4px 12px rgba(0, 0, 0, 0.45);
-  --shadow-panel: 0 1px 2px rgba(0, 0, 0, 0.3), 0 8px 24px rgba(0, 0, 0, 0.4);
-  --shadow-inset: inset 0 2px 6px rgba(0, 0, 0, 0.45);
+  --shadow-panel: 0 1px 2px rgba(0, 0, 0, 0.3), 0 8px 24px rgba(0, 0, 0, 0.35);
+  --shadow-inset: inset 0 1px 3px rgba(0, 0, 0, 0.4);
 }
 
 html,
