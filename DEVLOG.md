@@ -5815,3 +5815,19 @@ Claude Code로 작업한 요청(질문)·답변·수정 내용·시간을 시간
 - `frontend/src/pages/Dashboard.css` — zoom 제거, 3단 폭 clamp, 1024~1279px 서랍 스타일, 예전 960px 규칙 삭제
 - `frontend/src/components/ChatbotButton.css` — 주석
 - `CLAUDE.md` — 8번 모바일 레이아웃 항목에 변경 기록
+
+## 2026-11-14 17:10 — 프로젝트 폴더 전체 점검·파악
+
+**질문**
+> 이 프로젝트 폴더를 전부 한번 체크하고 학습해줘.
+
+**답변 요약**
+- 저장소 전체(추적 파일 267개, 커밋 192개)를 훑고 CLAUDE.md 설명과 실제 구조를 대조함: `frontend/api/` 5개 FastAPI(chat 1,724줄·roadmap 2,298줄·core·match·parse-pdf, 엔드포인트 26개), `frontend/src/` React 화면 20여 개 + 순수 함수 모듈(Vitest), `backend/`(Spring Boot, 보관용), `Claude Code Files/`(크롤러·백필·마감 처리), `tests/`(단위·통합·E2E·시스템), `eval/`(RAGAS·검색 정확도·학습 계획 평가), `perf/`, `docs/`.
+- 점검 중 발견한 것(수정은 안 함):
+  - `tests/system/test_system.py`가 파일 맨 위에서 `playwright`를 import해서, playwright가 없는 환경에선 `python -m pytest tests`가 수집 단계에서 통째로 에러(skip 이전에 터짐). CI(`.github/workflows/tests.yml`)는 `tests/requirements.txt`(pytest·pytest-cov만)를 설치하고 `pytest tests`를 돌리므로 CI도 같은 이유로 실패하고 있을 가능성이 높음 — 저장소가 비공개라 Actions 결과는 직접 확인 못 함.
+  - 안 쓰는 파일로 보이는 것: `frontend/src/lib/supabaseClient.js`(옛 환경 변수 이름, import하는 곳 없음), `frontend/vite-project/`(Vite TS 기본 템플릿), 루트 `gg.txt`·`test.py`(초기 원티드 크롤러 PoC)·`package.json`.
+  - 이 PC 환경: conda `z310`은 비어 있고 `py310`에 서버·테스트 의존성이 있음(CLAUDE.md의 "두 번째 PC = z310" 설명과 다름). `frontend/node_modules`에 vitest가 없어 `npx vitest`가 최신판(5.1)을 받아 실행됨 — `npm install` 필요.
+- 검증: `py310`으로 pytest(시스템 테스트 제외) 353 passed·45 skipped(통합·E2E는 환경 변수 없어 skip), Vitest 86 passed. 통합·E2E·시스템 테스트와 화면은 안 돌림.
+
+**수정 내용**
+- 없음(이 DEVLOG 항목만 추가)
