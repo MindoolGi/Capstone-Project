@@ -1,0 +1,105 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<title>Future Drive 테스트 결과</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Noto+Sans+KR:wght@400;500;700;900&amp;display=swap" rel="stylesheet">
+<style>
+body{margin:0}
+a{color:#0f766e}a:hover{color:#115e59}
+</style>
+</helmet>
+<div style="width: 794px; height: 1123px; box-sizing: border-box; background: #ffffff; font-family: 'Noto Sans KR', sans-serif; color: #17212b; display: flex; flex-direction: column">
+
+  <div style="height: 14px; background: {{accent}}; flex-shrink: 0"></div>
+
+  <div style="flex-grow: 1; display: flex; flex-direction: column; justify-content: space-between; padding: 48px 56px 40px">
+
+    <div style="display: flex; flex-direction: column; gap: 18px">
+      <div style="display: flex; align-items: center; gap: 14px">
+        <span style="background: {{accent}}; color: #ffffff; font-size: 20px; font-weight: 700; padding: 6px 14px; border-radius: 6px">05</span>
+        <h2 style="margin: 0; font-size: 30px; font-weight: 700">테스트 결과</h2>
+      </div>
+      <p style="margin: 0; font-size: 18px; line-height: 1.6; color: #333d4b">기능이 ‘돌아가는지’와 AI 결과가 ‘쓸 만한지’를 따로 검증했습니다.</p>
+    </div>
+
+    <div style="display: flex; flex-direction: column; gap: 14px">
+      <div style="display: flex; align-items: baseline; justify-content: space-between">
+        <span style="font-size: 22px; font-weight: 700">자동 테스트</span>
+        <span style="font-size: 26px; font-weight: 900; color: {{accent}}">420개 전부 통과</span>
+      </div>
+
+      <div style="display: flex; flex-direction: column; gap: 8px">
+        <div style="display: grid; grid-template-columns: 280px minmax(0, 1fr); gap: 18px; align-items: center">
+          <div style="display: flex; justify-content: center"><span style="width: 44%; background: #115e59; color: #ffffff; text-align: center; padding: 12px 0; border-radius: 6px; font-size: 16px; font-weight: 700">시스템 22</span></div>
+          <span style="font-size: 15px; line-height: 1.5; color: #3d4752">실제 AI까지 켜고 로그인부터 학습 계획·로그아웃까지 22단계</span>
+        </div>
+        <div style="display: grid; grid-template-columns: 280px minmax(0, 1fr); gap: 18px; align-items: center">
+          <div style="display: flex; justify-content: center"><span style="width: 62%; background: #0f766e; color: #ffffff; text-align: center; padding: 12px 0; border-radius: 6px; font-size: 16px; font-weight: 700">E2E 11</span></div>
+          <span style="font-size: 15px; line-height: 1.5; color: #3d4752">브라우저로 실제 화면을 누르고 화면과 DB를 함께 확인</span>
+        </div>
+        <div style="display: grid; grid-template-columns: 280px minmax(0, 1fr); gap: 18px; align-items: center">
+          <div style="display: flex; justify-content: center"><span style="width: 80%; background: #b9e2db; color: #0b3f3a; text-align: center; padding: 12px 0; border-radius: 6px; font-size: 16px; font-weight: 700">통합 34</span></div>
+          <span style="font-size: 15px; line-height: 1.5; color: #3d4752">실제 DB에 임시 계정 2개를 만들어 권한·삭제 확인</span>
+        </div>
+        <div style="display: grid; grid-template-columns: 280px minmax(0, 1fr); gap: 18px; align-items: center">
+          <div style="display: flex; justify-content: center"><span style="width: 100%; background: #e2f2ef; color: #0b3f3a; text-align: center; padding: 12px 0; border-radius: 6px; font-size: 16px; font-weight: 700">단위 353</span></div>
+          <span style="font-size: 15px; line-height: 1.5; color: #3d4752">규칙·분기를 외부 서비스 없이 수 초 안에 검사</span>
+        </div>
+      </div>
+
+      <div style="background: #f4f6f8; border-radius: 10px; padding: 14px 18px; font-size: 15px; line-height: 1.6; color: #333d4b; text-wrap: pretty"><strong style="color: #17212b">테스트가 찾은 실제 버그</strong> — 남의 이력서에 내 기술이 연결 저장되던 권한 구멍, 채용공고 ‘신입’ 필터 0건, 목표기업을 지워도 분석 결과가 남던 문제를 찾아 고쳤습니다.</div>
+    </div>
+
+    <div style="display: flex; flex-direction: column; gap: 14px">
+      <span style="font-size: 22px; font-weight: 700">AI 결과 품질과 속도 (개선 전 → 후)</span>
+      <div style="display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px">
+        <div style="border: 1px solid #d5e3e1; border-radius: 12px; padding: 16px 18px; display: flex; flex-direction: column; gap: 6px">
+          <span style="font-size: 15px; font-weight: 700; color: #4b5563">공고 검색 정확도</span>
+          <span style="font-size: 32px; font-weight: 900; line-height: 1.2"><span style="color: #6b7280; font-weight: 700; font-size: 24px">74.7%</span> → <span style="color: {{accent}}">88.0%</span></span>
+          <span style="font-size: 13.5px; line-height: 1.5; color: #3d4752">추천 상위 5개 중 딱 맞는 공고 비율 · 질의 30개 중 13개 개선, 2개 하락</span>
+        </div>
+        <div style="border: 1px solid #d5e3e1; border-radius: 12px; padding: 16px 18px; display: flex; flex-direction: column; gap: 6px">
+          <span style="font-size: 15px; font-weight: 700; color: #4b5563">학습 계획 품질 (5점)</span>
+          <span style="font-size: 32px; font-weight: 900; line-height: 1.2"><span style="color: #6b7280; font-weight: 700; font-size: 24px">2.95</span> → <span style="color: {{accent}}">4.32</span></span>
+          <span style="font-size: 13.5px; line-height: 1.5; color: #3d4752">공고 8개를 기준표로 블라인드 채점, 8개 모두 개선 · AI(Claude) 채점</span>
+        </div>
+        <div style="border: 1px solid #d5e3e1; border-radius: 12px; padding: 16px 18px; display: flex; flex-direction: column; gap: 6px">
+          <span style="font-size: 15px; font-weight: 700; color: #4b5563">비교분석 다시 열기</span>
+          <span style="font-size: 32px; font-weight: 900; line-height: 1.2"><span style="color: #6b7280; font-weight: 700; font-size: 24px">6.02초</span> → <span style="color: {{accent}}">0.27초</span></span>
+          <span style="font-size: 13.5px; line-height: 1.5; color: #3d4752">내 스펙이 그대로면 AI를 다시 부르지 않고 저장된 분석을 재사용 (95% 단축)</span>
+        </div>
+        <div style="border: 1px solid #d5e3e1; border-radius: 12px; padding: 16px 18px; display: flex; flex-direction: column; gap: 6px">
+          <span style="font-size: 15px; font-weight: 700; color: #4b5563">비교분석 첫 화면 표시</span>
+          <span style="font-size: 32px; font-weight: 900; line-height: 1.2"><span style="color: #6b7280; font-weight: 700; font-size: 24px">2.1초</span> → <span style="color: {{accent}}">0.3초</span></span>
+          <span style="font-size: 13.5px; line-height: 1.5; color: #3d4752">AI 설명을 다 기다리지 않고 체크리스트부터 먼저 보여 주는 스트리밍</span>
+        </div>
+      </div>
+    </div>
+
+    <div style="display: flex; flex-direction: column; gap: 14px">
+      <p style="margin: 0; font-size: 13px; line-height: 1.6; color: #4b5563">측정 근거는 저장소의 eval/retrieval, eval/learning, docs/test-results에 원본 출력과 함께 있습니다. 검색 정확도는 AI 채점 후 사람이 50개를 다시 확인했습니다(일치 90%).</p>
+      <div style="display: flex; justify-content: space-between; align-items: center; padding-top: 14px; border-top: 1px solid #d5e3e1; font-size: 13px; color: #4b5563">
+        <span>Future Drive · AI 기반 취업 역량 분석 및 직무 추천 시스템</span>
+        <span>강남대학교 소프트웨어전공 졸업작품</span>
+      </div>
+    </div>
+
+  </div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"accent":{"editor":"color","default":"#0f766e","options":["#0f766e","#1f3a5f","#334155"]},"$preview":{"width":794,"height":1123}}'>
+class Component extends DCLogic {
+  renderVals() {
+    return { accent: this.props.accent ?? '#0f766e' };
+  }
+}
+</script>
+</body>
+</html>
