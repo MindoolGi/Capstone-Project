@@ -3,5 +3,6 @@ google-genai
 supabase
 python-dotenv
 uvicorn
-pymupdf
+# pymupdf 2.x는 onnxruntime·numpy 등 ~270MB를 같이 설치해서 Vercel 함수 500MB 한도를 넘는다 — 1.x 고정
+pymupdf>=1.24,<2
 httpx

@@ -5859,3 +5859,36 @@ Claude Code로 작업한 요청(질문)·답변·수정 내용·시간을 시간
 **수정 내용**
 - `docs/exhibition/panels/` — 5장 사본(`*.dc.html`)과 `canvas.json` 추가
 - `docs/exhibition/README.md` — "A4 패널" 항목 추가
+
+## 2026-11-16 15:30 — 프로젝트 폴더 용량 정리
+
+**질문**
+> 이 프로젝트 폴더에서 큰 용량을 차지하고, 쓸모 없는것들을 지워줘.
+
+**답변 요약**
+- 폴더별 용량을 재 보고, 어디서도 안 쓰거나 다시 만들어지는 것만 지움 — 약 240MB → 175MB.
+- `frontend/vite-project`(약 58MB, 대부분 node_modules): 2026-09-11에 만든 Vite 기본 템플릿(카운터 예제)을 그대로 둔 것. 코드·설정 어디서도 참조 안 함 → git에서도 삭제(커밋은 안 함).
+- 다시 만들어지는 것: `frontend/dist`(E2E·시스템 테스트가 실행할 때 `vite build`로 새로 만듦), `__pycache__` 6곳, `.pytest_cache`, `.coverage` — 전부 gitignore 대상.
+- 안 지운 것: `frontend/node_modules`(개발 서버·빌드에 필요), `Image Files`(42MB, git에 올라간 캐릭터 이미지 — 전시회 자료일 수 있어 사용자 판단), `.git`(58MB, 기록 자체), `gg.txt`·`test.py`·`analysis.md`·`Captures`(작은 파일, 쓰는지 사용자 확인 필요).
+- 검증: 삭제 후 용량만 확인. 빌드·테스트는 다시 돌리지 않음(지운 것 중 코드가 읽는 건 없음).
+
+**수정 내용**
+- `frontend/vite-project/` — 폴더 통째로 삭제(git rm)
+- `frontend/dist/`, `__pycache__/`, `.pytest_cache/`, `.coverage` — 삭제(git 추적 대상 아님)
+
+## 2026-11-16 15:58 — Vercel 배포 LAMBDA_SIZE_EXCEEDED(586MB) 해결
+
+**질문**
+> vercel에 배포하려는데, 
+> Error: [LAMBDA_SIZE_EXCEEDED] Total bundle size (586.78 MB) exceeds the maximum function size (500 MB).
+> 이런 오류가 나 .
+
+**답변 요약**
+- 원인 ①: `frontend/requirements.txt`의 `pymupdf`가 버전 고정이 없어서 새로 나온 2.1이 설치됨. 2.x는 레이아웃 분석용 `pymupdf_layout`·`pymupdf4llm`·`onnxruntime`·`numpy`·`networkx`를 같이 깔아서, Linux(Python 3.12) 기준으로 측정해 보니 의존성 전체가 340MB(pymupdf 114MB, onnxruntime 76MB, numpy 61MB …). 1.x(로컬·테스트 환경 1.28.2)로 고정하면 129MB.
+- 원인 ②(추정): 남은 약 250MB는 Vercel이 Python 함수에 Root Directory(frontend) 파일을 같이 넣으면서 빌드 때 설치한 `node_modules`, `src/assets` 이미지 등이 들어간 것으로 보임 → `vercel.json`의 `functions."api/*.py".excludeFiles`로 node_modules·src·dist·public 제외(API 코드는 이 폴더들을 읽지 않음, 확인함).
+- 검증: pytest 353 통과(시스템·E2E는 이 PC에 playwright가 없어서 제외). **실제 Vercel 재배포는 아직 안 함** — 배포 후 함수 크기·PDF 업로드 동작 확인 필요.
+
+**수정 내용**
+- `frontend/requirements.txt` — `pymupdf` → `pymupdf>=1.24,<2` + 이유 주석
+- `frontend/vercel.json` — `functions` 항목에 `excludeFiles` 추가
+- `CLAUDE.md` — 8번 구조도의 requirements.txt·vercel.json 설명에 한 줄씩 추가

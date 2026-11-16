@@ -379,8 +379,10 @@ Capstone-Project/
 │   ├── api/chat.py      # AI 챗봇 API(FastAPI + Gemini 자동 함수호출, Vercel Python 함수). POST /api/chat —
 │   │                    #   취업 컨설턴트 역할, 공고 질문이면 search_jobs로 job 테이블을 조회해 최대 10개 나열
 │   ├── requirements.txt # api/chat.py 의존성 (Vercel이 이걸 보고 설치)
+│   │                    #   pymupdf는 1.x 고정 — 2.x는 onnxruntime 등을 끌고 와 함수 500MB 한도 초과(2026-11-16)
 │   ├── vercel.json      # /api/chat/*, /api/roadmap/*, /api/match/* 하위 경로를 각 함수로 rewrite — Vercel은 api/x.py를
 │   │                    #   /api/x 하나에만 연결해서, 없으면 /api/roadmap/learning 등이 배포에서만 404(2026-10-14)
+│   │                    #   functions.excludeFiles로 node_modules·src 등을 Python 함수 번들에서 뺀다(2026-11-16)
 │   └── src/
 │       ├── supabaseClient.js   # Supabase 클라이언트 초기화 (.env 필요, frontend/.env.example 참고)
 │       ├── App.jsx              # 세션 상태(undefined/null/객체) 기반 라우팅
