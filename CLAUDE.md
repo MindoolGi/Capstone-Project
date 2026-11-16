@@ -419,6 +419,24 @@ backfill_jobtech.py`로 jobtech가 0건인 공고만 골라 description을 techs
 담은 경우도 있어서 덮어쓰면 위험). 결과: 커버리지 25.8% → 약 98.8%(145건만 여전히 빔).
 
 **프론트엔드 진행 상황 (2026-09 기준)**:
+- **로그인 화면 디자인 개편 (2026-11-12, 사용자 "살짝 구식 느낌")**: 시작 화면 사진 위 반투명 유리 카드(420px), "FD" 로고 + Future Drive,
+  라벨·아이콘 붙은 입력칸(포커스 시 청록 테두리), "비밀번호 찾기"는 비밀번호 라벨 옆, 큰 원형 화살표 버튼 → 글자 있는 가로 버튼(로딩 중 회전 표시),
+  오류는 빨간 안내 상자, 아래 "아직 계정이 없으신가요? 회원가입". 클래스를 전부 `login-` 접두사로 바꿈 — 예전 `Login.css`의 `.field`/`.links`/
+  `.submit-button`이 회원가입 화면에도 섞여 적용되고 있어서, 회원가입이 받아쓰던 `.links` 값은 `Signup.css`로 옮김(회원가입·비밀번호 찾기 화면 모양은
+  그대로라 로그인과 디자인이 다름). 테스트가 쓰는 안내 문구("이메일"/"비밀번호" 포함)·"로그인" 버튼 이름·`.form-error`는 유지.
+- **메인 화면·전체 디자인 개편 1차 (2026-11-12, 사용자 "메인 화면도 세련되게, 모든 페이지")**: ① 기준값(`index.css`) — 강조색을 청록 하나로
+  (라벤더 `--accent` 자리는 옅은 청록, 체크는 진한 청록), 가운데 크림색 패널(`--panel-cream`)도 흰색, 글자·테두리는 차가운 회색 계열, `--brand`/`--brand-soft`/
+  `--focus-ring`/`--danger`/`--radius-*` 추가(변수 이름은 예전 그대로라 다른 화면이 자동으로 따라옴, 다크 모드 값도 같이). ② 메인 틀(`Dashboard.jsx/.css`) —
+  "FD" 로고(예전 180px 원형 `/logo.png`는 이 PC에 `frontend/public`이 없어 빈 원), 메뉴에 선 아이콘(`components/uiIcons.jsx`) + 펼침은 옅은 청록 면,
+  "MENU" → "메뉴", 다크 모드·로그아웃·회원 탈퇴는 구분선 아래 목록, 채팅 첫 화면 "무엇을 도와드릴까요?" + 추천 질문 3개(누르면 입력칸에 채움), 입력칸·보내기
+  버튼을 테두리 상자 하나로, 오른쪽 요약 소제목은 이모지·검은 막대 대신 청록 아이콘, 빈 상태는 점선 대신 옅은 면, 프로필 사진 없으면 이름 첫 글자, 날짜 없는
+  프로젝트의 "? — 진행중" 숨김, 양쪽 패널 420/400 → 320/380px. 챗봇 버튼은 파랑 → 청록, 채팅 화면 밖에서만 보이고 누르면 채팅으로(예전엔 눌러도 동작 없음).
+  ③ 마이페이지 "MYPAGE" → 왼쪽 "마이페이지" 제목, 회색 줄 → 테두리 카드. 테스트가 쓰던 이모지 소제목("🎯 목표 기업" 등)은 글자만으로 바꿈(e2e·system).
+  남은 것: 회원가입·비밀번호 찾기, 이력서·추천학습 상세·캘린더 하루 보기 등 하위 화면별 세부, 직접 박힌 색(라벤더 흔적) 정리.
+  **디자인 포인트(같은 날, 사용자 "강남대 홈페이지처럼 상단 일자 포인트 + 다른 포인트도, 별로면 되돌려 달라")**: 전부 `frontend/src/accents.css` 한 파일 —
+  ① 화면 맨 위 5px 청록 그라데이션 띠(`body::before`, 시작·로그인 포함) ② 화면 제목(`.roadmap-title`·`.mypage-title`·`.admin-jobs-title`) 밑 짧은 청록 밑줄
+  ③ 구역 소제목(오른쪽 요약·`.roadmap-section-title`) 뒤로 이어지는 가는 선 ④ 지금 메뉴 왼쪽 청록 세로 띠 ⑤ 모바일 선택 탭 위 청록 띠.
+  **되돌리기: `main.jsx`의 `import './accents.css'` 한 줄 삭제**(다른 CSS는 안 건드림).
 - 로그인/회원가입/비밀번호 찾기·변경은 Supabase Auth로 **실제 동작**함:
   `Login.jsx`(이메일+비밀번호), `Signup.jsx`(OTP 인증 후 가입 + `user` 테이블에 이름/생년월일 저장),
   `FindPassword.jsx`(OTP 인증 후 비밀번호 재설정, 로그인 상태에서의 "비밀번호 변경"도 동일 화면 재사용).
@@ -698,6 +716,11 @@ backfill_jobtech.py`로 jobtech가 0건인 공고만 골라 description을 techs
   하위 화면이 다시 뜨는 게 헷갈린다는 피드백으로 변경(2026-10-13). 그래서 하위 화면에서 편집 중이던
   내용은 다른 탭에 다녀오면 사라진다. 이 폭에선 `useFitScale`이 축소를 안 하고(배율 1), 각 페이지 CSS의
   `@media (max-width: 768px)`가 여백/폭을 맞춘다. FAB(`ChatbotButton`)는 모바일에선 안 그림.
+  **→ 2026-11-12 zoom 축소 폐지(사용자 "창을 줄이면 글자가 전체적으로 작아진다")**: `useFitScale`(1600px 미만이면 `.dashboard`에 zoom, 1280px에서
+  80%·1024px에서 64%)을 지우고 폭에 따라 배치를 바꾼다 — 1280px 이상 3단(양쪽 폭 `clamp`로 창에 맞춤), 1024~1279px은 메뉴+가운데 2단이고
+  오른쪽 요약은 화면 오른쪽 "요약" 세로 탭(또는 메뉴 > 간단 요약)으로 여는 서랍(`summaryOpen`, Esc·배경·×로 닫힘, 화면 이동하면 닫힘),
+  **1023px 이하는 탭바 화면**(`useIsMobile.js`의 `COMPACT_QUERY`, 예전 768px에서 넓힘 — 휴대폰용 여백 조정은 여전히 `MOBILE_QUERY` 768px).
+  글자 크기는 어느 폭에서나 그대로(1600/1366/1280/1150/900/390px에서 제목 26px·zoom 1 확인). E2E·시스템 테스트는 1440px(3단)·390px라 영향 없음.
 - **목표기업별 이력서 연결 (2026-10 추가)** — 11번 항목("마스터 풀 + 부분집합" 이력서
   구조)에서 "매칭 점수는 이력서 부분집합 기준으로 계산해야 하는데, 매칭 파이프라인이
   먼저 있어야 해서 보류"라고 적어뒀던 부분을 드디어 완성(사용자 요청: "저 목표기업별로
@@ -936,8 +959,8 @@ Supabase/Gemini는 절대 안 부르고 monkeypatch로 가짜를 끼운다(인�
   전부 설치돼 있고, `conda activate py310` 후 `python ...` / `.\dev-start.ps1`(활성 환경의 python 경로를 새 창에 넘김, `$env:FD_PYTHON`로
   직접 지정도 가능). **주의**: 이 PC는 Windows Application Control이 pip로 받은 일부 DLL을 막는다(임시 폴더 venv의 pandas, py310에 pip로 받은
   `jiter`) — 그러면 그 패키지만 `conda install -n py310 <패키지>`로 바꿔 깔면 된다(jiter는 그렇게 해결). 코드엔 3.11 이상 전용 문법이 없음(확인함).
-  **두 번째 PC(`Desktop\GitHub Project\Capstone-Project`, 2026-11-04)**는 환경 이름이 `z310`(Python 3.10)이고 서버·테스트 의존성만 설치함
-  (RAGAS용 `eval/` 의존성은 아직 없음). PATH의 `python`은 Microsoft Store 바로가기라 `conda activate z310` 또는
+  **두 번째 PC(`Desktop\GitHub Project\Capstone-Project`, 2026-11-04)**는 환경 이름이 `z310`(Python 3.10)이고 서버·테스트 의존성 + E2E용
+  Playwright·Chromium(2026-11-12)만 설치함(RAGAS용 `eval/` 의존성은 아직 없음). PATH의 `python`은 Microsoft Store 바로가기라 `conda activate z310` 또는
   `$env:FD_PYTHON = "$env:USERPROFILE\anaconda3\envs\z310\python.exe"`로 지정해야 하고, PowerShell 실행 정책이 기본(Restricted)이면
   `npm`(npm.ps1)·`dev-start.ps1`이 막혀서 `Set-ExecutionPolicy -Scope CurrentUser RemoteSigned`가 필요하다. Git은 미설치.
 - 프론트: `frontend/src/techAliases.test.js`(Vitest 6개, "자바"→"Java" 회귀) — `cd frontend; npm test`.

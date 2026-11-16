@@ -132,8 +132,8 @@ def test_S01_틀린_비밀번호로는_로그인되지_않는다(browser, system
 
 def test_S02_로그인하면_메인에_내_이름과_빈_상태_안내가_보인다(page):
     assert page.locator(".profile-name").first.inner_text() == NAME
-    _sidebar(page, "🎯 목표 기업").get_by_text("아직 설정한 목표 기업이 없어요").wait_for()
-    _sidebar(page, "🛠️ 내 스펙").get_by_text("아직 등록한 기술이 없어요").wait_for()
+    _sidebar(page, "목표 기업").get_by_text("아직 설정한 목표 기업이 없어요").wait_for()
+    _sidebar(page, "내 스펙").get_by_text("아직 등록한 기술이 없어요").wait_for()
 
 
 def test_S03_마이페이지에서_이름을_바꾸면_DB와_사이드바에_반영된다(page, user):
@@ -191,7 +191,7 @@ def test_S06_경력_수정에서_기술과_프로젝트를_추가하면_마스�
     assert {"Java", "Python", "SQL"} <= techs  # "자바"는 공고와 같은 "Java"로 저장(별칭 정규화)
     assert [p["title"] for p in user.select("project", "select=title")] == ["취업 역량 분석 서비스"]
     _go(page, "내 정보", "정보 수정")  # 화면을 바꾸면 사이드바가 다시 읽는다
-    _sidebar(page, "🛠️ 내 스펙").locator("li", has_text="Java").wait_for()
+    _sidebar(page, "내 스펙").locator("li", has_text="Java").wait_for()
 
 
 def test_S07_이력서를_만들고_PDF를_올리면_AI가_분석해_채우고_저장된다(page, user, tmp_path):
@@ -332,8 +332,8 @@ def test_S16_캘린더에_학습_일정을_넣으면_오늘부터_일정이_생�
 
 def test_S17_오늘_할_학습을_체크하면_할_일이_완료로_저장된다(page, user):
     page.locator(".brand-row").click()
-    _sidebar(page, "🎯 목표 기업").locator(".sidebar-target-select").select_option(str(state["job1"]))
-    item = _sidebar(page, "📋 오늘 할 학습").locator("label").first
+    _sidebar(page, "목표 기업").locator(".sidebar-target-select").select_option(str(state["job1"]))
+    item = _sidebar(page, "오늘 할 학습").locator("label").first
     item.wait_for()
     title = item.inner_text().strip()
     item.locator("input[type=checkbox]").check()
