@@ -810,4 +810,21 @@ alter table learning_todo add column if not exists detail text;
 
 -- =============================================================
 -- 30. 비교분석 코멘트(roadmap_summary) 본인 삭제 허용 — 2026-11-02 추가 (작성 당시 25번 — 조원의 25~29번과 합치며 30번으로)
--- ======================================================
+-- =============================================================
+-- 시스템 테스트(tests/system)에서 발견: 목표기업을 삭제해도(core.py DELETE /api/core/roadmap/{job_id}) 체크리스트·할 일·
+-- 캘린더 일정은 지워지는데 분석 코멘트(roadmap_summary)는 남았다. 14번에 select 정책만 있어서 사용자 토큰으론 지울 수 없었다.
+-- 쓰기(upsert)는 여전히 roadmap.py(service_role)만 한다 — 여기선 본인 행 삭제만 연다.
+-- (2026-11-16: 조원 브랜치와 합칠 때 이 본문이 잘려 제목 줄만 남아 있던 것을 2485b57 버전에서 복구)
+drop policy if exists "roadmap_summary_delete_own" on roadmap_summary;
+create policy "roadmap_summary_delete_own" on roadmap_summary
+  for delete using (auth.uid() = user_id);
+
+-- =============================================================
+-- 31. 학습 상세보기 "수업 노트" — 2026-11-16 추가
+-- =============================================================
+-- 공부 계획·추천학습의 할 일 제목("AWS 핵심 클라우드 개념 및 주요 서비스 구성 파악")만으로는 그날 무엇을 어떻게 할지 막연했다
+-- (사용자 피드백 "선생님·교수님처럼 상세하게"). 할 일을 "학습 상세보기"에서 처음 열 때 roadmap.py(POST /api/roadmap/lesson)가
+-- 수업 노트(학습 목표·진행 순서·핵심 개념·스스로 점검·막히는 점·프로젝트 설계 등)를 만들어 여기에 저장하고, 다음부턴 다시 만들지 않는다.
+-- 쓰기는 service_role(roadmap.py)만 — 사용자는 16번의 learning_todo 정책으로 본인 행만 읽는다. 이 칸이 없는 DB에서도 수업 노트는
+-- 매번 새로 만들어서 보여준다(저장만 안 됨).
+alter table learning_todo add column if not exists guide jsonb;

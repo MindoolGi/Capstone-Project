@@ -126,6 +126,8 @@ Claude Code로 이 저장소에서 작업할 때는 **사용자의 요청(질문
 - 자격증 시험 일정용 테이블은 **없다** — 사용자가 공부 계획 입력 칸에 원서접수 시작/마감·시험일·합격 발표를 직접 넣고(시행 기관 공지 확인),
   그게 `calendar_event`(`study_plan_id`)가 된다(2026-11-04 사용자 결정). 공식 일정 DB(`cert_exam_schedule`)·Q-Net 공공데이터 API 연동은 한 번
   만들었다가 이 결정으로 뺐다 — 나중에 필요하면 공공데이터포털 "한국산업인력공단_국가자격 시험일정 조회 서비스"(data.go.kr 15074408) 참고.
+- `learning_todo.guide`(jsonb, 31번, 2026-11-16) — "학습 상세보기"에서 할 일(차시)을 처음 열 때 `roadmap.py`가 만든 수업 노트를 저장
+  (다음부턴 재사용). 쓰기는 service_role만. 칸이 없는 DB에선 매번 새로 만들고 저장만 안 함. **실제 DB 적용 여부 미확인.**
 - `chat_message.widget`(jsonb, 27번) — 챗봇 답변에 붙는 버튼/입력 칸(직무 준비 항목 선택·공부 시간 입력·계획 요약) 저장.
 - `calendar_task` — 캘린더 "할 일"(구글 캘린더 Tasks 같은 체크리스트, 2026-11-04, docs/supabase_schema.sql 28번). `task_date`(date),
   `due_time`(time, 선택 — 비우면 하루 할 일), `title`, `details`(메모, 선택), `is_completed`/`completed_at`. 사용자가 직접 만든 것만 담고
@@ -379,8 +381,10 @@ Capstone-Project/
 │   ├── api/chat.py      # AI 챗봇 API(FastAPI + Gemini 자동 함수호출, Vercel Python 함수). POST /api/chat —
 │   │                    #   취업 컨설턴트 역할, 공고 질문이면 search_jobs로 job 테이블을 조회해 최대 10개 나열
 │   ├── requirements.txt # api/chat.py 의존성 (Vercel이 이걸 보고 설치)
+│   │                    #   pymupdf는 1.x 고정 — 2.x는 onnxruntime 등을 끌고 와 함수 500MB 한도 초과(2026-11-16)
 │   ├── vercel.json      # /api/chat/*, /api/roadmap/*, /api/match/* 하위 경로를 각 함수로 rewrite — Vercel은 api/x.py를
 │   │                    #   /api/x 하나에만 연결해서, 없으면 /api/roadmap/learning 등이 배포에서만 404(2026-10-14)
+│   │                    #   functions.excludeFiles로 node_modules·src 등을 Python 함수 번들에서 뺀다(2026-11-16)
 │   └── src/
 │       ├── supabaseClient.js   # Supabase 클라이언트 초기화 (.env 필요, frontend/.env.example 참고)
 │       ├── App.jsx              # 세션 상태(undefined/null/객체) 기반 라우팅
@@ -852,6 +856,20 @@ Gemini 호출 2회 → 3~5회. **평가(`eval/learning/`)**: 공고 8개·가정
 (`LearningTodoDetail`, 칸 없으면 빼고 조회), 비교분석 공부계획 단계 접기(안 끝난 첫 단계만 펼침). 기본 할 일도 하루 분량. pytest 335, Vitest 86, vite build 성공,
 브라우저 화면 미확인. 같은 입력이어도 실행마다 분량이 달라짐(모델 판단). 조원 코드(chat.py 공부 계획·CompareStudyPlans.jsx·Calendar.jsx·learningAgenda.js) 수정이라 공유 필요.
 
+**학습 상세보기 — 차시별 수업 노트 (2026-11-16, 사용자 "공부 계획이 너무 단촐해, 선생님·교수님처럼 상세하게 / 프로젝트도 무엇을 어떻게 /
+좌측 메뉴에 학습 상세보기")** — 캘린더엔 "AWS 핵심 클라우드 개념 및 주요 서비스 구성 파악 (3/4일차)"처럼 제목만 떠서 그날 할 일이 막연했다.
+메뉴 "취업 로드맵 > 학습 상세보기"(`pages/LearningDetail.jsx`): 과목 목록(공부 계획·직무 준비·추천학습의 할 일을 과목별로 — `learningCourses.js`
+`buildCourses`) → 강의 계획표(단계별 n차시, 체크) → 차시 수업 노트. 수업 노트는 `POST /api/roadmap/lesson`(`roadmap.py` `generate_lesson`)이
+처음 열 때 한 번 만들어 `learning_todo.guide`(31번)에 저장: 학습 목표·왜 배우나·수업 진행표(분 합 = 그 할 일의 캘린더 공부 시간, 코드가 맞춤)·
+따라 하기(단계별 방법·명령 예시·확인 방법)·핵심 개념·프로젝트 설계(프로젝트/과제 단계만 — 기능·구성·폴더·진행 순서·README·면접 소개,
+같은 과목에서 이미 정한 프로젝트를 이어감)·결과물과 완료 기준·스스로 점검(면접 질문)·자주 막히는 점·다음 차시·찾아볼 키워드. 프롬프트에
+강의 계획표 전체·앞뒤 차시·계획 설명·공고 업무·내 보유 기술을 넣어 수업이 이어지게 함. 자료 링크는 `LEARNING_RESOURCES`에서 코드가 붙이고
+모델이 쓴 외부 URL은 지움(localhost는 둠). 과목 이름 규칙(기술 → 계획 기술 → 일정 제목 "이름:" → 종류)은 `_lesson_item_name`과 `todoItemName`이 같아야 함.
+캘린더(날짜 목록·하루 보기)·오늘 할 일·비교분석 공부계획·추천학습의 할 일에 "📖 수업 노트" 바로가기(`openLesson` → `openTodoId` 소비 패턴).
+뒤로가기 층 `v.lessons`(과목)·`v.lessons.t`(차시). 같은 날 공부 계획 프롬프트(`chat.py`)도 "핵심 개념·주요 서비스·파악" 같은 막연한 제목을 금지하고
+미니 프로젝트 단계는 프로젝트 하나(이름·한 줄)를 정해 계획 설명에 "미니 프로젝트: …" 줄로 붙이게 함. 실제 Gemini(무DB, 가정 컨텍스트)로
+AWS 학습 차시 5.6초·프로젝트 차시 5.7초 확인. 테스트: `tests/test_lesson.py`(13), `learningCourses.test.js`(7). **31번 SQL 실제 DB 적용·브라우저 화면 미확인.**
+
 **목표 깊이 선택 + 도달 수준 표시 (2026-11-08, 사용자 "2번까지 하자")** — 사람 채점(eval/learning)에서 "Java를 저렇게 빨리 다 공부해서 할 수 있나?
 실전으로 딥하게 가면 빡세지 않나" 지적: 계획이 어디까지 가는지 안 밝혀서 '다 배운다'처럼 보였다. 추천학습·공부 계획(챗봇 직무 준비·비교분석 공부 계획 세우기)
 둘 다 ① 깊이 선택 — 맛보기(`basic`)/과제 완성(`project`, 기본)/실무 대비(`job`), `LEARNING_DEPTHS`(roadmap.py·chat.py 같은 값, 프롬프트에 "[목표 깊이]" 줄),
@@ -959,7 +977,8 @@ Supabase/Gemini는 절대 안 부르고 monkeypatch로 가짜를 끼운다(인�
   전부 설치돼 있고, `conda activate py310` 후 `python ...` / `.\dev-start.ps1`(활성 환경의 python 경로를 새 창에 넘김, `$env:FD_PYTHON`로
   직접 지정도 가능). **주의**: 이 PC는 Windows Application Control이 pip로 받은 일부 DLL을 막는다(임시 폴더 venv의 pandas, py310에 pip로 받은
   `jiter`) — 그러면 그 패키지만 `conda install -n py310 <패키지>`로 바꿔 깔면 된다(jiter는 그렇게 해결). 코드엔 3.11 이상 전용 문법이 없음(확인함).
-  **두 번째 PC(`Desktop\GitHub Project\Capstone-Project`, 2026-11-04)**는 환경 이름이 `z310`(Python 3.10)이고 서버·테스트 의존성 + E2E용
+  **두 번째 PC(`Desktop\GitHub Project\Capstone-Project`, 2026-11-04)**는 처음엔 `z310`이었으나 2026-11-14 기준 z310은 비어 있고
+  `py310`에 서버·테스트 의존성이 있다(Playwright는 없음 → `--ignore=tests/system`). 아래는 예전 메모: 환경 이름이 `z310`(Python 3.10)이고 서버·테스트 의존성 + E2E용
   Playwright·Chromium(2026-11-12)만 설치함(RAGAS용 `eval/` 의존성은 아직 없음). PATH의 `python`은 Microsoft Store 바로가기라 `conda activate z310` 또는
   `$env:FD_PYTHON = "$env:USERPROFILE\anaconda3\envs\z310\python.exe"`로 지정해야 하고, PowerShell 실행 정책이 기본(Restricted)이면
   `npm`(npm.ps1)·`dev-start.ps1`이 막혀서 `Set-ExecutionPolicy -Scope CurrentUser RemoteSigned`가 필요하다. Git은 미설치.

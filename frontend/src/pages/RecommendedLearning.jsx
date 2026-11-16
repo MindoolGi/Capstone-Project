@@ -43,7 +43,7 @@ function LoadingDots() {
 // 클릭 → 상세" 패턴을 두 단계로 적용: activeJobId 없으면 목표기업 블록 목록, 있으면 그
 // 안에서 activeGroupKey 없으면 과목(기술명/"추천 자격증"/"추천 프로젝트 경험") 블록
 // 목록, 있으면 그 블록의 체크리스트. "뒤로"는 항상 한 단계씩만 올라간다.
-export default function RecommendedLearning({ profile, onBack }) {
+export default function RecommendedLearning({ profile, onBack, onOpenLesson }) {
   const [targets, setTargets] = useState(null) // null=로딩 중, [] = 아직 없음
   const [activeJobId, setActiveJobId] = useState(null)
   const [todos, setTodos] = useState(null) // null=로딩 중
@@ -447,6 +447,7 @@ export default function RecommendedLearning({ profile, onBack }) {
                           <ScheduleBadge dates={datesOf(todo)} />
                         </label>
                         <TodoDetail text={todo.detail} />
+                        <LessonButton todo={todo} onOpenLesson={onOpenLesson} />
                       </li>
                     ))}
                   </ul>
@@ -467,6 +468,7 @@ export default function RecommendedLearning({ profile, onBack }) {
                           <ScheduleBadge dates={datesOf(todo)} />
                     </label>
                     <TodoDetail text={todo.detail} />
+                    <LessonButton todo={todo} onOpenLesson={onOpenLesson} />
                   </li>
                 ))}
               </ul>
@@ -620,4 +622,14 @@ function ScheduleBadge({ dates }) {
   const first = fmt(dates[0])
   const last = fmt(dates[dates.length - 1])
   return <span className="learning-schedule-badge">📅 {first === last ? first : `${first}~${last}`}</span>
+}
+
+// 학습 상세보기의 이 할 일 수업 노트로(2026-11-16). 스트리밍 중 임시 항목(tmp-)은 아직 DB에 없어서 안 그린다.
+function LessonButton({ todo, onOpenLesson }) {
+  if (!onOpenLesson || String(todo.id).startsWith('tmp-')) return null
+  return (
+    <button type="button" className="lesson-open-link" onClick={() => onOpenLesson(todo.id)}>
+      📖 수업 노트 보기
+    </button>
+  )
 }

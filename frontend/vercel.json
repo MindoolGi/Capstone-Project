@@ -1,4 +1,9 @@
 {
+  "functions": {
+    "api/*.py": {
+      "excludeFiles": "{node_modules,src,dist,public,.vercel}/**"
+    }
+  },
   "rewrites": [
     { "source": "/api/chat/:path*", "destination": "/api/chat" },
     { "source": "/api/roadmap/:path*", "destination": "/api/roadmap" },

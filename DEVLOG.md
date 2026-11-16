@@ -6373,3 +6373,66 @@ Claude Code로 작업한 요청(질문)·답변·수정 내용·시간을 시간
 
 **수정 내용**
 - DEVLOG.md — 병합 충돌 해결. 나머지는 조원 커밋 그대로.
+## 2026-11-16 15:30 — 프로젝트 폴더 용량 정리
+
+**질문**
+> 이 프로젝트 폴더에서 큰 용량을 차지하고, 쓸모 없는것들을 지워줘.
+
+**답변 요약**
+- 폴더별 용량을 재 보고, 어디서도 안 쓰거나 다시 만들어지는 것만 지움 — 약 240MB → 175MB.
+- `frontend/vite-project`(약 58MB, 대부분 node_modules): 2026-09-11에 만든 Vite 기본 템플릿(카운터 예제)을 그대로 둔 것. 코드·설정 어디서도 참조 안 함 → git에서도 삭제(커밋은 안 함).
+- 다시 만들어지는 것: `frontend/dist`(E2E·시스템 테스트가 실행할 때 `vite build`로 새로 만듦), `__pycache__` 6곳, `.pytest_cache`, `.coverage` — 전부 gitignore 대상.
+- 안 지운 것: `frontend/node_modules`(개발 서버·빌드에 필요), `Image Files`(42MB, git에 올라간 캐릭터 이미지 — 전시회 자료일 수 있어 사용자 판단), `.git`(58MB, 기록 자체), `gg.txt`·`test.py`·`analysis.md`·`Captures`(작은 파일, 쓰는지 사용자 확인 필요).
+- 검증: 삭제 후 용량만 확인. 빌드·테스트는 다시 돌리지 않음(지운 것 중 코드가 읽는 건 없음).
+
+**수정 내용**
+- `frontend/vite-project/` — 폴더 통째로 삭제(git rm)
+- `frontend/dist/`, `__pycache__/`, `.pytest_cache/`, `.coverage` — 삭제(git 추적 대상 아님)
+
+## 2026-11-16 15:58 — Vercel 배포 LAMBDA_SIZE_EXCEEDED(586MB) 해결
+
+**질문**
+> vercel에 배포하려는데, 
+> Error: [LAMBDA_SIZE_EXCEEDED] Total bundle size (586.78 MB) exceeds the maximum function size (500 MB).
+> 이런 오류가 나 .
+
+**답변 요약**
+- 원인 ①: `frontend/requirements.txt`의 `pymupdf`가 버전 고정이 없어서 새로 나온 2.1이 설치됨. 2.x는 레이아웃 분석용 `pymupdf_layout`·`pymupdf4llm`·`onnxruntime`·`numpy`·`networkx`를 같이 깔아서, Linux(Python 3.12) 기준으로 측정해 보니 의존성 전체가 340MB(pymupdf 114MB, onnxruntime 76MB, numpy 61MB …). 1.x(로컬·테스트 환경 1.28.2)로 고정하면 129MB.
+- 원인 ②(추정): 남은 약 250MB는 Vercel이 Python 함수에 Root Directory(frontend) 파일을 같이 넣으면서 빌드 때 설치한 `node_modules`, `src/assets` 이미지 등이 들어간 것으로 보임 → `vercel.json`의 `functions."api/*.py".excludeFiles`로 node_modules·src·dist·public 제외(API 코드는 이 폴더들을 읽지 않음, 확인함).
+- 검증: pytest 353 통과(시스템·E2E는 이 PC에 playwright가 없어서 제외). **실제 Vercel 재배포는 아직 안 함** — 배포 후 함수 크기·PDF 업로드 동작 확인 필요.
+
+**수정 내용**
+- `frontend/requirements.txt` — `pymupdf` → `pymupdf>=1.24,<2` + 이유 주석
+- `frontend/vercel.json` — `functions` 항목에 `excludeFiles` 추가
+- `CLAUDE.md` — 8번 구조도의 requirements.txt·vercel.json 설명에 한 줄씩 추가
+
+## 2026-11-16 16:21 — 학습 상세보기(차시별 수업 노트) 추가 + 공부 계획 제목 구체화
+
+**질문**
+> (캘린더 학습 일정 스크린샷 첨부: "AWS: AWS 핵심 클라우드 개념 및 주요 서비스 구성 파악 (3/4일차) · 20:00~22:00 · 학습 · 비교분석 · 루모스 · AI/ML 엔지니어")
+> 여기에 공부 계획을 세워주는것이 있잖아, 이 공부 계획을 세우는 것이 너무 단촐해보여. 좀 상세하게 진짜 선생님, 교수님처럼 계획을 세워주게 만들고 싶어. 프로젝트도 무엇을 어떻게 어떻게 하는 것이 좋을까? 예를 들어 사진처럼 너무 학습을 막연하게 세워줬어. 진짜 상세하게 뭘 진행해야 하는지 만들고싶어. 좌측 메뉴에 학습 상세보기 등을 만들어야 할 것 같아.
+
+**답변 요약**
+- 계획 전체를 한 번에 길게 만들면(할 일 20~40개) 느리고 대부분 안 읽혀서, **할 일(차시) 하나를 처음 열 때 그 차시의 수업 노트를 만들어 저장**하는 방식으로 결정.
+  수업 노트 = 학습 목표 / 왜 배우나(공고 업무와 연결) / 수업 진행표(분 배분, 합은 그 할 일의 캘린더 공부 시간에 코드가 맞춤) / 따라 하기(단계별 방법·명령 예시·확인 방법) /
+  핵심 개념 / 프로젝트 설계(프로젝트·과제 단계만: 기능·구성·폴더·전체 진행 순서·README·면접 소개, 같은 과목에서 정한 프로젝트를 이어감) / 결과물·완료 기준 /
+  스스로 점검(면접 질문 + 힌트) / 자주 막히는 점 / 다음 차시 / 찾아볼 키워드 + 검증된 공식 문서 링크.
+- 프롬프트에 강의 계획표 전체·앞뒤 차시·계획 설명·공고 업무·내 보유 기술을 넣어 차시끼리 이어지고 겹치지 않게 함. 모델이 쓴 외부 URL은 코드로 지움(실제 실행에서 calculator.aws를 넣어서 발견).
+- 왼쪽 메뉴 "취업 로드맵 > 학습 상세보기": 과목 목록 → 강의 계획표(n차시, 체크) → 수업 노트(이전/다음 차시, 다시 만들기). 캘린더·오늘 할 일·비교분석 공부계획·추천학습 할 일에 "📖 수업 노트" 바로가기.
+- 공부 계획 생성 프롬프트(chat.py)도 보강: "핵심 개념·주요 서비스·파악" 같은 막연한 제목 금지(스크린샷 제목을 나쁜 예로), 미니 프로젝트 단계는 프로젝트 하나를 정해 계획 설명에 "미니 프로젝트: …" 줄로.
+- 스키마 파일 30번 본문이 조원 브랜치 병합 때 잘려 제목 줄만 남아 있어서 2485b57 버전에서 복구.
+- 검증: pytest 366 통과(시스템 테스트는 playwright 없음으로 제외), Vitest 92 통과, vite build 성공. 실제 Gemini로 스크린샷과 같은 AWS 차시(5.6초)·프로젝트 차시(5.7초) 노트 생성 확인(DB 미사용 가정 컨텍스트) —
+  EC2·S3·IAM·VPC를 이름으로 다루고 진행표 합 480분 일치. 프로젝트 소개 문장이 과장("획기적으로")돼서 프롬프트 보완 후 재확인.
+- **확인 못 한 것**: 31번 SQL 실제 DB 적용(없어도 동작하지만 매번 새로 만들어 Gemini 비용 발생), 브라우저 화면(이 PC py310에 Playwright 없음), 기존에 만든 계획의 제목은 그대로(새로 세운 계획부터 구체화).
+
+**수정 내용**
+- `frontend/api/roadmap.py` — 수업 노트 생성(`LESSON_SYSTEM_PROMPT`, `_lesson_context`, `_lesson_prompt`, `_clean_lesson`, `_scale_timeline`, `generate_lesson`) + `POST /api/roadmap/lesson`
+- `frontend/api/chat.py` — 공부 계획 프롬프트(막연한 제목 금지, 미니 프로젝트 이름), `study_overviews`에 "미니 프로젝트:" 줄
+- `frontend/src/learningCourses.js`(+ `.test.js`) — 과목 묶기·조회·수업 노트 요청
+- `frontend/src/pages/LearningDetail.jsx`, `LearningDetail.css` — 학습 상세보기 화면(신규)
+- `frontend/src/pages/Dashboard.jsx` — 메뉴 항목·화면 연결·`openLesson`
+- `frontend/src/pages/Calendar.jsx`, `TodayChecklist.jsx`, `RecommendedLearning.jsx`, `Compare.jsx`, `CompareStudyPlans.jsx` — "📖 수업 노트" 바로가기
+- `tests/test_lesson.py` — 단위테스트 13개(신규)
+- `docs/supabase_schema.sql` — 30번 본문 복구, 31번(`learning_todo.guide jsonb`) 추가
+- `docs/api-spec.md` — `/api/roadmap/lesson` 추가
+- `CLAUDE.md` — 3번(guide 칸)·8번(학습 상세보기 문단)·두 번째 PC 파이썬 환경(py310) 갱신

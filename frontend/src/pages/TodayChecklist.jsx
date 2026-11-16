@@ -38,7 +38,7 @@ function dayLabel(key) {
   return `${d.getMonth() + 1}월 ${d.getDate()}일 (${WEEKDAYS[d.getDay()]})`
 }
 
-export default function TodayChecklist({ profile, jobId = null, targetLabel = '', onBack, onGoLearning, onGoCalendar }) {
+export default function TodayChecklist({ profile, jobId = null, targetLabel = '', onBack, onGoLearning, onGoCalendar, onOpenLesson }) {
   const [rows, setRows] = useState(null) // null = 불러오는 중
   const [tasks, setTasks] = useState(null) // 캘린더 할 일(calendar_task), null = 불러오는 중 또는 28번 테이블 없음
   const [error, setError] = useState('')
@@ -215,6 +215,11 @@ export default function TodayChecklist({ profile, jobId = null, targetLabel = ''
                       {item.time && <span className="checklist-time">{item.time}</span>}
                     </label>
                     {item.detail && <p className="checklist-detail">{item.detail}</p>}
+                    {onOpenLesson && item.todoId && (
+                      <button type="button" className="lesson-open-link" onClick={() => onOpenLesson(item.todoId)}>
+                        📖 오늘 할 내용 자세히 보기
+                      </button>
+                    )}
                   </li>
                 ))}
               </ul>

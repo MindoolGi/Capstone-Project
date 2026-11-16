@@ -66,7 +66,7 @@ function dateLabel(key) {
   return `${m}월 ${d}일 (${WEEKDAYS[new Date(y, m - 1, d).getDay()]})`
 }
 
-export default function Calendar({ profile, jobId = null, targetLabel = '', onBack }) {
+export default function Calendar({ profile, jobId = null, targetLabel = '', onBack, onOpenLesson }) {
   const today = todayKey()
   const [cursor, setCursor] = useState(() => {
     const now = new Date()
@@ -369,6 +369,7 @@ export default function Calendar({ profile, jobId = null, targetLabel = '', onBa
                   <p className="calendar-detail-time">{formatRange(ev)}</p>
                   {ev.summary && <p className="calendar-detail-summary">{ev.summary}</p>}
                   <LearningTodoDetail text={ev.todoDetail} />
+                  <LessonLink todoId={ev.todoId} onOpenLesson={onOpenLesson} />
                 </div>
               </li>
             ))}
@@ -398,6 +399,7 @@ export default function Calendar({ profile, jobId = null, targetLabel = '', onBa
           profile={profile}
           isToday={modalDate === today}
           onToggleLearning={toggleLearning}
+          onOpenLesson={onOpenLesson}
           onToggleTask={toggleTask}
           onDeleteTask={removeTask}
           onAddTask={addTaskOn(modalDate)}
@@ -405,6 +407,16 @@ export default function Calendar({ profile, jobId = null, targetLabel = '', onBa
         />
       )}
     </section>
+  )
+}
+
+// 학습 일정 → 학습 상세보기의 그 차시 수업 노트(2026-11-16). 학습 일정이 아니면(todoId 없음) 안 그린다.
+function LessonLink({ todoId, onOpenLesson }) {
+  if (!todoId || !onOpenLesson) return null
+  return (
+    <button type="button" className="lesson-open-link" onClick={() => onOpenLesson(todoId)}>
+      📖 수업 노트 보기
+    </button>
   )
 }
 
@@ -448,6 +460,7 @@ function DayModal({
   profile,
   isToday,
   onToggleLearning,
+  onOpenLesson,
   onToggleTask,
   onDeleteTask,
   onAddTask,
@@ -708,6 +721,7 @@ function DayModal({
                       </p>
                       {ev.summary && <p className="calendar-hour-event-summary">{ev.summary}</p>}
                       <LearningTodoDetail text={ev.todoDetail} />
+                      <LessonLink todoId={ev.todoId} onOpenLesson={onOpenLesson} />
                     </div>
                     <button
                       type="button"
