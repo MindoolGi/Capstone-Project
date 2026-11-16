@@ -1,0 +1,456 @@
+/* 학습 상세보기(LearningDetail.jsx, 2026-11-16). 패널·상단바·목록 행·진행 막대는 Roadmap.css(.roadmap-*)를 그대로 쓰고
+   여기는 강의 계획표·수업 노트만. 색은 index.css 변수만 써서 다크 모드도 따라간다. */
+
+.lesson-head {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-bottom: 14px;
+}
+
+.lesson-crumb {
+  margin: 0;
+  font-size: 12.5px;
+  color: var(--text-faint);
+}
+
+.lesson-title {
+  margin: 0;
+  font-size: 19px;
+  line-height: 1.4;
+  color: var(--text-strong);
+  overflow-wrap: anywhere;
+}
+
+.lesson-no {
+  display: inline-block;
+  margin-right: 4px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: var(--brand-soft);
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--brand-strong);
+  vertical-align: 2px;
+  white-space: nowrap;
+}
+
+.lesson-meta {
+  margin: 0;
+  font-size: 13px;
+  color: var(--text-muted);
+}
+
+.lesson-done {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  align-self: flex-start;
+  margin-top: 4px;
+  padding: 6px 12px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-sm);
+  font-size: 13px;
+  color: var(--text-soft);
+  cursor: pointer;
+}
+
+.lesson-done.checked {
+  border-color: var(--brand);
+  background: var(--brand-soft);
+  color: var(--brand-strong);
+  font-weight: 600;
+}
+
+.lesson-hint {
+  margin: 0 0 12px;
+  font-size: 12.5px;
+  color: var(--text-faint);
+}
+
+.lesson-memo {
+  margin-bottom: 14px;
+  padding: 12px 14px;
+  border-radius: var(--radius);
+  background: var(--surface-muted);
+  font-size: 13px;
+  line-height: 1.6;
+  color: var(--text-soft);
+}
+
+.lesson-memo p {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.lesson-memo .lesson-memo-title {
+  margin-bottom: 4px;
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--text-muted);
+}
+
+/* 강의 계획표 */
+.lesson-stage {
+  margin-bottom: 16px;
+}
+
+.lesson-stage-title {
+  display: flex;
+  justify-content: space-between;
+  margin: 0 0 6px;
+  font-size: 14px;
+  color: var(--text-strong);
+}
+
+.lesson-stage-title span {
+  font-weight: 500;
+  font-size: 12.5px;
+  color: var(--text-faint);
+}
+
+.lesson-syllabus {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.lesson-syllabus li {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 4px 4px 4px 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--surface-raised);
+}
+
+.lesson-syllabus li input {
+  flex: none;
+  accent-color: var(--accent-check);
+}
+
+.lesson-syllabus-open {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 6px;
+  border: none;
+  background: none;
+  font-family: inherit;
+  font-size: 14px;
+  color: var(--text);
+  text-align: left;
+  cursor: pointer;
+}
+
+.lesson-syllabus-open:hover .lesson-syllabus-title {
+  color: var(--brand-strong);
+  text-decoration: underline;
+}
+
+.lesson-syllabus-title {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.lesson-syllabus li.done .lesson-syllabus-title {
+  text-decoration: line-through;
+  color: var(--text-muted);
+}
+
+.lesson-syllabus-date {
+  font-size: 12px;
+  color: var(--text-faint);
+  white-space: nowrap;
+}
+
+/* 수업 노트 */
+.lesson-loading {
+  padding: 24px 0;
+}
+
+.lesson-error {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.lesson-note {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.lesson-summary {
+  margin: 0;
+  padding: 12px 14px;
+  border-left: 4px solid var(--brand);
+  border-radius: var(--radius-sm);
+  background: var(--accent-soft);
+  font-size: 14.5px;
+  font-weight: 600;
+  line-height: 1.55;
+  color: var(--text-strong);
+}
+
+.lesson-section {
+  padding: 14px 16px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--surface-raised);
+  font-size: 14px;
+  line-height: 1.65;
+  color: var(--text);
+}
+
+.lesson-section p {
+  margin: 0 0 6px;
+  overflow-wrap: anywhere;
+}
+
+.lesson-section p:last-child {
+  margin-bottom: 0;
+}
+
+.lesson-section-title {
+  margin: 0 0 10px;
+  font-size: 15px;
+  color: var(--text-strong);
+}
+
+.lesson-sub {
+  margin-top: 10px !important;
+  font-size: 12.5px;
+  font-weight: 700;
+  color: var(--text-muted);
+}
+
+.lesson-list,
+.lesson-checklist,
+.lesson-pitfalls {
+  margin: 0;
+  padding-left: 20px;
+}
+
+.lesson-list li,
+.lesson-pitfalls li {
+  margin-bottom: 4px;
+}
+
+.lesson-checklist {
+  list-style: none;
+  padding-left: 0;
+}
+
+.lesson-checklist li::before {
+  content: '☐ ';
+  color: var(--brand);
+}
+
+.lesson-timeline {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.lesson-timeline li {
+  display: grid;
+  grid-template-columns: 76px 1fr;
+  column-gap: 10px;
+}
+
+.lesson-timeline-min {
+  font-size: 12.5px;
+  font-weight: 700;
+  color: var(--brand-strong);
+}
+
+.lesson-timeline-text {
+  font-size: 13.5px;
+}
+
+.lesson-steps {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.lesson-step-title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-weight: 700;
+  color: var(--text-strong);
+}
+
+.lesson-step-no {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  background: var(--brand);
+  font-size: 12px;
+  color: var(--text-inverse);
+}
+
+.lesson-code {
+  margin: 6px 0;
+  padding: 10px 12px;
+  border-radius: var(--radius-sm);
+  background: var(--surface-sunken);
+  font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+  font-size: 12.5px;
+  line-height: 1.5;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.lesson-verify {
+  font-size: 13px;
+  color: var(--brand-strong);
+}
+
+.lesson-concepts {
+  margin: 0;
+  display: grid;
+  gap: 8px;
+}
+
+.lesson-concepts dt {
+  font-weight: 700;
+  color: var(--text-strong);
+}
+
+.lesson-concepts dd {
+  margin: 0;
+  color: var(--text-soft);
+}
+
+.lesson-pitch {
+  margin-top: 10px !important;
+  padding: 10px 12px;
+  border-radius: var(--radius-sm);
+  background: var(--surface-muted);
+}
+
+.lesson-quiz {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.lesson-quiz summary {
+  cursor: pointer;
+  font-weight: 600;
+}
+
+.lesson-quiz details p {
+  margin: 6px 0 0 16px;
+  color: var(--text-muted);
+}
+
+.lesson-keywords {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.lesson-keywords span {
+  padding: 3px 10px;
+  border-radius: 999px;
+  background: var(--surface-muted);
+  font-size: 12.5px;
+  color: var(--text-soft);
+}
+
+.lesson-footnote {
+  margin: 0;
+  font-size: 12px;
+  color: var(--text-faint);
+}
+
+.lesson-regenerate {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 6px;
+  margin-top: 12px;
+}
+
+.lesson-regenerate .lesson-hint {
+  margin: 0;
+}
+
+.lesson-regenerate button,
+.lesson-nav button {
+  padding: 7px 14px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-sm);
+  background: var(--surface-raised);
+  font-family: inherit;
+  font-size: 13px;
+  color: var(--text-soft);
+  cursor: pointer;
+}
+
+.lesson-regenerate button:disabled,
+.lesson-nav button:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.lesson-nav {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  margin-top: 18px;
+  padding-top: 14px;
+  border-top: 1px solid var(--border);
+}
+
+/* 다른 화면(캘린더·오늘 할 일·공부계획)의 "📖 수업 노트" 바로가기 */
+.lesson-open-link {
+  padding: 2px 8px;
+  border: 1px solid var(--border-strong);
+  border-radius: 999px;
+  background: none;
+  font-family: inherit;
+  font-size: 11.5px;
+  color: var(--brand-strong);
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.lesson-open-link:hover {
+  border-color: var(--brand);
+  background: var(--brand-soft);
+}
+
+@media (max-width: 768px) {
+  .lesson-section {
+    padding: 12px;
+  }
+
+  .lesson-timeline li {
+    grid-template-columns: 64px 1fr;
+  }
+}

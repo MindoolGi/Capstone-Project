@@ -8,6 +8,7 @@ import AdminJobs from './AdminJobs.jsx'
 import SpecPool from './SpecPool.jsx'
 import Compare from './Compare.jsx'
 import RecommendedLearning from './RecommendedLearning.jsx'
+import LearningDetail from './LearningDetail.jsx'
 import Calendar from './Calendar.jsx'
 import TodayChecklist, { TodayLearningSummary } from './TodayChecklist.jsx'
 import ChatStudyWidget from './ChatStudyWidgets.jsx'
@@ -49,7 +50,12 @@ const MENU = [
   {
     label: '취업 로드맵',
     Icon: RouteIcon,
-    items: [{ label: '비교분석', view: 'compare' }, { label: '추천학습', view: 'learning' }],
+    // 학습 상세보기(2026-11-16) — 공부 계획·추천학습의 할 일을 과목별 강의 계획표 + 차시 수업 노트로
+    items: [
+      { label: '비교분석', view: 'compare' },
+      { label: '추천학습', view: 'learning' },
+      { label: '학습 상세보기', view: 'lessons' },
+    ],
   },
   {
     label: 'TO-DO LIST',
@@ -136,6 +142,7 @@ export default function Dashboard({ onChangePassword, view, onViewChange }) {
   // 비어 있거나 목표기업에서 지웠으면 가장 최근에 추가한 목표기업을 쓴다.
   const [activeJobPref, setActiveJobPref] = useState(null)
   const [openCompareJobId, setOpenCompareJobId] = useState(null) // 사이드바에서 고른 job_id — Compare가 받아서 바로 그 목표기업을 열고 소비함
+  const [openLessonTodoId, setOpenLessonTodoId] = useState(null) // 캘린더·오늘 할 일의 "📖 수업 노트" — 학습 상세보기가 그 차시를 열고 소비함
   const [careerSkills, setCareerSkills] = useState(null) // null = 로딩 중, [] = 아직 없음
   const [careerProjects, setCareerProjects] = useState(null)
   const [careerHistory, setCareerHistory] = useState(null) // 이력서(resume.parsed_data.career) 기반
@@ -260,6 +267,12 @@ export default function Dashboard({ onChangePassword, view, onViewChange }) {
   // 화면 이동 — 모바일에선 하위 화면은 "메뉴" 탭 안에서, 채팅(home)은 "챗봇" 탭에서 보여준다.
   // 모바일에서 채팅으로 갈 땐 view는 그대로 두고 탭만 옮긴다 — 메뉴 탭은 어차피 탭바로 다시
   // 들어올 때 handleTabClick이 메뉴 목록으로 되돌린다.
+  // 할 일(learning_todo) 하나의 수업 노트로 바로 간다 — 캘린더·오늘 할 일·공부계획 화면에서
+  const openLesson = (todoId) => {
+    setOpenLessonTodoId(todoId)
+    goTo('lessons')
+  }
+
   const goTo = (nextView) => {
     setSummaryOpen(false) // 요약 서랍 안의 바로가기를 눌렀으면 서랍은 닫고 그 화면으로
     if (nextView === 'home' && isMobile) {
@@ -684,15 +697,25 @@ export default function Dashboard({ onChangePassword, view, onViewChange }) {
         onOpenJobIdConsumed={() => setOpenCompareJobId(null)}
         onBack={() => onViewChange('home')}
         onGoCalendar={() => goTo('calendar')}
+        onOpenLesson={openLesson}
       />
     ) : view === 'learning' ? (
-      <RecommendedLearning profile={profile} onBack={() => onViewChange('home')} />
+      <RecommendedLearning profile={profile} onBack={() => onViewChange('home')} onOpenLesson={openLesson} />
+    ) : view === 'lessons' ? (
+      <LearningDetail
+        profile={profile}
+        openTodoId={openLessonTodoId}
+        onOpenTodoConsumed={() => setOpenLessonTodoId(null)}
+        onBack={() => onViewChange('home')}
+        onGoCalendar={() => goTo('calendar')}
+      />
     ) : view === 'calendar' ? (
       <Calendar
         profile={profile}
         jobId={activeJobId}
         targetLabel={activeTargetLabel}
         onBack={() => onViewChange('home')}
+        onOpenLesson={openLesson}
       />
     ) : view === 'checklist' ? (
       <TodayChecklist
@@ -702,6 +725,7 @@ export default function Dashboard({ onChangePassword, view, onViewChange }) {
         onBack={() => onViewChange('home')}
         onGoLearning={() => goTo('learning')}
         onGoCalendar={() => goTo('calendar')}
+        onOpenLesson={openLesson}
       />
     ) : null
 

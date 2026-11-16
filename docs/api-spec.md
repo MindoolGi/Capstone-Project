@@ -177,6 +177,7 @@ access_token>` 헤더가 필요하다(명시된 예외 없음).
 | POST | `/api/roadmap/learning` | `roadmap.py` | 8001 |
 | POST | `/api/roadmap/stream` | `roadmap.py` | 8001 |
 | POST | `/api/roadmap/learning/stream` | `roadmap.py` | 8001 |
+| POST | `/api/roadmap/lesson` | `roadmap.py` | 8001 |
 | POST | `/api/parse-pdf` | `parse-pdf.py` | 8002 |
 | POST | `/api/match` | `match.py` | 8003 |
 | GET | `/api/match/top` | `match.py` | 8003 |
@@ -296,6 +297,17 @@ JSON 이벤트 하나)으로 만들어지는 대로 흘러온다. 화면(`Compar
 - 추천학습: `{"type":"tech","techName","stages"}`(기술 하나 완성될 때마다) / `{"type":"suggestions","certificates","projects"}`
   → `{"type":"done","todos"}`(DB 저장 후 최종 목록, 완료 체크용 id 포함). 스트리밍 중 항목은 저장 전이라 체크 불가.
 - 스트림 시작 전 실패(로그인 등)는 HTTP 상태 코드로, 시작 후 실패는 `{"type":"error","detail"}` 줄로 알린다.
+
+### `POST /api/roadmap/lesson` (학습 상세보기 — 차시 수업 노트, 2026-11-16)
+
+요청 `{"todoId": 123, "force": false}`(로그인 토큰 필요). `learning_todo` 한 행(공부 계획·추천학습 할 일 모두)의 수업 노트를 돌려준다 —
+저장된 노트(`learning_todo.guide`, docs/supabase_schema.sql 31번)가 있으면 Gemini 없이 그대로, 없거나 `force`면 새로 만들어 저장.
+응답 `{"guide": {...}, "cached": bool, "saved": bool}` — `saved: false`면 31번 칸이 없어 저장 못 함(다음에 또 만듦).
+`guide`: `summary`, `objectives[]`, `connection`, `timeline[{minutes, activity}]`(합 = 그 할 일의 캘린더 공부 시간),
+`steps[{title, how, example, verify}]`, `concepts[{term, explain}]`, `selfCheck[{question, hint}]`, `deliverable`, `doneWhen[]`,
+`pitfalls[{problem, fix}]`, `extension`, `next`, `keywords[]`, `project`(프로젝트·과제 단계만 — `title, goal, features[], architecture,
+structure, milestones[], readme[], pitch`, 아니면 null), `resource`(검증된 공식 문서 링크, 모델이 쓴 URL은 지움), `minutes`, `createdAt`.
+남의 할 일이면 404, Gemini 실패 502, 한도 429(+`quota`).
 
 ### `POST /api/parse-pdf` (이력서 PDF 분석)
 

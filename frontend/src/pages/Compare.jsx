@@ -45,7 +45,7 @@ function LoadingDots() {
 // 누르면 공부 요일·시간을 묻는 창이 뜨고, 그 공고 업무에 맞춘 단계별 할 일을 만들어 캘린더에 넣는다(jobStudyPlans.js).
 // "공부계획" 버튼은 이 공고에서 세운 계획들을 계획 설명·할 일 설명·날짜와 함께 보여준다. 로드맵 완료(완료율)는 계획의 할 일을
 // 다 끝냈는지로 자동으로 맞춘다(계획이 없는 기술은 예전에 체크한 값 그대로).
-export default function Compare({ profile, openJobId, onOpenJobIdConsumed, onBack, onGoCalendar }) {
+export default function Compare({ profile, openJobId, onOpenJobIdConsumed, onBack, onGoCalendar, onOpenLesson }) {
   const [targets, setTargets] = useState(null) // null=로딩 중, [] = 아직 없음
   const [activeJobId, setActiveJobId] = useState(null)
   const [steps, setSteps] = useState(null)
@@ -514,6 +514,7 @@ export default function Compare({ profile, openJobId, onOpenJobIdConsumed, onBac
             onReplan={openPlanSetup}
             onDelete={removePlan}
             onGoCalendar={onGoCalendar}
+            onOpenLesson={onOpenLesson}
           />
         ) : (
         <div className="roadmap-card">

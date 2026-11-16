@@ -2157,6 +2157,371 @@ def _learning_events(uid: str, job_id: int, depth: str = "project") -> Iterator[
 
 
 # ---------------------------------------------------------------------------
+# 학습 상세보기 "수업 노트" (2026-11-16, 사용자 "공부 계획이 너무 단촐해 — 선생님·교수님처럼 상세하게, 프로젝트도 무엇을 어떻게")
+#   캘린더엔 "AWS 핵심 클라우드 개념 및 주요 서비스 구성 파악 (3/4일차)" 같은 제목만 떠서 그날 무엇을 어떻게 할지 막연했다.
+#   계획 전체를 한 번에 길게 만들면 느리고(할 일 20~40개) 대부분 안 읽히므로, 할 일 하나를 "학습 상세보기"에서 처음 열 때
+#   그 할 일 한 차시의 수업 노트를 만들고 learning_todo.guide(31번)에 저장한다. 앞뒤 차시·계획 설명·공고 업무·내 보유 기술을 같이
+#   넘겨서 수업이 이어지게 하고, 프로젝트 단계면 같은 계획에서 이미 정한 프로젝트를 이어가게 한다. 자료 링크는 모델이 만들지 않고
+#   LEARNING_RESOURCES(접속 확인한 공식 문서)에서 코드가 붙인다. 공부 계획(chat.py)·추천학습(roadmap.py) 할 일 둘 다 같은 방식.
+# ---------------------------------------------------------------------------
+LESSON_SYSTEM_PROMPT = """당신은 대학에서 실무 과목을 가르치는 친절하고 꼼꼼한 교수입니다. 취업을 준비하는 학생이 공부 계획의 [이번 차시] 할 일
+하나를 오늘 혼자 공부할 수 있도록, 그 차시의 수업 노트를 쓰세요. 학생은 이 노트만 보고 무엇을 어떤 순서로 하고, 끝났는지 어떻게
+확인하는지 알 수 있어야 합니다.
+
+- 할 일 제목이 막연해도("핵심 개념 파악") 그 차시에서 실제로 다룰 구체적인 내용(무슨 서비스·문법·명령·문제 유형인지)을 정해서
+  쓰세요. [앞 차시]·[다음 차시]와 겹치지 않게, 이번 차시 범위만 다루세요.
+- objectives: 학습 목표 2~4개. "~을 설명할 수 있다", "~을 직접 만들 수 있다"처럼 끝나고 확인할 수 있는 문장으로.
+- connection: 앞 차시와 어떻게 이어지는지, 그리고 이 내용이 [목표 공고]·[목표 직무]의 어떤 업무에 쓰이는지 1~2문장.
+  공고에 없는 업무를 지어내지 마세요.
+- timeline: 수업 진행표. [공부 시간] 안에서 활동별 분(minutes) 배분 3~6개(예: 개념 읽기 30분 → 따라 하기 60분 → 정리 20분).
+- steps: 따라 하기 4~8단계. 단계마다 title(짧게), how(무엇을 어떤 순서로 하는지 2~4문장, 구체적인 메뉴·명령·파일 이름까지),
+  example(필요하면 명령어나 짧은 코드 — 없으면 빈 문자열), verify(그 단계가 제대로 됐는지 확인하는 방법)를 쓰세요.
+  확실하지 않은 명령어·옵션·설정 이름은 쓰지 말고 "공식 문서의 ~ 부분을 보고"처럼 쓰세요. 유료 과금이 생길 수 있는 실습이면
+  무료 범위·삭제 방법을 how에 같이 쓰세요.
+- concepts: 핵심 개념 3~6개. term(용어)과 explain(처음 배우는 학생이 이해할 1~2문장 설명, 비유 환영).
+- selfCheck: 스스로 점검 질문 3~4개와 hint(답의 방향 한 문장). 면접에서 나올 만한 질문이면 더 좋습니다.
+- deliverable: 이번 차시가 끝나면 남는 결과물(노트·코드·스크린샷·문제 풀이 기록 등) 한 문장.
+- doneWhen: 완료 기준 2~4개(체크리스트처럼, 확인 가능한 문장).
+- pitfalls: 처음 하는 사람이 자주 막히는 점 2~4개와 fix(해결 방법).
+- extension: 시간이 남으면 해 볼 심화 과제 한 문장(선택).
+- next: 다음 차시 예고 한 문장([다음 차시]가 없으면 계획을 마무리하는 말).
+- keywords: 공식 문서·검색에서 찾아볼 검색어 3~5개. 어느 칸에도 특정 강의·책·블로그 이름이나 URL은 쓰지 마세요(링크는 따로 붙입니다).
+- [자격증] 차시면 steps를 "출제 영역 확인 → 개념 정리 → 문제 풀이 → 오답 정리"처럼 시험공부 흐름으로 쓰고, 시험 과목·출제 비율은
+  확실할 때만 쓰세요. 시험 날짜는 쓰지 마세요.
+- [프로젝트 차시]라고 적혀 있으면 project도 쓰세요: title(프로젝트 이름), goal(무엇을 왜 만드는지, 공고 업무와 연결),
+  features(꼭 넣을 기능 3~6개), architecture(구성 — 어떤 기술이 어떤 역할로 연결되는지 2~3문장), structure(폴더·파일 구성 예시,
+  줄바꿈으로), milestones(이 프로젝트 전체를 끝내는 순서 4~6단계 — 이번 차시가 어디에 해당하는지 steps에서 밝히세요),
+  readme(README에 꼭 쓸 항목 3~5개), pitch(이력서·면접에서 이 프로젝트를 소개할 한두 문장 — 무엇을 만들고 무엇을 배웠는지만,
+  "획기적으로", "크게 줄였다"처럼 측정하지 않은 효과는 쓰지 마세요). [이미 정한 프로젝트]가
+  있으면 새로 정하지 말고 그 프로젝트를 이어서 쓰세요. 프로젝트 차시가 아니면 project는 null.
+- [학생 수준]을 보고 이미 아는 기술은 짧게, 처음 보는 내용은 쉽게 풀어 쓰세요. 존댓말("~해요")로 쓰세요.
+- 반드시 아래 JSON 하나로만 답하세요 — 다른 설명이나 마크다운 코드 블록 표시 없이.
+
+{"summary": "이번 차시 한 줄 요약", "objectives": ["..."], "connection": "...", "timeline": [{"minutes": 30, "activity": "..."}],
+ "steps": [{"title": "...", "how": "...", "example": "", "verify": "..."}], "concepts": [{"term": "...", "explain": "..."}],
+ "selfCheck": [{"question": "...", "hint": "..."}], "deliverable": "...", "doneWhen": ["..."],
+ "pitfalls": [{"problem": "...", "fix": "..."}], "extension": "...", "next": "...", "keywords": ["..."], "project": null}"""
+
+LESSON_VERSION = 1
+LESSON_TODO_COLUMNS = (
+    "id, user_id, job_id, study_plan_id, tech_id, category, stage, content, detail, step_order, is_completed, "
+    "techstack(name), calendar_event(event_date, start_time, end_time, title)"
+)
+LESSON_SIBLING_COLUMNS = "id, tech_id, category, stage, content, detail, step_order, techstack(name), calendar_event(title)"
+_CATEGORY_LABEL = {"certificate": "추천 자격증", "project": "추천 프로젝트 경험"}
+
+
+def _missing_guide_column(e: Exception) -> bool:
+    """31번(learning_todo.guide)이 없는 DB — 수업 노트를 저장만 못 하고 매번 새로 만든다."""
+    text = str(e)
+    return "guide" in text and ("does not exist" in text or "Could not find" in text or "PGRST" in text or "42703" in text)
+
+
+def _lesson_item_name(row: dict, plan: Optional[dict] = None) -> str:
+    """할 일이 속한 과목 이름 — 기술 이름 → 계획의 기술 이름 → 캘린더 일정 제목의 "이름:" 앞부분 → 종류 이름.
+    챗봇 "직무 준비" 계획은 한 계획에 여러 항목(기술·자격증)이 섞이고 자격증은 tech_id가 없어서, 일정 제목(studySchedule.js가
+    "{항목 이름}: {할 일}"로 만듦)에서 읽는다. 프론트 learningCourses.js todoItemName과 같은 규칙."""
+    name = ((row.get("techstack") or {}).get("name") or "").strip()
+    if name:
+        return name
+    if (plan or {}).get("item_name"):
+        return plan["item_name"].strip()
+    for event in row.get("calendar_event") or []:
+        title = (event or {}).get("title") or ""
+        if ": " in title:
+            return title.split(": ", 1)[0].strip()
+    if row.get("stage") == "공통 과제":
+        return "공통 과제"
+    return _CATEGORY_LABEL.get(row.get("category"), "학습")
+
+
+def _is_project_todo(row: dict) -> bool:
+    stage = str(row.get("stage") or "")
+    return row.get("category") == "project" or "프로젝트" in stage or "과제" in stage
+
+
+def _lesson_minutes(todo: dict, daily_hours: float = LEARNING_DAILY_HOURS) -> int:
+    """이번 할 일에 쓰는 총 공부 시간(분) — 캘린더에 넣은 날 수 × 하루 공부 시간(일정 시각), 일정이 없으면 "(N일)" × 2시간."""
+    events = todo.get("calendar_event") or []
+    if events:
+        total = 0
+        for event in events:
+            try:
+                sh, sm = (int(x) for x in str(event.get("start_time") or "")[:5].split(":"))
+                eh, em = (int(x) for x in str(event.get("end_time") or "")[:5].split(":"))
+                minutes = (eh * 60 + em) - (sh * 60 + sm)
+            except ValueError:
+                minutes = 0
+            total += minutes if minutes > 0 else int(daily_hours * 60)
+        return total
+    return int(_todo_days(todo.get("content") or "") * daily_hours * 60)
+
+
+def _lesson_context(uid: str, todo_id: int) -> Optional[dict]:
+    """수업 노트 재료 — 본인 할 일이 아니면 None(service_role이라 user_id를 직접 확인한다)."""
+    db = _db()
+    has_guide = True
+    try:
+        rows = (
+            db.table("learning_todo").select(LESSON_TODO_COLUMNS + ", guide").eq("id", todo_id).eq("user_id", uid)
+            .limit(1).execute().data or []
+        )
+    except Exception as e:
+        if not _missing_guide_column(e):
+            raise
+        has_guide = False
+        rows = db.table("learning_todo").select(LESSON_TODO_COLUMNS).eq("id", todo_id).eq("user_id", uid).limit(1).execute().data or []
+    if not rows:
+        return None
+    todo = rows[0]
+
+    plan = None
+    if todo.get("study_plan_id"):
+        plans = (
+            db.table("study_plan").select("id, goal, item_name, overview, job_id")
+            .eq("id", todo["study_plan_id"]).eq("user_id", uid).limit(1).execute().data or []
+        )
+        plan = plans[0] if plans else None
+
+    job_id = todo.get("job_id") or (plan or {}).get("job_id")
+    job = None
+    if job_id:
+        jobs = db.table("job").select("title, description, company(name)").eq("id", job_id).limit(1).execute().data or []
+        job = jobs[0] if jobs else None
+
+    query = db.table("learning_todo").select(LESSON_SIBLING_COLUMNS + (", guide" if has_guide else "")).eq("user_id", uid)
+    if todo.get("study_plan_id"):
+        query = query.eq("study_plan_id", todo["study_plan_id"])
+    elif todo.get("job_id"):
+        query = query.eq("job_id", todo["job_id"])
+    else:
+        query = query.eq("id", todo_id)
+    siblings = query.order("step_order").execute().data or []
+    if not any(s.get("id") == todo_id for s in siblings):
+        siblings = [*siblings, todo]
+
+    item = _lesson_item_name(todo, plan)
+    course = sorted(
+        (s for s in siblings if _lesson_item_name(s, plan) == item),
+        key=lambda s: (s.get("step_order") is None, s.get("step_order") or 0),
+    )
+    index = next(i for i, s in enumerate(course) if s.get("id") == todo_id)
+    # 추천학습의 공통 과제(2026-11-07) — 기술별 할 일의 "과제" 단계가 이 과제의 일부라 같이 넘긴다
+    anchor = next((s for s in siblings if s.get("stage") == "공통 과제" and s.get("id") != todo_id), None)
+    # 같은 과목에서 이미 정한 프로젝트 — 프로젝트 차시마다 다른 프로젝트를 새로 만들지 않게
+    project = next(
+        ((s.get("guide") or {}).get("project") for s in course if s.get("id") != todo_id and (s.get("guide") or {}).get("project")),
+        None,
+    )
+    try:
+        learner = _learner_profile(uid)
+    except Exception as e:
+        print(f"[수업 노트 프로필 조회 실패 — 없이 진행] {type(e).__name__}: {e}")
+        learner = {"owned": [], "projects": "", "career": ""}
+    return {
+        "todo": todo,
+        "guide": todo.get("guide") if has_guide else None,
+        "has_guide_column": has_guide,
+        "item": item,
+        "kind": "cert" if todo.get("category") == "certificate" else "tech",
+        "plan": plan,
+        "job": job,
+        "course": course,
+        "index": index,
+        "anchor": anchor,
+        "project": project,
+        "is_project": _is_project_todo(todo),
+        "minutes": _lesson_minutes(todo),
+        "learner": learner,
+    }
+
+
+def _strip_duration(text: str) -> str:
+    return _DURATION_RE.sub("", text or "").strip()
+
+
+def _lesson_prompt(ctx: dict) -> str:
+    todo, plan, job, course, index = ctx["todo"], ctx["plan"] or {}, ctx["job"], ctx["course"], ctx["index"]
+    company = ((job or {}).get("company") or {}).get("name")
+    lines = [f"[과목] {'[자격증] ' if ctx['kind'] == 'cert' else ''}{ctx['item']}"]
+    if plan.get("goal"):
+        lines.append(f"[목표 직무] {plan['goal']}")
+    if job:
+        lines.append(f"[목표 공고] {' · '.join(p for p in [company, job.get('title')] if p)}\n{_job_context(job, 900)}")
+    if plan.get("overview"):
+        lines.append(f"[계획 설명]\n{plan['overview']}")
+    if ctx.get("anchor"):
+        lines.append(f"[공통 과제 — 이 공고를 본뜬 과제, 기술별 과제 단계는 이것의 일부]\n{_strip_duration(ctx['anchor'].get('content'))}\n"
+                     f"{(ctx['anchor'].get('detail') or '')[:500]}")
+
+    syllabus = []
+    for i, row in enumerate(course):
+        mark = "  ← 이번 차시" if i == index else ""
+        syllabus.append(f"{i + 1}차시 [{row.get('stage') or '학습'}] {_strip_duration(row.get('content'))}{mark}")
+    lines.append(f"[강의 계획표 — 전체 {len(course)}차시]\n" + "\n".join(syllabus))
+    if index > 0:
+        lines.append(f"[앞 차시] {_strip_duration(course[index - 1].get('content'))}")
+    if index + 1 < len(course):
+        lines.append(f"[다음 차시] {_strip_duration(course[index + 1].get('content'))}")
+
+    lines.append(f"[이번 차시] {index + 1}차시 · 단계 \"{todo.get('stage') or '학습'}\" · {_strip_duration(todo.get('content'))}")
+    if todo.get("detail"):
+        lines.append(f"[계획에 적힌 설명]\n{todo['detail'][:600]}")
+    hours = ctx["minutes"] / 60
+    lines.append(f"[공부 시간] 이번 차시 전체 약 {ctx['minutes']}분(약 {hours:g}시간) — 여러 날에 나눠 해도 됩니다")
+    if ctx["is_project"]:
+        lines.append("[프로젝트 차시] 예 — project를 쓰세요")
+        if ctx.get("project"):
+            lines.append(f"[이미 정한 프로젝트]\n{json.dumps(ctx['project'], ensure_ascii=False)[:1200]}")
+
+    learner = ctx.get("learner") or {}
+    owned = ", ".join(
+        f"{o['name']}({o['level']})" if o.get("level") else o["name"] for o in (learner.get("owned") or [])[:20]
+    )
+    lines.append(
+        f"[학생 수준] 경력 {learner.get('career') or '알 수 없음'} · 보유 기술 {owned or '없음'}"
+        + (f"\n지금까지 한 프로젝트: {learner['projects'][:400]}" if learner.get("projects") else "")
+    )
+    return "\n\n".join(lines)
+
+
+# 모델이 쓴 외부 주소 — 자료 링크는 코드가 검증된 목록에서만 붙이므로(LEARNING_RESOURCES) 지운다. 실습 예시의 localhost 주소는 둔다.
+_EXTERNAL_URL = re.compile(r"https?://(?!localhost\b|127\.0\.0\.1\b)[^\s)\]>\"']+")
+
+
+def _text(value, limit: int) -> str:
+    if value is None:
+        return ""
+    return re.sub(r"[ \t]+", " ", _EXTERNAL_URL.sub("", str(value))).strip()[:limit]
+
+
+def _text_list(value, limit: int, count: int) -> list[str]:
+    if isinstance(value, str):
+        value = [value]
+    if not isinstance(value, list):
+        return []
+    return [t for t in (_text(v, limit) for v in value if not isinstance(v, (dict, list))) if t][:count]
+
+
+def _dict_list(value, fields: dict, required: str, count: int) -> list[dict]:
+    """[{...}] 정리 — fields {키: 최대 길이}, required 키가 빈 항목은 버린다."""
+    if not isinstance(value, list):
+        return []
+    out = []
+    for item in value:
+        if not isinstance(item, dict):
+            continue
+        row = {k: _text(item.get(k), limit) for k, limit in fields.items()}
+        if row.get(required):
+            out.append(row)
+    return out[:count]
+
+
+def _scale_timeline(timeline: list[dict], total_minutes: int) -> list[dict]:
+    """진행표 분 합을 이번 차시 공부 시간에 맞춘다(모델이 2시간 차시에 5시간 진행표를 쓰는 일 방지). 10분 단위, 최소 10분."""
+    if not timeline or total_minutes <= 0:
+        return timeline
+    total = sum(t["minutes"] for t in timeline)
+    if total <= 0:
+        return timeline
+    if abs(total - total_minutes) <= max(10, total_minutes * 0.1):
+        return timeline
+    ratio = total_minutes / total
+    return [{**t, "minutes": max(10, int(round(t["minutes"] * ratio / 10)) * 10)} for t in timeline]
+
+
+def _clean_lesson(raw, ctx: dict) -> dict:
+    """모델 답 → 저장할 수업 노트. 형식이 틀린 칸은 버리고, 따라 하기(steps)가 하나도 없으면 실패로 본다(ValueError)."""
+    if not isinstance(raw, dict):
+        raise ValueError("수업 노트가 JSON 객체가 아니에요")
+    steps = _dict_list(raw.get("steps"), {"title": 60, "how": 600, "example": 800, "verify": 300}, "how", 8)
+    if not steps:
+        raise ValueError("수업 노트에 따라 하기 단계가 없어요")
+    timeline = []
+    for item in raw.get("timeline") if isinstance(raw.get("timeline"), list) else []:
+        if not isinstance(item, dict):
+            continue
+        try:
+            minutes = int(float(item.get("minutes")))
+        except (TypeError, ValueError):
+            continue
+        activity = _text(item.get("activity"), 80)
+        if minutes > 0 and activity:
+            timeline.append({"minutes": minutes, "activity": activity})
+    guide = {
+        "v": LESSON_VERSION,
+        "summary": _text(raw.get("summary"), 200),
+        "objectives": _text_list(raw.get("objectives"), 150, 5),
+        "connection": _text(raw.get("connection"), 400),
+        "timeline": _scale_timeline(timeline[:6], ctx.get("minutes") or 0),
+        "minutes": ctx.get("minutes") or 0,
+        "steps": steps,
+        "concepts": _dict_list(raw.get("concepts"), {"term": 40, "explain": 300}, "term", 6),
+        "selfCheck": _dict_list(raw.get("selfCheck"), {"question": 200, "hint": 250}, "question", 5),
+        "deliverable": _text(raw.get("deliverable"), 250),
+        "doneWhen": _text_list(raw.get("doneWhen"), 150, 5),
+        "pitfalls": _dict_list(raw.get("pitfalls"), {"problem": 150, "fix": 300}, "problem", 5),
+        "extension": _text(raw.get("extension"), 250),
+        "next": _text(raw.get("next"), 250),
+        "keywords": _text_list(raw.get("keywords"), 40, 6),
+        "project": None,
+        # 자료 링크 — 모델이 쓴 게 아니라 접속 확인한 공식 문서 목록에서(목록에 없으면 빈 값)
+        "resource": LEARNING_RESOURCES.get(ctx.get("item") or "", ""),
+        "createdAt": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+    }
+    project = raw.get("project")
+    if ctx.get("is_project") and isinstance(project, dict) and _text(project.get("title"), 80):
+        guide["project"] = {
+            "title": _text(project.get("title"), 80),
+            "goal": _text(project.get("goal"), 400),
+            "features": _text_list(project.get("features"), 150, 8),
+            "architecture": _text(project.get("architecture"), 500),
+            # 폴더 구조는 줄바꿈을 살린다
+            "structure": "\n".join(
+                l.rstrip() for l in _EXTERNAL_URL.sub("", str(project.get("structure") or "")).splitlines() if l.strip()
+            )[:800],
+            "milestones": _text_list(project.get("milestones"), 150, 8),
+            "readme": _text_list(project.get("readme"), 120, 6),
+            "pitch": _text(project.get("pitch"), 300),
+        }
+    elif ctx.get("is_project") and ctx.get("project"):
+        guide["project"] = ctx["project"]  # 모델이 빠뜨리면 이미 정한 프로젝트를 그대로 보여준다
+    return guide
+
+
+def _save_lesson(uid: str, todo_id: int, guide: dict) -> bool:
+    """수업 노트 저장 — 31번 칸이 없으면 저장 없이 False(화면은 그대로 보여줌)."""
+    try:
+        _db().table("learning_todo").update({"guide": guide}).eq("id", todo_id).eq("user_id", uid).execute()
+        return True
+    except Exception as e:
+        if _missing_guide_column(e):
+            print("[수업 노트 저장 안 함] learning_todo.guide 칸이 없어요 — docs/supabase_schema.sql 31번")
+            return False
+        raise
+
+
+def generate_lesson(uid: str, todo_id: int, force: bool = False) -> dict:
+    """할 일 하나의 수업 노트 — 저장된 게 있으면 그대로(force면 새로). 반환: {guide, cached, saved}."""
+    ctx = _lesson_context(uid, todo_id)
+    if ctx is None:
+        raise HTTPException(status_code=404, detail="할 일을 찾을 수 없어요.")
+    saved_guide = ctx.get("guide")
+    if isinstance(saved_guide, dict) and saved_guide.get("steps") and not force:
+        return {"guide": saved_guide, "cached": True, "saved": True}
+    config = types.GenerateContentConfig(system_instruction=LESSON_SYSTEM_PROMPT, response_mime_type="application/json")
+    response = _generate_content(model=MODEL, contents=_lesson_prompt(ctx), config=config)
+    try:
+        guide = _clean_lesson(_parse_learning_json(response.text), ctx)
+    except ValueError as e:  # json.JSONDecodeError도 ValueError
+        print(f"[수업 노트 형식 오류 — 한 번 더] {e}: {(response.text or '')[:200]}")
+        response = _generate_content(model=MODEL, contents=_lesson_prompt(ctx), config=config)
+        guide = _clean_lesson(_parse_learning_json(response.text), ctx)
+    saved = _save_lesson(uid, todo_id, guide) if ctx.get("has_guide_column") else False
+    return {"guide": guide, "cached": False, "saved": saved}
+
+
+# ---------------------------------------------------------------------------
 # 2. API
 # ---------------------------------------------------------------------------
 app = FastAPI(title="Future Drive Roadmap")
@@ -2243,6 +2608,26 @@ def learning_endpoint(req: RoadmapRequest, authorization: Optional[str] = Header
             return _quota_response(quota)
         raise HTTPException(status_code=502, detail="학습 계획 생성에 실패했어요. 잠시 후 다시 시도해주세요.")
     return LearningPlanResponse(**result)
+
+
+class LessonRequest(BaseModel):
+    todoId: int
+    force: bool = False  # "다시 만들기" — 저장된 수업 노트가 있어도 새로
+
+
+@app.post("/api/roadmap/lesson")
+def lesson_endpoint(req: LessonRequest, authorization: Optional[str] = Header(None)) -> dict:
+    """학습 상세보기의 할 일 하나 → 수업 노트(처음이면 만들어 저장, 다음부턴 저장된 것)."""
+    try:
+        uid = _verify_user(authorization)
+        return generate_lesson(uid, req.todoId, req.force)
+    except HTTPException:
+        raise
+    except Exception as e:
+        print(f"[수업 노트 생성 실패] {type(e).__name__}: {e}")
+        if quota := _quota_info(e):
+            return _quota_response(quota)
+        raise HTTPException(status_code=502, detail="수업 노트를 만들지 못했어요. 잠시 후 다시 시도해주세요.")
 
 
 # ---------------------------------------------------------------------------

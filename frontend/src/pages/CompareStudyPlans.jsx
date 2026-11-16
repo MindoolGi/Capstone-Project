@@ -68,7 +68,7 @@ function StageSection({ title, done, total, initiallyOpen, children }) {
   )
 }
 
-export function JobStudyPlanList({ plans, error, focusName, onToggleTodo, onReplan, onDelete, onGoCalendar }) {
+export function JobStudyPlanList({ plans, error, focusName, onToggleTodo, onReplan, onDelete, onGoCalendar, onOpenLesson }) {
   const focusRef = useRef(null)
   useEffect(() => {
     focusRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' })
@@ -125,6 +125,11 @@ export function JobStudyPlanList({ plans, error, focusName, onToggleTodo, onRepl
                         {todo.firstDate && <span className="study-plan-todo-date">{range(todo.firstDate, todo.lastDate)}</span>}
                       </label>
                       {todo.detail && <p className="study-plan-todo-detail">{todo.detail}</p>}
+                      {onOpenLesson && (
+                        <button type="button" className="lesson-open-link" onClick={() => onOpenLesson(todo.id)}>
+                          📖 수업 노트 보기
+                        </button>
+                      )}
                     </li>
                   ))}
               </StageSection>

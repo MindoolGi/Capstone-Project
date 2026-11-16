@@ -1037,7 +1037,12 @@ STUDY_PLAN_SYSTEM_PROMPT = """당신은 Future Drive의 취업 컨설턴트 전�
 - hours는 [지원자 수준]에서 처음 해 보는 사람이 실제로 걸리는 시간으로 넉넉히 잡으세요(검색·오류 해결 시간 포함).
   기준: 개념 하나 이해하고 정리 2~3시간, 설정·실습 하나 3~4시간, 프로젝트 기능 하나 4~8시간(나눠서), 기출 1회분 풀고 오답 정리 3~4시간.
 - 할 일 문장은 그날 할 구체적인 동작과 남는 결과물로 쓰세요. "개념 정리", "아키텍처 학습"처럼 뭉뚱그리지 말고
-  "EC2·S3·RDS·Lambda 차이를 표 1장으로 정리하기"처럼 쓰세요.
+  "EC2·S3·RDS·Lambda 차이를 표 1장으로 정리하기"처럼 쓰세요. "핵심 개념", "주요 서비스", "기본 구조", "전반"처럼 무엇인지
+  안 보이는 말 대신 실제 이름(서비스·문법·명령·시험 과목)을 넣고, "파악", "숙지", "알아보기"로 끝내지 마세요.
+  나쁜 예: "AWS 핵심 클라우드 개념 및 주요 서비스 구성 파악" → 좋은 예: "리전·가용 영역·IAM 사용자를 콘솔에서 확인하고 그림 1장으로 정리하기".
+- 기술의 "미니 프로젝트" 단계는 프로젝트 하나를 정해 project에 이름(title)과 무엇을 만드는지 한 줄(summary)을 쓰고, 그 단계의 할 일은
+  모두 그 프로젝트를 만드는 순서로 쓰세요(공고 업무를 본뜬 작은 결과물, 예: "S3 정적 웹사이트 + Lambda 방명록 API").
+  자격증이면 project는 null.
 - [공부할 수 있는 날]이 적힌 항목은 시험 전에 끝나야 합니다. hours 합이 (공부할 수 있는 날 × 하루 공부 시간)을 넘으면
   덜 중요한 할 일을 빼세요(시간을 줄여 적지 마세요).
 - 시험 과목명·출제 범위는 확실할 때만 쓰고, 확실하지 않으면 "출제 기준 확인 후 과목별 개념 정리"처럼 일반적으로 쓰세요.
@@ -1052,7 +1057,7 @@ STUDY_PLAN_SYSTEM_PROMPT = """당신은 Future Drive의 취업 컨설턴트 전�
 - name에는 [고른 항목]의 이름을 글자 그대로, 항목 하나당 계획 하나씩 쓰세요.
 - 반드시 아래 JSON 형식으로만 답하세요 — 다른 설명이나 마크다운 코드 블록 표시 없이 JSON만 출력하세요.
 
-[{"name": "항목 이름", "overview": "계획 설명", "outcome": "마치면 할 수 있는 것", "beyond": "실무 수준까지 더 필요한 것", "stages": [{"stage": "학습", "todos": [{"todo": "할 일1", "hours": 2, "detail": "자세한 설명"}, ...]}, ...]}, ...]"""
+[{"name": "항목 이름", "overview": "계획 설명", "outcome": "마치면 할 수 있는 것", "beyond": "실무 수준까지 더 필요한 것", "project": {"title": "프로젝트 이름", "summary": "무엇을 만드는지 한 줄"}, "stages":[{"stage": "학습", "todos": [{"todo": "할 일1", "hours": 2, "detail": "자세한 설명"}, ...]}, ...]}, ...]"""
 
 # 모델이 어떤 항목을 빠뜨렸을 때 넣는 기본 할 일 — 고른 항목이 계획에서 조용히 사라지지 않게.
 # 하루 분량(최대 2일)으로(2026-11-07 — 할 일 하나가 5~10일이라 캘린더에 같은 제목이 날마다 반복돼 막막했다)
@@ -1243,9 +1248,14 @@ def study_overviews(items: list[dict], plans: list, depth: str = "project") -> d
         plan = by_key.get(_cert_key(item["name"])) or {}
         overview = _one_line(plan.get("overview"), 400)
         outcome, beyond = _one_line(plan.get("outcome"), 200), _one_line(plan.get("beyond"), 200)
+        # 미니 프로젝트(2026-11-16) — 단계 할 일이 한 프로젝트를 만드는 순서라, 무엇을 만드는지 계획 설명에 밝힌다(자격증엔 없음)
+        project = plan.get("project") if item.get("kind") != "cert" and isinstance(plan.get("project"), dict) else {}
+        project_title, project_summary = _one_line(project.get("title"), 60), _one_line(project.get("summary"), 160)
         if not (overview or outcome or beyond):
             continue
         lines = [overview] if overview else []
+        if project_title:
+            lines.append(f"미니 프로젝트: {project_title}" + (f" — {project_summary}" if project_summary else ""))
         if outcome or beyond:  # 모델이 깊이 설명을 안 줬으면 예전처럼 설명만
             lines.append(f"목표 깊이: {LEARNING_DEPTHS[depth_key(depth)][0]}")
         if outcome:
