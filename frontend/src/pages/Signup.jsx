@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { ephemeralAuthClient as supabase } from '../supabaseClient'
-import { ArrowIcon, EyeIcon, EyeOffIcon } from '../components/icons.jsx'
+import { ArrowIcon, EyeIcon, EyeOffIcon, KeyIcon, LockIcon, MailIcon, UserIcon } from '../components/icons.jsx'
+import './Login.css'
 import './Signup.css'
 
 // 가입 과정 전체(인증번호 발송~최종 제출)는 메인 로그인 세션과 완전히 분리된 ephemeralAuthClient로
@@ -212,14 +213,29 @@ export default function Signup({ onDone }) {
     setDone(true)
   }
 
+  // 로그인 화면과 같은 모양(2026-11-17, 사용자 "회원가입 창도 배경이 바뀌지 말고 로그인 화면처럼 열리게"):
+  // App.jsx가 시작·로그인과 같은 배경(IntroBackdrop)을 깔고, 카드·입력칸·버튼은 Login.css의 .login- 클래스를 그대로 쓴다.
+  // 회원가입에만 있는 것(인증번호 버튼, 비밀번호 규칙, 생년월일 칸, 안내 문구)만 Signup.css의 .signup- 클래스.
+  // (Signup.css의 예전 .signup-card/.field 등은 비밀번호 찾기 화면이 아직 쓰고 있어서 남겨 둠)
+  const brand = (
+    <div className="login-brand">
+      <span className="login-brand-mark" aria-hidden="true">
+        FD
+      </span>
+      <span className="login-brand-name">Future Drive</span>
+    </div>
+  )
+
   if (done) {
     return (
-      <div className="signup-page">
-        <div className="signup-card signup-done">
-          <h2 className="signup-title">가입이 완료되었습니다</h2>
-          <p className="signup-subtitle">이제 로그인해서 Future Drive를 시작해보세요.</p>
-          <button type="button" className="signup-primary-button" onClick={onDone}>
+      <div className="login-page">
+        <div className="login-card signup-card-intro">
+          {brand}
+          <h2 className="login-title">가입이 완료되었습니다</h2>
+          <p className="login-subtitle">이제 로그인해서 Future Drive를 시작해보세요.</p>
+          <button type="button" className="login-submit" onClick={onDone}>
             로그인하러 가기
+            <ArrowIcon />
           </button>
         </div>
       </div>
@@ -227,159 +243,232 @@ export default function Signup({ onDone }) {
   }
 
   return (
-    <div className="signup-page">
-      <form className="signup-card" onSubmit={handleSubmit}>
-        <h2 className="signup-title">회원가입</h2>
-        <p className="signup-subtitle">FUTURE DRIVE에 오신 것을 환영합니다!</p>
+    <div className="login-page">
+      <form className="login-card signup-card-intro" onSubmit={handleSubmit} noValidate>
+        {brand}
 
-        <div className="field email-field">
-          <input
-            type="email"
-            placeholder="이메일"
-            value={email}
-            onChange={(e) => setEmail(e.target.value)}
-            disabled={emailLocked}
-            autoComplete="email"
-          />
-          <button
-            type="button"
-            className="code-button"
-            onClick={codeSent ? handleResend : handleSendCode}
-            disabled={sendingCode || (codeSent && timer > 0)}
-          >
-            {codeSent ? (timer > 0 ? `재발송 ${formatTimer(timer)}` : '재발송') : '인증번호 발송'}
-          </button>
+        <h2 className="login-title">회원가입</h2>
+        <p className="login-subtitle">Future Drive와 함께 취업 준비를 시작해요</p>
+
+        <div className="login-field">
+          <label className="login-label" htmlFor="signup-email">
+            이메일
+          </label>
+          <div className="signup-inline">
+            <div className="login-input-wrap">
+              <MailIcon className="login-input-icon" />
+              <input
+                id="signup-email"
+                type="email"
+                placeholder="이메일 주소"
+                value={email}
+                onChange={(e) => setEmail(e.target.value)}
+                disabled={emailLocked}
+                autoComplete="email"
+                aria-invalid={Boolean(errors.email)}
+              />
+            </div>
+            <button
+              type="button"
+              className="signup-code-button"
+              onClick={codeSent ? handleResend : handleSendCode}
+              disabled={sendingCode || (codeSent && timer > 0)}
+            >
+              {codeSent ? (timer > 0 ? `재발송 ${formatTimer(timer)}` : '재발송') : '인증번호 발송'}
+            </button>
+          </div>
+          {errors.email && <p className="signup-msg error">{errors.email}</p>}
+          {!codeSent && <p className="signup-msg">아래 비밀번호·이름·생년월일까지 입력한 후 눌러주세요.</p>}
+
+          {codeSent && !emailVerified && (
+            <div className="signup-inline">
+              <div className="login-input-wrap">
+                <KeyIcon className="login-input-icon" />
+                <input
+                  type="text"
+                  inputMode="numeric"
+                  placeholder="인증번호 8자리"
+                  aria-label="인증번호 8자리"
+                  maxLength={8}
+                  value={code}
+                  onChange={(e) => setCode(e.target.value.replace(/\D/g, ''))}
+                  aria-invalid={Boolean(errors.code)}
+                />
+              </div>
+              <button
+                type="button"
+                className="signup-code-button"
+                onClick={handleVerifyCode}
+                disabled={verifyingCode || code.length !== 8}
+              >
+                확인
+              </button>
+            </div>
+          )}
+          {errors.code && <p className="signup-msg error">{errors.code}</p>}
+          {emailVerified && <p className="signup-msg success">이메일 인증 완료</p>}
+          {notice && !errors.code && !emailVerified && <p className="signup-msg">{notice}</p>}
         </div>
-        {errors.email && <p className="field-error">{errors.email}</p>}
-        {!codeSent && (
-          <p className="field-notice">아래 비밀번호·이름·생년월일까지 입력한 후 눌러주세요.</p>
-        )}
 
-        {codeSent && !emailVerified && (
-          <div className="field code-field">
+        <div className="login-field">
+          <label className="login-label" htmlFor="signup-password">
+            비밀번호
+          </label>
+          <div className="login-input-wrap">
+            <LockIcon className="login-input-icon" />
             <input
-              type="text"
-              inputMode="numeric"
-              placeholder="인증번호 8자리"
-              maxLength={8}
-              value={code}
-              onChange={(e) => setCode(e.target.value.replace(/\D/g, ''))}
+              id="signup-password"
+              type={showPassword ? 'text' : 'password'}
+              placeholder="영문·숫자·특수문자 포함 8자 이상"
+              value={password}
+              onChange={(e) => setPassword(e.target.value)}
+              autoComplete="new-password"
+              aria-invalid={Boolean(errors.password)}
             />
             <button
               type="button"
-              className="code-button"
-              onClick={handleVerifyCode}
-              disabled={verifyingCode || code.length !== 8}
+              className="login-eye-button"
+              onClick={() => setShowPassword((v) => !v)}
+              aria-label={showPassword ? '비밀번호 숨기기' : '비밀번호 표시'}
             >
-              확인
+              {showPassword ? <EyeIcon /> : <EyeOffIcon />}
             </button>
           </div>
-        )}
-        {errors.code && <p className="field-error">{errors.code}</p>}
-        {emailVerified && <p className="field-success">이메일 인증 완료</p>}
-        {notice && !errors.code && <p className="field-notice">{notice}</p>}
-
-        <div className="field">
-          <input
-            type={showPassword ? 'text' : 'password'}
-            placeholder="비밀번호"
-            value={password}
-            onChange={(e) => setPassword(e.target.value)}
-            autoComplete="new-password"
-          />
-          <button
-            type="button"
-            className="eye-button"
-            onClick={() => setShowPassword((v) => !v)}
-            aria-label={showPassword ? '비밀번호 숨기기' : '비밀번호 표시'}
-          >
-            {showPassword ? <EyeIcon /> : <EyeOffIcon />}
-          </button>
+          {password.length > 0 && (
+            <ul className="signup-rules">
+              <li className={passwordChecks.length ? 'ok' : ''}>8자 이상</li>
+              <li className={passwordChecks.letter ? 'ok' : ''}>영문 포함</li>
+              <li className={passwordChecks.digit ? 'ok' : ''}>숫자 포함</li>
+              <li className={passwordChecks.special ? 'ok' : ''}>특수문자 포함</li>
+            </ul>
+          )}
         </div>
-        {password.length > 0 && (
-          <ul className="password-checklist">
-            <li className={passwordChecks.length ? 'ok' : ''}>8자 이상</li>
-            <li className={passwordChecks.letter ? 'ok' : ''}>영문 포함</li>
-            <li className={passwordChecks.digit ? 'ok' : ''}>숫자 포함</li>
-            <li className={passwordChecks.special ? 'ok' : ''}>특수문자 포함</li>
-          </ul>
-        )}
 
-        <div className="field">
-          <input
-            type={showPasswordConfirm ? 'text' : 'password'}
-            placeholder="비밀번호 확인"
-            value={passwordConfirm}
-            onChange={(e) => setPasswordConfirm(e.target.value)}
-            autoComplete="new-password"
-          />
-          <button
-            type="button"
-            className="eye-button"
-            onClick={() => setShowPasswordConfirm((v) => !v)}
-            aria-label={showPasswordConfirm ? '비밀번호 숨기기' : '비밀번호 표시'}
-          >
-            {showPasswordConfirm ? <EyeIcon /> : <EyeOffIcon />}
-          </button>
+        <div className="login-field">
+          <label className="login-label" htmlFor="signup-password-confirm">
+            비밀번호 확인
+          </label>
+          <div className="login-input-wrap">
+            <LockIcon className="login-input-icon" />
+            <input
+              id="signup-password-confirm"
+              type={showPasswordConfirm ? 'text' : 'password'}
+              placeholder="비밀번호를 한 번 더 입력하세요"
+              value={passwordConfirm}
+              onChange={(e) => setPasswordConfirm(e.target.value)}
+              autoComplete="new-password"
+              aria-invalid={passwordConfirm.length > 0 && !passwordMatch}
+            />
+            <button
+              type="button"
+              className="login-eye-button"
+              onClick={() => setShowPasswordConfirm((v) => !v)}
+              aria-label={showPasswordConfirm ? '비밀번호 숨기기' : '비밀번호 표시'}
+            >
+              {showPasswordConfirm ? <EyeIcon /> : <EyeOffIcon />}
+            </button>
+          </div>
+          {passwordConfirm.length > 0 && !passwordMatch && (
+            <p className="signup-msg error">비밀번호가 일치하지 않습니다.</p>
+          )}
         </div>
-        {passwordConfirm.length > 0 && !passwordMatch && (
-          <p className="field-error">비밀번호가 일치하지 않습니다.</p>
-        )}
 
-        <div className="field">
-          <input
-            type="text"
-            placeholder="이름"
-            value={name}
-            onChange={(e) => setName(e.target.value)}
-            maxLength={10}
-          />
+        <div className="login-field">
+          <label className="login-label" htmlFor="signup-name">
+            이름
+          </label>
+          <div className="login-input-wrap">
+            <UserIcon className="login-input-icon" />
+            <input
+              id="signup-name"
+              type="text"
+              placeholder="이름을 입력하세요"
+              value={name}
+              onChange={(e) => setName(e.target.value)}
+              maxLength={10}
+              autoComplete="name"
+              aria-invalid={Boolean(errors.name)}
+            />
+          </div>
+          {errors.name && <p className="signup-msg error">{errors.name}</p>}
         </div>
-        {errors.name && <p className="field-error">{errors.name}</p>}
 
-        <div className="field birth-field">
-          <span className="birth-label">생년월일</span>
-          <div className="birth-inputs">
+        <div className="login-field">
+          <span className="login-label" id="signup-birth-label">
+            생년월일
+          </span>
+          <div className="signup-birth" role="group" aria-labelledby="signup-birth-label">
             <input
               type="text"
               inputMode="numeric"
-              className="birth-year"
+              className="signup-birth-year"
               placeholder="YYYY"
+              aria-label="태어난 연도"
               maxLength={4}
               value={birthYYYY}
               onChange={(e) => setBirthYYYY(e.target.value.replace(/\D/g, ''))}
+              aria-invalid={Boolean(errors.birth)}
             />
-            <span>/</span>
+            <span aria-hidden="true">/</span>
             <input
               type="text"
               inputMode="numeric"
               placeholder="MM"
+              aria-label="태어난 월"
               maxLength={2}
               value={birthMM}
               onChange={(e) => setBirthMM(e.target.value.replace(/\D/g, ''))}
+              aria-invalid={Boolean(errors.birth)}
             />
-            <span>/</span>
+            <span aria-hidden="true">/</span>
             <input
               type="text"
               inputMode="numeric"
               placeholder="DD"
+              aria-label="태어난 날"
               maxLength={2}
               value={birthDD}
               onChange={(e) => setBirthDD(e.target.value.replace(/\D/g, ''))}
+              aria-invalid={Boolean(errors.birth)}
             />
           </div>
+          {errors.birth && <p className="signup-msg error">{errors.birth}</p>}
         </div>
-        {errors.birth && <p className="field-error">{errors.birth}</p>}
 
-        {errors.submit && <p className="field-error">{errors.submit}</p>}
+        {errors.submit && (
+          <p className="form-error login-alert" role="alert">
+            {errors.submit}
+          </p>
+        )}
 
-        <button type="submit" className="submit-button" aria-label="회원가입" disabled={!canSubmit}>
-          <ArrowIcon />
+        <button type="submit" className="login-submit signup-submit" aria-label="회원가입" aria-busy={submitting} disabled={!canSubmit}>
+          {submitting ? (
+            <>
+              <span className="login-spinner" aria-hidden="true" />
+              가입하는 중...
+            </>
+          ) : (
+            <>
+              회원가입
+              <ArrowIcon />
+            </>
+          )}
         </button>
+        {!emailVerified && <p className="signup-msg signup-submit-hint">이메일 인증을 마치면 가입할 수 있어요.</p>}
 
-        <div className="links">
-          <a href="#login" onClick={(e) => { e.preventDefault(); onDone() }}>이미 계정이 있으신가요? 로그인</a>
-        </div>
+        <p className="login-footer">
+          이미 계정이 있으신가요?{' '}
+          <a
+            href="#login"
+            className="login-text-link strong"
+            onClick={(e) => {
+              e.preventDefault()
+              onDone()
+            }}
+          >
+            로그인
+          </a>
+        </p>
       </form>
     </div>
   )

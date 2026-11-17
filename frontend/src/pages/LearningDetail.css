@@ -171,6 +171,59 @@
   white-space: nowrap;
 }
 
+/* 삭제(2026-11-17) — 차시 줄 끝 ×, 과목·차시 "🗑 삭제" 버튼 */
+.lesson-syllabus-delete {
+  flex: none;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: none;
+  border-radius: 50%;
+  background: none;
+  font-size: 16px;
+  line-height: 1;
+  color: var(--text-faint);
+  cursor: pointer;
+}
+
+.lesson-syllabus-delete:hover:not(:disabled) {
+  background: #d92b2b;
+  color: #fff;
+}
+
+.lesson-head-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.lesson-head-actions .lesson-done {
+  margin-top: 0;
+}
+
+.lesson-delete-button {
+  padding: 6px 12px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-sm);
+  background: var(--surface-raised);
+  font-family: inherit;
+  font-size: 13px;
+  color: var(--text-muted);
+  cursor: pointer;
+}
+
+.lesson-delete-button:hover:not(:disabled) {
+  border-color: var(--danger);
+  color: var(--danger);
+}
+
+.lesson-delete-button:disabled,
+.lesson-syllabus-delete:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
 /* 수업 노트 */
 .lesson-loading {
   padding: 24px 0;

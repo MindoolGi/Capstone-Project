@@ -1,5 +1,6 @@
 import { supabase } from './supabaseClient'
 import { reportQuota } from './aiQuota.js'
+import { CALENDAR_CHANGED } from './learningAgenda.js'
 
 // 학습 상세보기(2026-11-16, 사용자 "공부 계획이 너무 단촐해 — 선생님·교수님처럼 상세하게 / 좌측 메뉴에 학습 상세보기").
 // 공부 계획(study_plan: 챗봇 직무 준비·비교분석 공부 계획 세우기)과 추천학습(learning_todo.job_id)의 할 일을 "과목" 단위로 묶어
@@ -64,6 +65,7 @@ export function buildCourses(todoRows, planRows) {
         // 비교분석 계획은 기술 하나짜리라 계획 설명이 곧 과목 설명. 직무 준비 계획(여러 항목)은 설명이 없다.
         overview: plan?.item_name ? plan.overview ?? '' : '',
         jobId: plan ? plan.job_id ?? null : row.job_id,
+        planId: plan?.id ?? null,
         kind: row.category === 'certificate' ? 'cert' : 'tech',
         rows: [],
       })
@@ -79,6 +81,7 @@ export function buildCourses(todoRows, planRows) {
           const dates = (t.calendar_event ?? []).map((e) => e.event_date).filter(Boolean).sort()
           return {
             id: t.id,
+            planId: t.study_plan_id ?? null,
             no: i + 1,
             stage: t.stage || '할 일',
             title: stripDuration(t.content),
@@ -128,6 +131,62 @@ export function groupCourses(courses) {
 }
 
 export const findCourseOfTodo = (courses, todoId) => (courses ?? []).find((c) => c.todos.some((t) => t.id === todoId)) ?? null
+
+// ---------------------------------------------------------------- 삭제(2026-11-17)
+// 학습 상세보기에서 차시(할 일)나 과목을 지운다. learning_todo를 지우면 그 캘린더 학습 일정은 DB가 같이 지운다
+// (calendar_event.learning_todo_id on delete cascade, 22번) — 캘린더·오늘 할 일·사이드바는 그 일정을 읽으니 자동으로 빠진다.
+// 공부 계획(study_plan)의 할 일이 하나도 안 남으면 계획째 지운다: 계획에 직접 붙은 시험 일정(27번 ③)과 비교분석 "공부계획" 카드가
+// 빈 채로 남지 않게. 여러 항목이 섞인 챗봇 계획에서 자격증 과목만 지우면 그 자격증의 시험 일정만 골라 지운다.
+
+/** 이 할 일들을 지우면 할 일이 하나도 안 남는 공부 계획 id(순수 함수) */
+export function emptiedPlanIds(courses, deletedIds) {
+  const gone = new Set(deletedIds)
+  const remaining = new Map() // planId → 지우고 남는 할 일 수
+  const touched = new Set()
+  for (const course of courses ?? []) {
+    for (const todo of course.todos) {
+      if (todo.planId == null) continue
+      remaining.set(todo.planId, (remaining.get(todo.planId) ?? 0) + (gone.has(todo.id) ? 0 : 1))
+      if (gone.has(todo.id)) touched.add(todo.planId)
+    }
+  }
+  return [...touched].filter((id) => remaining.get(id) === 0)
+}
+
+/** 자격증 과목의 시험 일정 제목들 — studySchedule.js buildExamEvents와 같은 형식(바꾸면 둘 다) */
+export const examEventTitles = (certName) => [
+  `📝 ${certName} 원서접수 시작`,
+  `📝 ${certName} 원서접수 마감`,
+  `✏️ ${certName} 시험`,
+  `📢 ${certName} 합격 발표`,
+]
+
+/**
+ * 할 일 지우기. todoIds가 한 과목 전체면(wholeCourse) 그 과목의 자격증 시험 일정도 지운다.
+ * 반환: { removedPlans } — 같이 지워진 공부 계획 수
+ */
+export async function deleteLearningTodos(userId, courses, todoIds, wholeCourse = null) {
+  if (!todoIds.length) return { removedPlans: 0 }
+  const emptied = emptiedPlanIds(courses, todoIds)
+  const { error } = await supabase.from('learning_todo').delete().eq('user_id', userId).in('id', todoIds)
+  if (error) throw error
+  if (emptied.length) {
+    // 계획을 지우면 남은 시험 일정도 cascade(27번 ③)
+    const { error: planError } = await supabase.from('study_plan').delete().eq('user_id', userId).in('id', emptied)
+    if (planError) throw planError
+  } else if (wholeCourse?.kind === 'cert' && wholeCourse.planId != null) {
+    const { error: examError } = await supabase
+      .from('calendar_event')
+      .delete()
+      .eq('user_id', userId)
+      .eq('study_plan_id', wholeCourse.planId)
+      .is('learning_todo_id', null)
+      .in('title', examEventTitles(wholeCourse.name))
+    if (examError) throw examError
+  }
+  window.dispatchEvent(new Event(CALENDAR_CHANGED)) // 캘린더·오늘 할 일·사이드바·공부계획 화면이 다시 읽는다
+  return { removedPlans: emptied.length }
+}
 
 export async function loadCourses(userId) {
   const todosQuery = (columns) =>

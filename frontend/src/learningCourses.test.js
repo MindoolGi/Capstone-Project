@@ -3,7 +3,8 @@ import { describe, expect, it, vi } from 'vitest'
 
 vi.mock('./supabaseClient', () => ({ supabase: {} }))
 vi.mock('./aiQuota.js', () => ({ reportQuota: () => {} }))
-const { buildCourses, findCourseOfTodo, groupCourses, stripDuration, todoItemName } = await import('./learningCourses.js')
+const { buildCourses, emptiedPlanIds, examEventTitles, findCourseOfTodo, groupCourses, stripDuration, todoItemName } =
+  await import('./learningCourses.js')
 
 const job = { title: '백엔드 개발자', company: { name: 'A사' } }
 const row = (id, extra = {}) => ({
@@ -99,5 +100,40 @@ describe('buildCourses', () => {
     expect(groupCourses(courses).map((g) => g.courses.length)).toEqual([1, 1])
     expect(findCourseOfTodo(courses, 2).name).toBe('AWS')
     expect(findCourseOfTodo(courses, 404)).toBeNull()
+  })
+})
+
+describe('삭제 — emptiedPlanIds·examEventTitles (2026-11-17)', () => {
+  // 계획 10: 할 일 1·2(AWS), 계획 11: 할 일 3(SQLD)·4(Docker) — 챗봇 직무 준비처럼 한 계획에 여러 과목
+  const rows = [
+    row(1, { study_plan_id: 10 }),
+    row(2, { study_plan_id: 10 }),
+    row(3, { study_plan_id: 11, category: 'certificate', calendar_event: [{ title: 'SQLD: 1과목 정리' }] }),
+    row(4, { study_plan_id: 11, techstack: { name: 'Docker' } }),
+    row(5, { job_id: 5, job, techstack: { name: 'Kafka' } }), // 추천학습(계획 없음)
+  ]
+  const courses = buildCourses(rows, [
+    { id: 10, goal: 'A사 · 백엔드 개발자', item_name: 'AWS', overview: '', job_id: 5, job },
+    { id: 11, goal: '백엔드 개발자', item_name: null, overview: null, job_id: null, job: null },
+  ])
+
+  it('할 일이 하나도 안 남는 계획만 고른다', () => {
+    expect(emptiedPlanIds(courses, [1])).toEqual([])
+    expect(emptiedPlanIds(courses, [1, 2])).toEqual([10])
+    expect(emptiedPlanIds(courses, [3])).toEqual([]) // 같은 계획에 Docker가 남음
+    expect(emptiedPlanIds(courses, [3, 4, 1, 2]).sort()).toEqual([10, 11])
+    expect(emptiedPlanIds(courses, [5])).toEqual([]) // 계획 없는 추천학습 할 일
+  })
+
+  it('과목에 계획 id와 종류가 붙는다(자격증 시험 일정 지우기에 씀)', () => {
+    const sqld = courses.find((c) => c.name === 'SQLD')
+    expect(sqld).toMatchObject({ planId: 11, kind: 'cert' })
+    expect(sqld.todos[0].planId).toBe(11)
+  })
+
+  it('시험 일정 제목은 studySchedule.buildExamEvents와 같은 형식', async () => {
+    const { buildExamEvents } = await import('./studySchedule.js')
+    const made = buildExamEvents('SQLD', { regStart: '2026-12-01', regEnd: '2026-12-05', examDate: '2026-12-20', resultDate: '2027-01-10' }, 11)
+    expect(made.map((e) => e.title).sort()).toEqual(examEventTitles('SQLD').sort())
   })
 })

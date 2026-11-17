@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from 'react'
 import { supabase } from '../supabaseClient'
 import { CALENDAR_CHANGED } from '../learningAgenda.js'
-import { findCourseOfTodo, groupCourses, loadCourses, requestLesson } from '../learningCourses.js'
+import { deleteLearningTodos, findCourseOfTodo, groupCourses, loadCourses, requestLesson } from '../learningCourses.js'
 import { shortDate } from '../studySchedule.js'
 import { useNavLayer } from '../navHistory.js'
 import './LearningDetail.css'
@@ -109,6 +109,74 @@ export default function LearningDetail({ profile, openTodoId, onOpenTodoConsumed
     window.dispatchEvent(new Event(CALENDAR_CHANGED))
   }
 
+  // 삭제(2026-11-17, 사용자 "학습 상세보기에서 공부항목들을 임의로 삭제, 캘린더·체크리스트에서도 빠지게") — 캘린더 학습 일정은
+  // DB가 같이 지우고(cascade), 할 일이 다 빠진 공부 계획은 계획째 지운다(learningCourses.js deleteLearningTodos).
+  const [deleting, setDeleting] = useState(false)
+
+  const removeTodos = async (ids, message, wholeCourse = null) => {
+    if (deleting || !window.confirm(message)) return false
+    setDeleting(true)
+    setActionError('')
+    try {
+      await deleteLearningTodos(profile.id, courses, ids, wholeCourse)
+      const gone = new Set(ids)
+      // 다시 읽기 전에 화면에서 먼저 뺀다(삭제 이벤트로 reload도 따로 돈다)
+      setCourses((prev) =>
+        prev
+          ?.map((c) => {
+            if (!c.todos.some((t) => gone.has(t.id))) return c
+            const todos = c.todos.filter((t) => !gone.has(t.id)).map((t, i) => ({ ...t, no: i + 1 }))
+            const done = todos.filter((t) => t.done).length
+            return {
+              ...c,
+              todos,
+              stages: c.stages
+                .map((s) => ({ ...s, todos: s.todos.filter((t) => !gone.has(t.id)).map((t) => todos.find((x) => x.id === t.id)) }))
+                .filter((s) => s.todos.length > 0),
+              total: todos.length,
+              done,
+              complete: todos.length > 0 && done === todos.length,
+            }
+          })
+          .filter((c) => c.todos.length > 0)
+      )
+      return true
+    } catch (error) {
+      setActionError(`삭제하지 못했어요: ${error.message}`)
+      return false
+    } finally {
+      setDeleting(false)
+    }
+  }
+
+  const deleteTodo = async (target) => {
+    const last = course?.todos.length === 1
+    const ok = await removeTodos(
+      [target.id],
+      `"${target.no}차시 ${target.title}"을(를) 삭제할까요?\n캘린더·오늘 할 일의 이 차시 학습 일정과 수업 노트도 같이 지워져요.` +
+        (last ? '\n이 과목의 마지막 차시라 과목도 목록에서 사라져요.' : ''),
+      last ? course : null
+    )
+    if (!ok) return
+    if (todoId === target.id) setTodoId(null)
+    if (last) setCourseKey(null)
+  }
+
+  const deleteCourse = async (target) => {
+    const ok = await removeTodos(
+      target.todos.map((t) => t.id),
+      `"${target.name}" 과목을 통째로 삭제할까요?\n차시 ${target.total}개와 캘린더·오늘 할 일의 학습 일정이 모두 지워져요` +
+        (target.kind === 'cert' ? '(직접 넣은 이 자격증의 시험 일정도 함께)' : '') +
+        '.\n되돌릴 수 없어요 — 다시 공부하려면 계획을 새로 만들어야 해요.',
+      target
+    )
+    if (!ok) return
+    if (courseKey === target.key) {
+      setTodoId(null)
+      setCourseKey(null)
+    }
+  }
+
   const openCourse = (key) => {
     setActionError('')
     setCourseKey(key)
@@ -144,10 +212,15 @@ export default function LearningDetail({ profile, openTodoId, onOpenTodoConsumed
             {todo.firstDate && ` · 📅 ${range(todo.firstDate, todo.lastDate)}${todo.days > 1 ? ` (${todo.days}일)` : ''}`}
             {lesson?.guide?.minutes ? ` · 약 ${formatMinutes(lesson.guide.minutes)}` : ''}
           </p>
-          <label className={`lesson-done${todo.done ? ' checked' : ''}`}>
-            <input type="checkbox" checked={todo.done} onChange={() => toggleDone(todo)} />
-            {todo.done ? '이 차시를 끝냈어요' : '다 했으면 체크하세요'}
-          </label>
+          <div className="lesson-head-actions">
+            <label className={`lesson-done${todo.done ? ' checked' : ''}`}>
+              <input type="checkbox" checked={todo.done} onChange={() => toggleDone(todo)} />
+              {todo.done ? '이 차시를 끝냈어요' : '다 했으면 체크하세요'}
+            </label>
+            <button type="button" className="lesson-delete-button" onClick={() => deleteTodo(todo)} disabled={deleting}>
+              🗑 이 차시 삭제
+            </button>
+          </div>
         </header>
         {actionError && <p className="roadmap-error">{actionError}</p>}
         {todo.detail && <PlanMemo text={todo.detail} />}
@@ -204,6 +277,9 @@ export default function LearningDetail({ profile, openTodoId, onOpenTodoConsumed
         <div className="roadmap-topbar">
           <h2 className="roadmap-title">학습 상세보기</h2>
           <div className="roadmap-topbar-controls">
+            <button type="button" className="lesson-delete-button" onClick={() => deleteCourse(course)} disabled={deleting}>
+              🗑 과목 삭제
+            </button>
             <button type="button" className="roadmap-back" onClick={() => setCourseKey(null)}>
               ← 과목 목록
             </button>
@@ -249,6 +325,16 @@ export default function LearningDetail({ profile, openTodoId, onOpenTodoConsumed
                       📖
                     </span>
                   </button>
+                  <button
+                    type="button"
+                    className="lesson-syllabus-delete"
+                    onClick={() => deleteTodo(t)}
+                    disabled={deleting}
+                    aria-label={`${t.no}차시 삭제`}
+                    title="이 차시 삭제"
+                  >
+                    ×
+                  </button>
                 </li>
               ))}
             </ol>
@@ -281,7 +367,10 @@ export default function LearningDetail({ profile, openTodoId, onOpenTodoConsumed
         </p>
       ) : (
         <>
-          <p className="lesson-hint">과목을 고르면 강의 계획표가, 차시를 고르면 그날 무엇을 어떻게 할지 담긴 수업 노트가 열려요.</p>
+          <p className="lesson-hint">
+            과목을 고르면 강의 계획표가, 차시를 고르면 그날 무엇을 어떻게 할지 담긴 수업 노트가 열려요. 필요 없는 과목·차시는 ×로 지울 수
+            있고, 캘린더·오늘 할 일에서도 같이 빠져요.
+          </p>
           {groups.map((group) => (
             <div key={group.label} className="roadmap-target-list-section">
               <h3 className="roadmap-section-title">{group.label}</h3>
@@ -298,6 +387,16 @@ export default function LearningDetail({ profile, openTodoId, onOpenTodoConsumed
                           ? `✅ 전체 ${c.total}차시 완료`
                           : `${c.done}/${c.total}차시 완료${c.nextDate ? ` · 다음 ${shortDate(c.nextDate)}` : ''}`}
                       </span>
+                    </button>
+                    <button
+                      type="button"
+                      className="roadmap-target-delete"
+                      onClick={() => deleteCourse(c)}
+                      disabled={deleting}
+                      aria-label={`${c.name} 과목 삭제`}
+                      title="과목 삭제"
+                    >
+                      ×
                     </button>
                   </li>
                 ))}
