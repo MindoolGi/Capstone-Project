@@ -7674,3 +7674,40 @@ Claude Code로 작업한 요청(질문)·답변·수정 내용·시간을 시간
 - `frontend/src/pages/Signup.css` — 회원가입 전용 `.signup-` 규칙 추가(예전 규칙은 비밀번호 찾기용으로 유지)
 - `frontend/src/components/icons.jsx` — UserIcon·KeyIcon 추가
 - `CLAUDE.md` — 로그인 화면 개편 항목에 회원가입 반영
+
+## 2026-11-17 18:48 — 메인 화면 사이드바 색 #FFDAB9 + 좌상단 로고 이미지
+
+**질문**
+> 메인화면 사이드바 색깔을 #FFDAB9	로 바꿔줘. 그리고, 메인화면 좌상단에 로고를 그냥 FD써있는상자 말고 Image Files 폴더 안에 퓨처 드라이브 로고.png로 써줘
+
+**답변 요약**
+- 사이드바 색: 왼쪽 메뉴·오른쪽 요약 패널 둘 다 "사이드바"로 보고 `#FFDAB9`(피치) 적용 — `index.css`에 `--sidebar-bg`/`--sidebar-border` 변수를 두고 `Dashboard.css`가 `.side-left`/`.side-right`/탭바 화면 메뉴 목록(`.m-menu`)에 씀. 한쪽만 원하면 선택자 한 줄만 빼면 됨.
+  피치 위에선 회색 면(빈 상태 안내·채팅 기록 hover)이 탁해 보여서 사이드바 안에서만 반투명 흰색 + 피치 테두리로. 다크 모드는 피치가 너무 밝아 예전 패널색 유지.
+- 로고: `Image Files/퓨처 드라이브 로고.png`(1672×941, 배경 투명, 여백 큼)의 여백을 잘라 160px 높이로 줄여 `frontend/src/assets/future-drive-logo.png`로 넣고 import(빌드에 포함 — 예전 `/logo.png`처럼 파일이 없어 빈 칸 되는 일 없음). 로고에 "Future Drive" 글자가 들어 있어 옆 글자는 빼고 "당신의 꿈을 현실로!"만 아래에 남김. 탭바 화면(1023px 이하) 위쪽 로고도 같은 이미지. 다크 모드에선 로고의 남색 글자가 안 보여서 흰 바탕을 깔음.
+  원본 파일은 그대로 둠. 로그인·회원가입 카드의 "FD" 표시는 요청 범위 밖이라 그대로.
+- 검증: `vite build` 성공, 임시 계정으로 로그인한 실제 화면을 1440px(밝은/다크 모드)·390px(요약 탭)으로 캡처해 확인. 테스트가 로고 글자를 찾는 곳은 없음.
+
+**수정 내용**
+- `frontend/src/index.css` — `--sidebar-bg`·`--sidebar-border`(밝은/다크)
+- `frontend/src/pages/Dashboard.css` — 사이드바 바탕색, 사이드바 안 회색 면 조정, 로고 이미지 스타일(예전 FD 상자·글자 스타일 삭제)
+- `frontend/src/pages/Dashboard.jsx` — 좌상단·탭바 화면 로고를 이미지로
+- `frontend/src/assets/future-drive-logo.png` — 새 파일(원본에서 여백 자르고 축소)
+- `CLAUDE.md` — 디자인 개편 항목에 기록
+
+## 2026-11-17 18:51 — 사이드바 색 #E6E6FA로 변경 + 로고 파일 이름 FutureDriveLogo.png 반영
+
+**질문**
+> 아니야, 사이드바 색상 	#E6E6FA	 이걸로 바꿔줘.
+> 그리고 퓨처드라이브로고 이미지파일 이름도 FutureDriveLogo.png로 바꿨어. 수정해줘
+
+**답변 요약**
+- 사이드바 색: `--sidebar-bg`를 #FFDAB9 → `#E6E6FA`(라벤더), 테두리 `--sidebar-border` #d3d3ef. 적용 범위(왼쪽 메뉴·오른쪽 요약·탭바 화면 메뉴 목록)와 다크 모드 처리는 그대로.
+- 로고: 사용자가 원본을 `Image Files/FutureDriveLogo.png`로 이름을 바꿈(이미지 내용은 같음 — 크기·여백 위치 동일). 그 파일에서 다시 잘라 `frontend/src/assets/FutureDriveLogo.png`로 만들고 예전 `future-drive-logo.png`는 삭제, Dashboard.jsx import·주석과 CLAUDE.md 경로 수정.
+- 검증: `vite build` 성공, 임시 계정 로그인 화면 1440px 캡처로 라벤더 사이드바·로고 표시 확인.
+
+**수정 내용**
+- `frontend/src/index.css` — 사이드바 색 변수 값
+- `frontend/src/pages/Dashboard.jsx` — 로고 import 경로
+- `frontend/src/pages/Dashboard.css` — 주석만
+- `frontend/src/assets/FutureDriveLogo.png` — 새 이름으로 다시 생성(`future-drive-logo.png` 삭제)
+- `CLAUDE.md` — 색·파일 이름 갱신

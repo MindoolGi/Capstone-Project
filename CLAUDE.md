@@ -447,6 +447,10 @@ backfill_jobtech.py`로 jobtech가 0건인 공고만 골라 description을 techs
   ① 화면 맨 위 5px 청록 그라데이션 띠(`body::before`, 시작·로그인 포함) ② 화면 제목(`.roadmap-title`·`.mypage-title`·`.admin-jobs-title`) 밑 짧은 청록 밑줄
   ③ 구역 소제목(오른쪽 요약·`.roadmap-section-title`) 뒤로 이어지는 가는 선 ④ 지금 메뉴 왼쪽 청록 세로 띠 ⑤ 모바일 선택 탭 위 청록 띠.
   **되돌리기: `main.jsx`의 `import './accents.css'` 한 줄 삭제**(다른 CSS는 안 건드림).
+  **사이드바 색·로고 (2026-11-17, 사용자 지정)**: 메인 화면 양쪽 사이드바(왼쪽 메뉴·오른쪽 요약·탭바 화면 메뉴 목록) 바탕 = `index.css`의 `--sidebar-bg`
+  `#E6E6FA`(라벤더 — 처음 #FFDAB9였다가 같은 날 변경, 다크 모드는 패널색 그대로), 사이드바 안에선 `--surface-muted`·`--border`를 반투명 흰색·`--sidebar-border`로 덮어씀.
+  좌상단·탭바 화면 로고는 "FD" 상자 대신 `frontend/src/assets/FutureDriveLogo.png`(원본 `Image Files/FutureDriveLogo.png`에서 여백만 자름, 이름 글자 포함이라 옆 글자는 뺌).
+  로그인·회원가입 카드는 아직 "FD".
 - 로그인/회원가입/비밀번호 찾기·변경은 Supabase Auth로 **실제 동작**함:
   `Login.jsx`(이메일+비밀번호), `Signup.jsx`(OTP 인증 후 가입 + `user` 테이블에 이름/생년월일 저장),
   `FindPassword.jsx`(OTP 인증 후 비밀번호 재설정, 로그인 상태에서의 "비밀번호 변경"도 동일 화면 재사용).
