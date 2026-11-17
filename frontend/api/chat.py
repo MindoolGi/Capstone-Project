@@ -660,6 +660,9 @@ def search_jobs(
     rows = [by_id[job_id] for job_id in order if job_id in by_id]
 
     my_tech_names = _request_ctx.get().get("userTechNames", set())
+    # 이름을 글자 그대로 비교하면 "aws"/"AWS", "NodeJS"/"Node.js"가 안 겹쳐서 비교분석(보유)과 카드(미일치)가
+    # 어긋났다(2026-11-17) — 비교분석과 같은 _tech_key로 비교하고, 카드엔 공고 쪽 표기를 그대로 보여준다
+    my_tech_keys = {_tech_key(n) for n in my_tech_names}
 
     jobs = []
     for row in rows:
@@ -677,7 +680,7 @@ def search_jobs(
                 "skills": skill_names[:5],
                 # 내가 가진 기술과 겹치는 것만 — 프론트 카드에 "내 스펙과 매칭" 표시용(숫자 점수 아님,
                 # 겹치는 실제 기술명 그대로라 CLAUDE.md의 "적합도 점수 비노출" 원칙과 안 부딪힘).
-                "matchedSkills": [s for s in skill_names if s in my_tech_names],
+                "matchedSkills": [s for s in skill_names if _tech_key(s) in my_tech_keys],
                 # 회사 성향 — 원티드에서 가져온 태그(예: "스타트업", "수평적 문화") 그대로.
                 "companyTags": row.get("company_tags") or [],
                 "url": row["url"],
@@ -804,7 +807,7 @@ def get_job_detail(job_id: int) -> dict:
         "due_date": row["due_date"] or "상시채용",
         "is_closed": bool(row.get("is_closed")),
         "skills": skill_names,
-        "matchedSkills": [s for s in skill_names if s in my_tech_names],
+        "matchedSkills": [s for s in skill_names if _tech_key(s) in {_tech_key(n) for n in my_tech_names}],
         "companyTags": row.get("company_tags") or [],
         "sections": job_sections(row),
     }
@@ -820,6 +823,9 @@ ROLE_SAMPLE_VECTOR = 50     # 업무 내용(벡터 검색)으로 더 가져올 �
 ROLE_MAX_TECHS = 8
 ROLE_MAX_CERTS = 6
 ROLE_MIN_TECH_SHARE = 0.10  # 살펴본 공고의 10% 이상에 적힌 기술만 "공통"으로 본다
+# 자격증은 공고에 적히는 일 자체가 드물어서(회계 100건 중 전산회계 11건) 기술보다 낮게 — 예전엔 비율 없이 2건이면 떠서
+# 뜻 검색으로 섞여 들어온 다른 직무 공고 2건만으로도 엉뚱한 자격증이 뜰 수 있었다(2026-11-17)
+ROLE_MIN_CERT_SHARE = 0.05
 ROLE_COLUMNS = "id, title, description, raw->job->detail, jobtech(techstack(name))"
 
 # 공고 본문에서 자격증 이름 찾기 — 이름이 정해진 것(영문 약어 등)은 목록으로, "OO기사"·"OO관리사"처럼 이름 규칙이 있는 건
@@ -853,13 +859,25 @@ _KNOWN_CERTS = [
     ("TOEFL", r"TOEFL|토플"),
     ("JLPT", r"JLPT"),
     ("HSK", r"(?<![A-Za-z])HSK(?![A-Za-z])"),
+    # 회계사·세무사·노무사는 이름 앞 "공인"이 아래 _CERT_PREFIX_NOISE에 지워지고 남는 글자가 없어서 끝말 규칙으로는
+    # 못 잡았다(2026-11-17) — 정해진 이름으로 찾는다. "회계사무소"·"세무사무실"은 뒤 글자로 거른다.
+    # 영문 "CPA"는 안 본다 — 마케팅 공고의 성과 지표 CPA(전환당 비용)가 회계사로 잡혔다(실제 마케팅 공고 3건)
+    ("공인회계사", r"(?<![가-힣A-Za-z])(?:한국\s*)?(?:공인\s*)?회계사(?![무원])"),
+    ("세무사", r"(?<![가-힣])세무사(?![무원])"),
+    ("공인노무사", r"(?<![가-힣])(?:공인\s*)?노무사(?![무원])"),
 ]
 _KNOWN_CERT_PATTERNS = [(name, re.compile(pattern, re.IGNORECASE)) for name, pattern in _KNOWN_CERTS]
 # 끝말 뒤에 이런 글자가 오면 자격증이 아니다: 관리사원, 기사님, 회계사무소, 분석사업 …
+# 이름과 끝말은 붙어 있어야 한다 — 예전엔 띄어쓰기 하나를 허용해서 "홍보 기사 작성 경험"이 "홍보기사"로 잡혔다(2026-11-17).
 _CERT_SUFFIX = re.compile(
-    r"([가-힣A-Za-z0-9]{2,15}?)\s?(기술사|산업기사|기능장|기능사|기사|관리사|분석사|회계사|세무사|노무사)(?![원님단들업무])"
+    r"([가-힣A-Za-z0-9]{2,15}?)(기술사|산업기사|기능장|기능사|기사|관리사|분석사)(?![원님단들업무])"
 )
 _CERT_PREFIX_NOISE = re.compile(r"^(?:우대|관련|자격증|자격|소지|보유|및|또는|등|필수|국가|공인)+")
+# 끝말 앞이 이런 일반 단어뿐이면 자격증이 아니다 — 실제 회계 공고에서 "경험회계사"가 잡힌 일(2026-11-17)
+_GENERIC_CERT_PREFIXES = {
+    "경험", "경력", "업무", "담당", "해당", "전문", "우수", "현직", "신입", "홍보", "작성", "기획", "취재", "인터넷", "온라인",
+    "산업",  # "정보통신기사/산업기사"의 단독 "산업기사"가 "산업"+"기사"로 잡혔다(실제 네트워크 공고)
+}
 _NOT_CERTS = {
     "운전기사", "배송기사", "택배기사", "설치기사", "수리기사", "방문기사", "현장기사", "서비스기사", "출동기사",
     "관련기사", "보도기사", "신문기사", "뉴스기사",
@@ -873,7 +891,7 @@ def extract_certificates(text: str) -> set[str]:
     for match in _CERT_SUFFIX.finditer(text):
         prefix = _CERT_PREFIX_NOISE.sub("", match.group(1))
         name = prefix + match.group(2)
-        if len(prefix) >= 2 and name not in _NOT_CERTS:
+        if len(prefix) >= 2 and prefix not in _GENERIC_CERT_PREFIXES and name not in _NOT_CERTS:
             found.add(name)
     return found
 
@@ -906,7 +924,7 @@ def aggregate_role_requirements(rows: list, owned_techs: set, owned_certs: set) 
 
     sample = len(rows)
     min_tech = max(2, round(sample * ROLE_MIN_TECH_SHARE)) if sample >= 10 else 1
-    min_cert = 2 if sample >= 10 else 1
+    min_cert = max(2, round(sample * ROLE_MIN_CERT_SHARE)) if sample >= 10 else 1
     owned = []
 
     def pick(counts: dict, minimum: int, limit: int, key, owned_keys: set) -> list:

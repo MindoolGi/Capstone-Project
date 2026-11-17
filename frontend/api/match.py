@@ -113,12 +113,25 @@ def _verify_user(authorization: Optional[str]) -> str:
 
 
 # ---------------------------------------------------------------------------
-# 1. tech_score — jobtech vs usertech 키워드 정확 매칭
+# 1. tech_score — jobtech vs usertech 기술명 매칭
 # ---------------------------------------------------------------------------
+def tech_key(name: str) -> str:
+    """기술명 비교용 키 — roadmap.py의 _tech_key와 같은 규칙(대소문자/공백/점/하이픈/밑줄 무시, +/#은 남김).
+    예전엔 이름이 글자까지 같아야 겹친다고 봐서 "aws"/"AWS", "NodeJS"/"Node.js"가 비교분석에선 보유인데
+    추천 공고에선 미일치로 나왔다(2026-11-17)."""
+    return "".join(ch for ch in (name or "").casefold() if ch not in " .-_\t")
+
+
+def matched_tech_names(job_tech_names: set, user_tech_names: set) -> list[str]:
+    """공고 요구 기술 중 내가 가진 것 — 화면엔 공고 쪽 표기 그대로 보여준다."""
+    owned = {tech_key(n) for n in user_tech_names}
+    return sorted(n for n in job_tech_names if tech_key(n) in owned)
+
+
 def tech_score(job_tech_names: set, user_tech_names: set) -> float:
     if not job_tech_names:
         return 0.5  # 공고에 요구 기술 정보 자체가 없으면 중립값(불리/유리 둘 다 아님)
-    matched = job_tech_names & user_tech_names
+    matched = matched_tech_names(job_tech_names, user_tech_names)
     return len(matched) / len(job_tech_names)
 
 
@@ -345,7 +358,7 @@ def compute_matches(uid: str, token: str, filters: dict, limit: int) -> list[dic
                 "companyName": (job.get("company") or {}).get("name"),
                 "url": job.get("url"),
                 "techNames": sorted(job_tech_names),
-                "matchedTechNames": sorted(job_tech_names & user_tech_names),
+                "matchedTechNames": matched_tech_names(job_tech_names, user_tech_names),
                 "techScore": round(t, 4),
                 "relevanceScore": round(r, 4),
                 "careerScore": round(c, 4),
@@ -471,7 +484,7 @@ def match_top_endpoint(size: int = 10, authorization: Optional[str] = Header(Non
                 companyName=(job.get("company") or {}).get("name"),
                 url=job.get("url"),
                 techNames=sorted(job_tech_names),
-                matchedTechNames=sorted(job_tech_names & my_tech_names),
+                matchedTechNames=matched_tech_names(job_tech_names, my_tech_names),
                 techScore=r["tech_score"] or 0,
                 relevanceScore=r["project_score"] or 0,
                 careerScore=r["edu_score"] or 0,

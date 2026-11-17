@@ -111,6 +111,15 @@ def test_search_jobs_줄일땐_내_스펙과_많이_겹치는_공고부터(fake_
     assert jobs[0]["matchedSkills"] == ["Java", "Python"]
 
 
+def test_search_jobs_표기만_다른_내_기술도_일치로_표시(monkeypatch):
+    # "aws"/"AWS", "NodeJS"/"Node.js" — 비교분석은 같은 기술로 보는데 카드만 미일치로 나오던 것(2026-11-17)
+    monkeypatch.setattr(chat, "_query_jobs", lambda *a, **k: [_fake_row(1, ["AWS", "Node.js", "Go"])])
+    monkeypatch.setattr(chat, "_vector_job_ids", lambda *a, **k: [])
+    chat._request_ctx.set({"userTechNames": {"aws", "NodeJS"}})
+    jobs = chat.search_jobs(["백엔드"], "", "", 5)["jobs"]
+    assert jobs[0]["matchedSkills"] == ["AWS", "Node.js"]  # 카드엔 공고 쪽 표기 그대로
+
+
 @pytest.mark.parametrize("count, expected", [(0, 1), (99, 10), ("abc", 5), (None, 5)])
 def test_search_jobs_이상한_개수는_1에서_10_사이로(fake_db, count, expected):
     # 범위를 벗어나면 1~10으로 자르고, 값 자체가 없거나 숫자가 아니면 기본 5개(2026-10-24)

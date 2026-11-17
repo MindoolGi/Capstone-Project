@@ -39,6 +39,25 @@ def test_자격증이_아닌_말은_안_잡음():
     assert chat.extract_certificates(text) == set()
 
 
+def test_띄어쓴_기사나_일반_단어_앞말은_자격증이_아님():
+    # 2026-11-17: "홍보 기사"가 "홍보기사"로, 실제 회계 공고의 "경험회계사"가 자격증으로 잡혔다
+    assert chat.extract_certificates("보도자료·홍보 기사 작성 경험") == set()
+    assert chat.extract_certificates("회계법인 경험회계사 우대") == set()  # 앞에 다른 한글이 붙은 "○○회계사"는 안 잡음
+    assert chat.extract_certificates("실무 경험관리사") == set()
+
+
+def test_공인회계사_세무사_노무사를_찾음():
+    # 예전엔 "공인"이 지워지고 남은 글자가 없어서 못 잡았다(2026-11-17)
+    assert chat.extract_certificates("공인회계사(CPA) 자격 보유자") == {"공인회계사"}
+    # 마케팅 지표 CPA(전환당 비용)·단독 "산업기사"는 자격증으로 안 잡음(실제 공고에서 잡히던 것)
+    assert chat.extract_certificates("CPA, ROAS 등 광고 지표 분석 경험") == set()
+    assert chat.extract_certificates("정보통신기사/산업기사 우대") == {"정보통신기사"}
+    assert chat.extract_certificates("한국공인회계사 우대") == {"공인회계사"}
+    assert chat.extract_certificates("세무사 또는 회계사 자격 소지자 우대") == {"세무사", "공인회계사"}
+    assert chat.extract_certificates("공인노무사 자격") == {"공인노무사"}
+    assert chat.extract_certificates("세무사무실 근무 경험 / 회계사무소") == set()
+
+
 # ---------------------------------------------------------------------------
 # aggregate_role_requirements — 공고 수로 세고, 이미 가진 것은 빼서 owned로
 # ---------------------------------------------------------------------------
@@ -74,6 +93,13 @@ def test_공고가_많으면_드물게_적힌_건_공통으로_안_봄():
     rows = [_row(i, ["Java"] + (["Rust"] if i == 0 else [])) for i in range(20)]
     result = chat.aggregate_role_requirements(rows, set(), set())
     assert [t["name"] for t in result["techs"]] == ["Java"]  # Rust는 20건 중 1건(10% 미만)
+
+
+def test_공고가_많으면_자격증도_5퍼센트_이상만():
+    # 100건 중 2건만 적힌 자격증은 다른 직무 공고가 섞인 것일 수 있어 안 띄운다(5건부터, 2026-11-17)
+    rows = [_row(i, [], "전자기사" if i < 2 else ("전산회계" if i < 13 else "")) for i in range(100)]
+    names = [c["name"] for c in chat.aggregate_role_requirements(rows, set(), set())["certificates"]]
+    assert names == ["전산회계"]
 
 
 def test_직무_분석이_버튼_데이터를_남김(monkeypatch):

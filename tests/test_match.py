@@ -32,6 +32,19 @@ def test_tech_score_내_스펙에_무관한_기술이_더_있어도_영향없음
     assert match.tech_score({"Java"}, {"Java"}) == match.tech_score({"Java"}, {"Java", "Figma", "Excel"})
 
 
+def test_tech_score_표기만_다른_이름도_같은_기술로_본다():
+    # 예전엔 글자까지 같아야 겹쳐서 비교분석(보유)과 추천 공고(미일치)가 어긋났다(2026-11-17)
+    assert match.tech_score({"AWS", "Node.js"}, {"aws", "NodeJS"}) == 1.0
+
+
+def test_matched_tech_names_공고_쪽_표기로_돌려준다():
+    assert match.matched_tech_names({"Spring Boot", "AWS", "Go"}, {"springboot", "aws"}) == ["AWS", "Spring Boot"]
+
+
+def test_matched_tech_names_C와_C샵은_구분():
+    assert match.matched_tech_names({"C#", "C++"}, {"C"}) == []
+
+
 # ---------------------------------------------------------------------------
 # parse_required_career — 공고 경력 텍스트 → (최소, 최대) 연차
 # ---------------------------------------------------------------------------
