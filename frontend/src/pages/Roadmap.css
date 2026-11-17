@@ -4,6 +4,14 @@
   gap: 18px;
 }
 
+/* 패널(.center > .panel)이 스크롤을 맡으므로 안의 블록은 줄어들면 안 된다. flex 항목은 기본이 flex-shrink:1이라,
+   overflow:hidden이 걸린 블록(.roadmap-card — 모서리를 둥글게 자르려고 씀)은 최소 높이가 0이 돼서 패널 높이에 맞춰
+   찌그러지고 아래 내용이 잘렸다 — 비교분석 상세(체크리스트 + AI 코멘트)에서 스크롤이 아예 안 생기던 원인(2026-11-17 사용자 보고,
+   E2E tests/e2e/test_scroll.py로 재현: 카드 내용 894px가 576px로 잘림). 같은 .roadmap을 쓰는 추천학습·학습 상세보기·체크리스트도 같이 막힌다. */
+.roadmap > * {
+  flex-shrink: 0;
+}
+
 .roadmap-topbar {
   display: flex;
   align-items: center;
