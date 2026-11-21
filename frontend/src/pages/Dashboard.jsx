@@ -32,6 +32,7 @@ import { createStudyPlan, deleteStudyPlan, requestStudySetup, studyDoneAnswer } 
 import { shortDate, weekdaysLabel } from '../studySchedule.js'
 import { COMPACT_QUERY, useMediaQuery } from '../useIsMobile.js'
 import { useNavLayer } from '../navHistory.js'
+import logoImage from '../assets/FutureDriveLogo.png'
 import './Dashboard.css'
 
 const MENU = [
@@ -944,10 +945,7 @@ export default function Dashboard({ onChangePassword, view, onViewChange }) {
       <div className="m-shell">
         <header className="m-header">
           <button type="button" className="m-brand" onClick={() => goTo('home')}>
-            <span className="m-brand-logo" aria-hidden="true">
-              FD
-            </span>
-            <span className="m-brand-name">Future Drive</span>
+            <img className="m-brand-logo-img" src={logoImage} alt="Future Drive" />
           </button>
           {mobileTab === 'chat' && (
             <button type="button" className="m-header-button" onClick={() => setHistoryOpen(true)}>
@@ -1020,15 +1018,11 @@ export default function Dashboard({ onChangePassword, view, onViewChange }) {
     <>
     <div className={summaryOpen ? 'dashboard summary-open' : 'dashboard'}>
       <aside className="panel side-left">
-        {/* 로고는 로그인 화면과 같은 "FD" 표시(예전 /logo.png 원형 이미지는 파일이 없는 환경에서 큰 빈 원으로 보였다) */}
-        <button type="button" className="brand-row" onClick={() => goTo('home')}>
-          <span className="brand-logo" aria-hidden="true">
-            FD
-          </span>
-          <span className="brand-text">
-            <span className="brand-name">Future Drive</span>
-            <span className="brand-tagline">당신의 꿈을 현실로!</span>
-          </span>
+        {/* 로고 이미지(2026-11-17, Image Files/FutureDriveLogo.png의 여백을 잘라 src/assets/FutureDriveLogo.png로 넣음 — 이미지에 이름이 들어 있어 글자는 뺌).
+            src/assets에서 import해서 빌드에 포함되므로 예전 /logo.png처럼 파일이 없는 환경에서 빈 칸이 되지 않는다. */}
+        <button type="button" className="brand-row" onClick={() => goTo('home')} aria-label="Future Drive 홈으로">
+          <img className="brand-logo-img" src={logoImage} alt="Future Drive" />
+          <span className="brand-tagline">당신의 꿈을 현실로!</span>
         </button>
 
         <h2 className="section-label">메뉴</h2>

@@ -282,6 +282,184 @@
   text-decoration: underline;
 }
 
+/* ── 회원가입 화면(2026-11-17) — 카드·입력칸·버튼은 Login.css(.login-)를 쓰고, 회원가입에만 있는 것만 여기 ── */
+.login-card.signup-card-intro {
+  width: 460px;
+}
+
+.login-card.signup-card-intro .login-field {
+  margin-bottom: 14px;
+}
+
+/* 입력칸 + 인증번호 버튼 한 줄 */
+.signup-inline {
+  display: flex;
+  gap: 8px;
+}
+
+.signup-inline .login-input-wrap {
+  flex: 1;
+  min-width: 0;
+}
+
+.signup-inline .login-input-wrap input {
+  padding-right: 14px;
+}
+
+.login-card.signup-card-intro .login-input-wrap input:disabled {
+  background: var(--surface-muted);
+  color: var(--text-muted);
+  cursor: not-allowed;
+}
+
+.signup-code-button {
+  flex: none;
+  height: 48px;
+  padding: 0 14px;
+  border: 1px solid var(--login-focus);
+  border-radius: 12px;
+  background: var(--brand-soft);
+  font-family: inherit;
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--brand-strong);
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background 0.15s ease, color 0.15s ease;
+}
+
+.signup-code-button:hover:not(:disabled) {
+  background: var(--login-focus);
+  color: #fff;
+}
+
+.signup-code-button:disabled {
+  border-color: var(--border);
+  background: var(--surface-muted);
+  color: var(--text-faint);
+  cursor: not-allowed;
+}
+
+/* 생년월일 YYYY / MM / DD — 입력칸 모양은 .login-input-wrap input과 같게 */
+.signup-birth {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--text-faint);
+}
+
+.signup-birth input {
+  flex: 1;
+  min-width: 0;
+  height: 48px;
+  padding: 0 10px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--surface-raised);
+  font-family: inherit;
+  font-size: 14.5px;
+  text-align: center;
+  color: var(--text-strong);
+  outline: none;
+  transition: border-color 0.15s ease, box-shadow 0.15s ease;
+}
+
+.signup-birth input.signup-birth-year {
+  flex: 1.4;
+}
+
+.signup-birth input::placeholder {
+  color: var(--text-placeholder);
+}
+
+.signup-birth input:hover {
+  border-color: var(--border-dashed);
+}
+
+.signup-birth input:focus {
+  border-color: var(--login-focus);
+  box-shadow: 0 0 0 4px var(--login-focus-ring);
+}
+
+.signup-birth input[aria-invalid='true'] {
+  border-color: rgba(211, 69, 91, 0.6);
+}
+
+/* 비밀번호 규칙 */
+.signup-rules {
+  list-style: none;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 14px;
+  margin: 0;
+  padding: 0 2px;
+}
+
+.signup-rules li {
+  font-size: 12px;
+  color: var(--text-placeholder);
+}
+
+.signup-rules li::before {
+  content: '✕ ';
+}
+
+.signup-rules li.ok {
+  color: var(--brand-strong);
+}
+
+.signup-rules li.ok::before {
+  content: '✓ ';
+}
+
+/* 칸 아래 안내·오류·성공 문구 */
+.signup-msg {
+  margin: 0;
+  font-size: 12.5px;
+  line-height: 1.5;
+  color: var(--text-faint);
+}
+
+.signup-msg.error {
+  color: #d3455b;
+}
+
+.signup-msg.success {
+  font-weight: 600;
+  color: var(--brand-strong);
+}
+
+.signup-msg.success::before {
+  content: '✓ ';
+}
+
+:root[data-theme='dark'] .signup-msg.error {
+  color: #ff8a9a;
+}
+
+/* 조건이 안 맞아 못 누르는 상태 — 로그인 버튼의 "처리 중"(cursor: progress)과 구분 */
+.login-submit.signup-submit:disabled {
+  opacity: 0.5;
+  box-shadow: none;
+  cursor: not-allowed;
+}
+
+.login-submit.signup-submit[aria-busy='true'] {
+  opacity: 0.75;
+  cursor: progress;
+}
+
+.signup-submit-hint {
+  margin-top: 8px;
+  text-align: center;
+}
+
+@media (max-width: 768px) {
+  .signup-birth input {
+    font-size: 16px; /* iOS 확대 방지 — Login.css와 같은 이유 */
+  }
+}
+
 /* 모바일(useIsMobile과 같은 768px) — FindPassword도 이 카드를 같이 쓴다 */
 @media (max-width: 768px) {
   .signup-page {

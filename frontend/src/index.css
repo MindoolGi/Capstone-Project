@@ -10,6 +10,9 @@
   --bg-canvas: #eef1f5;
   --panel-bg: #fff;
   --panel-cream: #fff;
+  /* 메인 화면 양쪽 사이드바(왼쪽 메뉴·오른쪽 요약) 바탕 — 2026-11-17 사용자 지정 #E6E6FA(라벤더). 다크 모드는 아래에서 패널색 그대로 */
+  --sidebar-bg: #e6e6fa;
+  --sidebar-border: #d3d3ef;
   --surface-sunken: #f3f5f7;
   --surface-muted: #f4f6f8;
   --surface-raised: #fff;
@@ -59,6 +62,8 @@
   --bg-canvas: #111317;
   --panel-bg: #1b1e23;
   --panel-cream: #1b1e23;
+  --sidebar-bg: #1b1e23;
+  --sidebar-border: #31353c;
   --surface-sunken: #14161a;
   --surface-muted: #23272d;
   --surface-raised: #262a31;

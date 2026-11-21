@@ -33,6 +33,22 @@
   background: var(--panel-cream);
 }
 
+/* 양쪽 사이드바 바탕색(2026-11-17, index.css --sidebar-bg) — 탭바 화면의 요약 탭·메뉴 목록도 같은 색 */
+.panel.side-left,
+.panel.side-right,
+.panel.m-menu {
+  background: var(--sidebar-bg);
+  border-color: var(--sidebar-border);
+}
+
+/* 색 있는 바탕 위에선 회색 면(빈 상태 안내·채팅 기록 hover 등)이 탁해 보여서, 사이드바 안에서만 반투명 흰색·사이드바 테두리색으로 */
+:root:not([data-theme='dark']) .panel.side-left,
+:root:not([data-theme='dark']) .panel.side-right,
+:root:not([data-theme='dark']) .panel.m-menu {
+  --surface-muted: rgba(255, 255, 255, 0.55);
+  --border: var(--sidebar-border);
+}
+
 /* ── 왼쪽 패널 ───────────────────────────────── */
 .side-left {
   padding: 26px 22px 22px;
@@ -46,8 +62,9 @@
 
 .brand-row {
   display: flex;
-  align-items: center;
-  gap: 12px;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 6px;
   margin: 0 0 30px;
   padding: 4px 6px;
   border: none;
@@ -59,38 +76,24 @@
   color: inherit;
 }
 
-/* 로그인 화면과 같은 "FD" 로고(예전 180px 원형 /logo.png 자리) */
-.brand-logo,
-.m-brand-logo {
-  flex: none;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 40px;
-  height: 40px;
-  border-radius: 12px;
-  background: var(--menu-hover-bg);
-  box-shadow: 0 4px 12px rgba(13, 148, 136, 0.3);
-  font-size: 14px;
-  font-weight: 800;
-  letter-spacing: -0.02em;
-  color: #fff;
+/* 로고 이미지(2026-11-17, 이름 글자까지 들어 있는 가로형 — 배경은 투명) */
+.brand-logo-img {
+  display: block;
+  width: 100%;
+  max-width: 190px;
+  height: auto;
 }
 
-.brand-text {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-}
-
-.brand-name {
-  font-size: 17px;
-  font-weight: 700;
-  letter-spacing: -0.01em;
-  color: var(--text-strong);
+/* 다크 모드: 로고의 "Future" 글자가 짙은 남색이라 어두운 바탕에선 안 보여서 밝은 바탕을 깐다 */
+:root[data-theme='dark'] .brand-logo-img,
+:root[data-theme='dark'] .m-brand-logo-img {
+  padding: 4px 8px;
+  border-radius: 10px;
+  background: #fff;
 }
 
 .brand-tagline {
+  padding-left: 4px;
   font-size: 12.5px;
   color: var(--text-faint);
 }
@@ -1235,17 +1238,11 @@
   cursor: pointer;
 }
 
-/* 모양은 위 .brand-logo와 같은 "FD" 로고, 크기만 작게 */
-.m-brand-logo {
-  width: 32px;
+/* 위 .brand-logo-img와 같은 로고 이미지, 크기만 작게 */
+.m-brand-logo-img {
+  display: block;
   height: 32px;
-  border-radius: 10px;
-  font-size: 12px;
-}
-
-.m-brand-name {
-  font-size: 17px;
-  font-weight: 700;
+  width: auto;
 }
 
 .m-header-button {

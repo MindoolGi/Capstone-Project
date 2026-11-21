@@ -431,6 +431,9 @@ backfill_jobtech.py`로 jobtech가 0건인 공고만 골라 description을 techs
   오류는 빨간 안내 상자, 아래 "아직 계정이 없으신가요? 회원가입". 클래스를 전부 `login-` 접두사로 바꿈 — 예전 `Login.css`의 `.field`/`.links`/
   `.submit-button`이 회원가입 화면에도 섞여 적용되고 있어서, 회원가입이 받아쓰던 `.links` 값은 `Signup.css`로 옮김(회원가입·비밀번호 찾기 화면 모양은
   그대로라 로그인과 디자인이 다름). 테스트가 쓰는 안내 문구("이메일"/"비밀번호" 포함)·"로그인" 버튼 이름·`.form-error`는 유지.
+  **회원가입도 같은 모양(2026-11-17, 사용자 "배경이 바뀌지 말고 로그인처럼 열리게")**: App.jsx가 회원가입에도 같은 자리에 `IntroBackdrop`을 깔아
+  (Fragment 첫 번째 — 배경 요소가 재사용돼 안 깜빡임) 카드만 새로 열리고, `Signup.jsx`는 Login.css의 `.login-` 클래스 + 회원가입 전용 `.signup-`
+  (Signup.css: 인증번호 버튼·비밀번호 규칙·생년월일·안내 문구)를 쓴다. 비밀번호 찾기는 아직 예전 모양이라 Signup.css의 `.signup-card`/`.field` 등은 지우면 안 됨.
 - **메인 화면·전체 디자인 개편 1차 (2026-11-12, 사용자 "메인 화면도 세련되게, 모든 페이지")**: ① 기준값(`index.css`) — 강조색을 청록 하나로
   (라벤더 `--accent` 자리는 옅은 청록, 체크는 진한 청록), 가운데 크림색 패널(`--panel-cream`)도 흰색, 글자·테두리는 차가운 회색 계열, `--brand`/`--brand-soft`/
   `--focus-ring`/`--danger`/`--radius-*` 추가(변수 이름은 예전 그대로라 다른 화면이 자동으로 따라옴, 다크 모드 값도 같이). ② 메인 틀(`Dashboard.jsx/.css`) —
@@ -444,6 +447,10 @@ backfill_jobtech.py`로 jobtech가 0건인 공고만 골라 description을 techs
   ① 화면 맨 위 5px 청록 그라데이션 띠(`body::before`, 시작·로그인 포함) ② 화면 제목(`.roadmap-title`·`.mypage-title`·`.admin-jobs-title`) 밑 짧은 청록 밑줄
   ③ 구역 소제목(오른쪽 요약·`.roadmap-section-title`) 뒤로 이어지는 가는 선 ④ 지금 메뉴 왼쪽 청록 세로 띠 ⑤ 모바일 선택 탭 위 청록 띠.
   **되돌리기: `main.jsx`의 `import './accents.css'` 한 줄 삭제**(다른 CSS는 안 건드림).
+  **사이드바 색·로고 (2026-11-17, 사용자 지정)**: 메인 화면 양쪽 사이드바(왼쪽 메뉴·오른쪽 요약·탭바 화면 메뉴 목록) 바탕 = `index.css`의 `--sidebar-bg`
+  `#E6E6FA`(라벤더 — 처음 #FFDAB9였다가 같은 날 변경, 다크 모드는 패널색 그대로), 사이드바 안에선 `--surface-muted`·`--border`를 반투명 흰색·`--sidebar-border`로 덮어씀.
+  좌상단·탭바 화면 로고는 "FD" 상자 대신 `frontend/src/assets/FutureDriveLogo.png`(원본 `Image Files/FutureDriveLogo.png`에서 여백만 자름, 이름 글자 포함이라 옆 글자는 뺌).
+  로그인·회원가입 카드는 아직 "FD".
 - 로그인/회원가입/비밀번호 찾기·변경은 Supabase Auth로 **실제 동작**함:
   `Login.jsx`(이메일+비밀번호), `Signup.jsx`(OTP 인증 후 가입 + `user` 테이블에 이름/생년월일 저장),
   `FindPassword.jsx`(OTP 인증 후 비밀번호 재설정, 로그인 상태에서의 "비밀번호 변경"도 동일 화면 재사용).
@@ -875,6 +882,13 @@ Gemini 호출 2회 → 3~5회. **평가(`eval/learning/`)**: 공고 8개·가정
 뒤로가기 층 `v.lessons`(과목)·`v.lessons.t`(차시). 같은 날 공부 계획 프롬프트(`chat.py`)도 "핵심 개념·주요 서비스·파악" 같은 막연한 제목을 금지하고
 미니 프로젝트 단계는 프로젝트 하나(이름·한 줄)를 정해 계획 설명에 "미니 프로젝트: …" 줄로 붙이게 함. 실제 Gemini(무DB, 가정 컨텍스트)로
 AWS 학습 차시 5.6초·프로젝트 차시 5.7초 확인. 테스트: `tests/test_lesson.py`(13), `learningCourses.test.js`(7). **31번 SQL 실제 DB 적용·브라우저 화면 미확인.**
+**삭제 (2026-11-17, 사용자 "학습 상세보기에서 공부항목들을 임의로 삭제, 캘린더·체크리스트에서도 빠지게")**: 과목 목록의 ×·강의 계획표의 "🗑 과목 삭제"(과목 통째로),
+차시 줄 끝 ×·수업 노트의 "🗑 이 차시 삭제"(차시 하나), 확인창 후 `learningCourses.js`의 `deleteLearningTodos`가 `learning_todo`를 지운다(본인 것만, RLS) →
+캘린더 학습 일정은 DB가 같이 지움(22번 cascade) → 캘린더·오늘 할 일·사이드바·비교분석 공부계획은 `CALENDAR_CHANGED`로 다시 읽어 빠짐. 공부 계획의 할 일이
+하나도 안 남으면 계획째 지워(`emptiedPlanIds`) 계획에 붙은 시험 일정·빈 공부계획 카드도 정리, 여러 과목이 섞인 챗봇 계획에서 자격증 과목만 지우면 그 자격증의
+시험 일정만 제목으로 골라 지운다(`examEventTitles` — `studySchedule.buildExamEvents`와 같은 제목 형식, 바꾸면 둘 다). 추천학습 할 일은 추천학습 "다시 생성하기"를
+누르면 다시 생긴다. 테스트: Vitest +3(`learningCourses.test.js`), E2E `tests/e2e/test_lesson_delete.py`(3개: 차시 삭제 → 할 일·일정 DB 삭제 + 체크리스트에서 빠짐,
+과목 삭제 → 빈 계획 삭제, 섞인 계획에서 자격증 과목만 → 그 시험 일정만 삭제·계획 유지) — 전체 E2E 18개 통과.
 
 **목표 깊이 선택 + 도달 수준 표시 (2026-11-08, 사용자 "2번까지 하자")** — 사람 채점(eval/learning)에서 "Java를 저렇게 빨리 다 공부해서 할 수 있나?
 실전으로 딥하게 가면 빡세지 않나" 지적: 계획이 어디까지 가는지 안 밝혀서 '다 배운다'처럼 보였다. 추천학습·공부 계획(챗봇 직무 준비·비교분석 공부 계획 세우기)

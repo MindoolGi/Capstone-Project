@@ -55,7 +55,14 @@ export default function App() {
 
   if (AUTH_FLOW_VIEWS.includes(view)) {
     if (view === 'signup') {
-      return <Signup onDone={() => setView('login')} />
+      // 로그인 화면과 같은 배경(2026-11-17) — 아래 맨 끝 return과 같은 모양(Fragment 안 첫 번째가 IntroBackdrop)이라
+      // React가 배경 요소를 그대로 재사용해서 로그인 ↔ 회원가입을 오갈 때 배경이 바뀌거나 깜빡이지 않고 카드만 새로 열린다.
+      return (
+        <>
+          <IntroBackdrop />
+          <Signup onDone={() => setView('login')} />
+        </>
+      )
     }
     return (
       <FindPassword
